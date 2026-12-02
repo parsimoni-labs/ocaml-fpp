@@ -261,7 +261,8 @@ let rec collect_state_machines members =
       | _ -> [])
     members
 
-let run config tu =
+let run config (tu : Ast.translation_unit) =
+  let tu = { Ast.tu_members = Check_tu_env.merge_modules tu.tu_members } in
   let tu_diags =
     Check_tu.run ~unconnected:config.unconnected ~sync_cycle:config.sync_cycle
       tu.Ast.tu_members

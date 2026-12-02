@@ -7,39 +7,48 @@ open Check_env
 
 (* ── Scope-level duplicate checks ─────────────────────────────────── *)
 
-let check_redefs_in_scope ~scope members =
+(** The name spaces of a definition. The same name can be defined once in each.
+*)
+let definition = function
+  | Ast.Mod_def_abs_type t -> Some (t.abs_name, [ `Type ])
+  | Ast.Mod_def_alias_type t -> Some (t.alias_name, [ `Type ])
+  | Ast.Mod_def_array a -> Some (a.array_name, [ `Type ])
+  | Ast.Mod_def_struct s -> Some (s.struct_name, [ `Type ])
+  | Ast.Mod_def_enum e -> Some (e.enum_name, [ `Type; `Value ])
+  | Ast.Mod_def_constant c -> Some (c.const_name, [ `Value ])
+  | Ast.Mod_def_port p -> Some (p.port_name, [ `Port ])
+  | Ast.Mod_def_component c -> Some (c.comp_name, [ `Type; `Value ])
+  | Ast.Mod_def_state_machine sm -> Some (sm.sm_name, [ `Type; `Value ])
+  | Ast.Mod_def_component_instance i -> Some (i.inst_name, [ `Instance ])
+  | Ast.Mod_def_topology t -> Some (t.topo_name, [ `Instance ])
+  | Ast.Mod_def_interface i -> Some (i.intf_name, [ `Interface ])
+  | Ast.Mod_def_module m ->
+      Some (m.module_name, [ `Type; `Value; `Port; `Interface; `Instance ])
+  | Ast.Mod_def_system s -> Some (s.sys_name, [ `System ])
+  | Ast.Mod_spec_loc _ | Ast.Mod_spec_include _ -> None
+
+(** Names that [definition] puts twice in the same space. *)
+let duplicates ~scope definition members =
   let seen = Hashtbl.create 16 in
-  let diags = ref [] in
-  let add name loc =
-    match Hashtbl.find_opt seen name with
-    | Some prev_loc ->
-        diags :=
-          error ~sm_name:scope loc
-            (Fmt.str "duplicate definition '%s' (first defined at %s:%d:%d)"
-               name prev_loc.Ast.file prev_loc.line prev_loc.col)
-          :: !diags
-    | None -> Hashtbl.replace seen name loc
-  in
-  List.iter
+  List.filter_map
     (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Mod_def_abs_type t -> add t.abs_name.data t.abs_name.loc
-      | Ast.Mod_def_alias_type t -> add t.alias_name.data t.alias_name.loc
-      | Ast.Mod_def_array a -> add a.array_name.data a.array_name.loc
-      | Ast.Mod_def_enum e -> add e.enum_name.data e.enum_name.loc
-      | Ast.Mod_def_struct s -> add s.struct_name.data s.struct_name.loc
-      | Ast.Mod_def_constant c -> add c.const_name.data c.const_name.loc
-      | Ast.Mod_def_port p -> add p.port_name.data p.port_name.loc
-      | Ast.Mod_def_component c -> add c.comp_name.data c.comp_name.loc
-      | Ast.Mod_def_component_instance i -> add i.inst_name.data i.inst_name.loc
-      | Ast.Mod_def_topology t -> add t.topo_name.data t.topo_name.loc
-      | Ast.Mod_def_state_machine sm -> add sm.sm_name.data sm.sm_name.loc
-      | Ast.Mod_def_module m -> add m.module_name.data m.module_name.loc
-      | Ast.Mod_def_interface i -> add i.intf_name.data i.intf_name.loc
-      | Ast.Mod_def_system _ | Ast.Mod_spec_loc _ | Ast.Mod_spec_include _ -> ())
-    members;
-  List.rev !diags
+      match definition (Ast.unannotate ann).Ast.data with
+      | None -> None
+      | Some ((id : Ast.ident Ast.node), spaces) -> (
+          let key space = (id.data, space) in
+          let previous =
+            List.find_map (fun s -> Hashtbl.find_opt seen (key s)) spaces
+          in
+          match previous with
+          | Some (prev : Ast.loc) ->
+              Some
+                (errorf ~sm_name:scope id.loc
+                   "duplicate definition '%s' (first defined at %s:%d:%d)"
+                   id.data prev.file prev.line prev.col)
+          | None ->
+              List.iter (fun s -> Hashtbl.replace seen (key s) id.loc) spaces;
+              None))
+    members
 
 let check_enum_constant_redefs ~scope (e : Ast.def_enum) =
   let seen = Hashtbl.create 8 in
@@ -81,55 +90,36 @@ let check_struct_member_redefs ~scope (s : Ast.def_struct) =
     s.struct_members;
   List.rev !diags
 
+let component_definition = function
+  | Ast.Comp_def_abs_type t -> Some (t.abs_name, [ `Type ])
+  | Ast.Comp_def_alias_type t -> Some (t.alias_name, [ `Type ])
+  | Ast.Comp_def_array a -> Some (a.array_name, [ `Type ])
+  | Ast.Comp_def_struct s -> Some (s.struct_name, [ `Type ])
+  | Ast.Comp_def_enum e -> Some (e.enum_name, [ `Type; `Value ])
+  | Ast.Comp_def_constant c -> Some (c.const_name, [ `Value ])
+  | Ast.Comp_def_state_machine sm -> Some (sm.sm_name, [ `Type; `Value ])
+  | Ast.Comp_spec_command c -> Some (c.cmd_name, [ `Command ])
+  | Ast.Comp_spec_event e -> Some (e.event_name, [ `Event ])
+  | Ast.Comp_spec_param p -> Some (p.param_name, [ `Param ])
+  | Ast.Comp_spec_tlm_channel t -> Some (t.tlm_name, [ `Telemetry ])
+  | Ast.Comp_spec_container c -> Some (c.container_name, [ `Container ])
+  | Ast.Comp_spec_record r -> Some (r.record_name, [ `Record ])
+  | Ast.Comp_spec_port_instance (Port_general g) -> Some (g.gen_name, [ `Port ])
+  | Ast.Comp_spec_port_instance (Port_special s) ->
+      Some (s.special_name, [ `Port ])
+  | Ast.Comp_spec_internal_port p -> Some (p.internal_name, [ `Port ])
+  | Ast.Comp_spec_sm_instance i -> Some (i.smi_name, [ `State_machine ])
+  | Ast.Comp_spec_port_matching _ | Ast.Comp_spec_include _
+  | Ast.Comp_spec_import_interface _ ->
+      None
+
 let check_component_member_redefs ~scope (comp : Ast.def_component) =
-  let seen = Hashtbl.create 16 in
-  let diags = ref [] in
-  let add name loc =
-    match Hashtbl.find_opt seen name with
-    | Some prev_loc ->
-        diags :=
-          error ~sm_name:scope loc
-            (Fmt.str "duplicate definition '%s' (first defined at %s:%d:%d)"
-               name prev_loc.Ast.file prev_loc.line prev_loc.col)
-          :: !diags
-    | None -> Hashtbl.replace seen name loc
-  in
-  List.iter
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Comp_def_abs_type t -> add t.abs_name.data t.abs_name.loc
-      | Ast.Comp_def_alias_type t -> add t.alias_name.data t.alias_name.loc
-      | Ast.Comp_def_array a -> add a.array_name.data a.array_name.loc
-      | Ast.Comp_def_enum e -> add e.enum_name.data e.enum_name.loc
-      | Ast.Comp_def_struct s -> add s.struct_name.data s.struct_name.loc
-      | Ast.Comp_def_constant c -> add c.const_name.data c.const_name.loc
-      | Ast.Comp_def_state_machine sm -> add sm.sm_name.data sm.sm_name.loc
-      | Ast.Comp_spec_command cmd -> add cmd.cmd_name.data cmd.cmd_name.loc
-      | Ast.Comp_spec_event ev -> add ev.event_name.data ev.event_name.loc
-      | Ast.Comp_spec_param p -> add p.param_name.data p.param_name.loc
-      | Ast.Comp_spec_tlm_channel t -> add t.tlm_name.data t.tlm_name.loc
-      | Ast.Comp_spec_container c ->
-          add ("container:" ^ c.container_name.data) c.container_name.loc
-      | Ast.Comp_spec_record r ->
-          add ("record:" ^ r.record_name.data) r.record_name.loc
-      | Ast.Comp_spec_port_instance (Port_general g) ->
-          add g.gen_name.data g.gen_name.loc
-      | Ast.Comp_spec_port_instance (Port_special s) ->
-          add s.special_name.data s.special_name.loc
-      | Ast.Comp_spec_internal_port ip ->
-          add ip.internal_name.data ip.internal_name.loc
-      | Ast.Comp_spec_sm_instance smi -> add smi.smi_name.data smi.smi_name.loc
-      | Ast.Comp_spec_port_matching _ | Ast.Comp_spec_include _
-      | Ast.Comp_spec_import_interface _ ->
-          ())
-    comp.comp_members;
-  List.rev !diags
+  duplicates ~scope component_definition comp.comp_members
 
 (* ── Recursive TU traversal ───────────────────────────────────────── *)
 
 let rec check_redefinitions ~scope members =
-  let self = check_redefs_in_scope ~scope members in
+  let self = duplicates ~scope definition members in
   let nested =
     List.concat_map
       (fun ann ->

@@ -14,14 +14,14 @@ let article kind =
   | 'a' | 'e' | 'i' | 'o' | 'u' -> "an"
   | _ -> "a"
 
-let resolve_in ~tu_env ~root_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol tu_env qi.data with
+let resolve_in ~want ~tu_env ~root_env (qi : Ast.qual_ident Ast.node) =
+  match resolve_symbol ~want tu_env qi.data with
   | Some _ as r -> r
-  | None -> resolve_symbol root_env qi.data
+  | None -> resolve_symbol ~want root_env qi.data
 
 let check_as_type_with_root ~scope tu_env root_env
     (qi : Ast.qual_ident Ast.node) =
-  match resolve_in ~tu_env ~root_env qi with
+  match resolve_in ~want:[ Sk_type ] ~tu_env ~root_env qi with
   | Some (Sk_type, _) -> []
   | Some (kind, _) ->
       [
@@ -35,7 +35,7 @@ let check_as_type_with_root ~scope tu_env root_env
 
 let check_as_constant_with_root ~scope tu_env root_env
     (qi : Ast.qual_ident Ast.node) =
-  match resolve_in ~tu_env ~root_env qi with
+  match resolve_in ~want:[ Sk_constant ] ~tu_env ~root_env qi with
   | Some (Sk_constant, _) -> []
   | Some (Sk_type, _) ->
       [
@@ -55,7 +55,7 @@ let check_as_constant_with_root ~scope tu_env root_env
 
 let check_as_component_with_root ~scope tu_env root_env
     (qi : Ast.qual_ident Ast.node) =
-  match resolve_in ~tu_env ~root_env qi with
+  match resolve_in ~want:[ Sk_component ] ~tu_env ~root_env qi with
   | Some (Sk_component, _) -> []
   | Some (kind, _) ->
       [
@@ -107,11 +107,7 @@ let rec check_symbol_kinds ~scope ~root_env tu_env members =
       | Ast.Mod_def_component_instance i ->
           check_as_component_with_root ~scope tu_env root_env i.inst_component
       | Ast.Mod_def_module m ->
-          let sub_env =
-            match SMap.find_opt m.module_name.data tu_env.modules with
-            | Some e -> e
-            | None -> tu_env
-          in
+          let sub_env = enter_module tu_env m.module_name.data in
           check_symbol_kinds
             ~scope:(scope ^ "." ^ m.module_name.data)
             ~root_env sub_env m.module_members

@@ -66,6 +66,30 @@ let test_binary_ops () =
 
 let test_parenthesised_expr () = expect_no_errors {| constant a = (1 + 2) * 3 |}
 
+let test_neighbour_module () =
+  expect_no_errors
+    {|
+    module M {
+      module A { constant x = 1 }
+      module B { constant y = A.x }
+    }
+  |}
+
+let test_enum_constant_value () =
+  expect_error ~substr:"array size must be positive"
+    {|
+    enum E { A, B, C }
+    constant c = E.C
+    array X = [c - 2] U8
+  |}
+
+let test_explicit_enum_constant_value () =
+  expect_no_errors
+    {|
+    enum E { A = 1, B = 5 }
+    array X = [E.B - 4] U8
+  |}
+
 let suite =
   ( "check_tu_env",
     [
@@ -83,4 +107,8 @@ let suite =
         test_undefined_in_expression;
       Alcotest.test_case "binary_ops" `Quick test_binary_ops;
       Alcotest.test_case "parenthesised_expr" `Quick test_parenthesised_expr;
+      Alcotest.test_case "neighbour_module" `Quick test_neighbour_module;
+      Alcotest.test_case "enum_constant_value" `Quick test_enum_constant_value;
+      Alcotest.test_case "explicit_enum_constant_value" `Quick
+        test_explicit_enum_constant_value;
     ] )

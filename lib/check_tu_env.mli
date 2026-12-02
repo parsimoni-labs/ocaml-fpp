@@ -22,8 +22,13 @@ val string_of_symbol_kind : symbol_kind -> string
 
 (** {1:env TU environment} *)
 
+type symbol = { kind : symbol_kind; loc : Ast.loc; full_name : string }
+(** A definition. [full_name] is its name qualified by all its modules. *)
+
 type tu_env = {
-  symbols : (symbol_kind * Ast.loc) Check_env.SMap.t;
+  symbols : symbol list Check_env.SMap.t;
+      (** The definitions of each name, innermost first. Definitions of
+          different kinds can share a name. *)
   modules : tu_env Check_env.SMap.t;
   components : Ast.def_component Check_env.SMap.t;
   port_defs : Ast.def_port Check_env.SMap.t;
@@ -34,6 +39,7 @@ type tu_env = {
   constants : Ast.def_constant Check_env.SMap.t;
   types : (symbol_kind * Ast.loc) Check_env.SMap.t;
   alias_targets : Ast.type_name Ast.node Check_env.SMap.t;
+  enums : Ast.def_enum Check_env.SMap.t;
 }
 (** Translation-unit symbol environment. *)
 
@@ -45,11 +51,38 @@ val overlay_env : parent:tu_env -> child:tu_env -> tu_env
 (** [overlay_env ~parent ~child] merges [child]'s bindings on top of [parent],
     so that unqualified lookups find module-local names first. *)
 
+val enter_module : tu_env -> string -> tu_env
+(** [enter_module env name] is the environment inside module [name] of [env], on
+    top of [env]. It is [env] if there is no such module. *)
+
+val merge_modules :
+  Ast.module_member Ast.node Ast.annotated list ->
+  Ast.module_member Ast.node Ast.annotated list
+(** [merge_modules members] groups the members of each module that is opened
+    several times under its first occurrence. *)
+
 (** {1:resolve Symbol resolution} *)
 
-val resolve_symbol : tu_env -> Ast.qual_ident -> (symbol_kind * Ast.loc) option
-(** [resolve_symbol env qi] resolves a qualified identifier through module
-    scopes, returning the symbol kind and location if found. *)
+val find :
+  tu_env ->
+  (tu_env -> 'a Check_env.SMap.t) ->
+  Ast.qual_ident ->
+  (tu_env * 'a) option
+(** [find env field qi] is the definition of [qi] in the maps that [field]
+    selects, with the environment to resolve the names that it uses. *)
+
+val find_symbol :
+  ?want:symbol_kind list -> tu_env -> Ast.qual_ident -> symbol option
+(** [find_symbol ~want env qi] is the innermost definition of [qi] whose kind is
+    in [want], or else its innermost definition. *)
+
+val resolve_symbol :
+  ?want:symbol_kind list ->
+  tu_env ->
+  Ast.qual_ident ->
+  (symbol_kind * Ast.loc) option
+(** [resolve_symbol ~want env qi] is the kind and location of
+    {!find_symbol}[ ~want env qi]. *)
 
 val check_symbol_as_type :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
@@ -144,6 +177,9 @@ val check_struct_expr_dupes :
 
 val is_numeric_type : Ast.type_name -> bool
 (** [is_numeric_type tn] is [true] if [tn] is a primitive numeric type. *)
+
+val resolve_alias : tu_env -> Ast.type_name -> Ast.type_name
+(** [resolve_alias env tn] is [tn] with type aliases followed. *)
 
 val is_numeric_resolved_tu : tu_env -> Ast.type_name Ast.node -> bool
 (** [is_numeric_resolved_tu env tn] is [true] if [tn] resolves to a numeric type

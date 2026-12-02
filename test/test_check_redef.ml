@@ -18,7 +18,32 @@ let test_same_name_different_modules () =
     module M2 { constant x = 1 }
   |}
 
+let test_reopened_module () =
+  expect_no_errors
+    {|
+    module M { port P  module N { constant x = 0 } }
+    module M { passive component C { sync input port p: P } }
+    module M { module N { constant y = x } }
+  |}
+
+let test_kinds_share_name () =
+  expect_no_errors
+    {|
+    module M {
+      constant S = 1
+      struct S { x: U32 }
+      port S
+    }
+  |}
+
 (* ── Fail cases: top-level redefinitions ─────────────────────────────── *)
+
+let test_duplicate_in_reopened_module () =
+  expect_error ~substr:"duplicate definition"
+    {|
+    module M { constant x = 0 }
+    module M { constant x = 1 }
+  |}
 
 let test_duplicate_constant () =
   expect_error ~substr:"duplicate definition"
@@ -83,6 +108,10 @@ let suite =
       Alcotest.test_case "distinct_constants" `Quick test_distinct_constants;
       Alcotest.test_case "same_name_different_modules" `Quick
         test_same_name_different_modules;
+      Alcotest.test_case "reopened_module" `Quick test_reopened_module;
+      Alcotest.test_case "kinds_share_name" `Quick test_kinds_share_name;
+      Alcotest.test_case "duplicate_in_reopened_module" `Quick
+        test_duplicate_in_reopened_module;
       Alcotest.test_case "duplicate_constant" `Quick test_duplicate_constant;
       Alcotest.test_case "duplicate_enum" `Quick test_duplicate_enum;
       Alcotest.test_case "duplicate_struct" `Quick test_duplicate_struct;
