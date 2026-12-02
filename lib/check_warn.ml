@@ -35,103 +35,88 @@ let signal_coverage ~sm_name env members =
 
 (* ── Liveness analysis ──────────────────────────────────────────────── *)
 
-(** Resolve a choice target through chains, returning the set of terminal
-    (non-choice) state names reachable. *)
-let rec resolve_choice choice_map visited name =
-  if SSet.mem name visited then SSet.empty
-  else
-    let visited = SSet.add name visited in
-    match Hashtbl.find_opt choice_map name with
-    | None -> SSet.singleton name
-    | Some (c : Ast.def_choice) ->
-        List.fold_left
-          (fun acc cm ->
-            let te =
-              match cm with
-              | Ast.Choice_if (_, te) -> te
-              | Ast.Choice_else te -> te
-            in
-            SSet.union acc
-              (resolve_choice choice_map visited
-                 (target_name te.data.trans_target)))
-          SSet.empty c.choice_members
-
-(** Visit a leaf state: ensure it appears in the graph and record its
-    signal-triggered transitions. *)
-let visit_leaf_state choice_map graph name (st : Ast.def_state) =
-  if not (SMap.mem name !graph) then graph := SMap.add name SSet.empty !graph;
-  let add_edge to_st =
-    let prev =
-      match SMap.find_opt name !graph with Some s -> s | None -> SSet.empty
-    in
-    graph := SMap.add name (SSet.add to_st prev) !graph
-  in
-  List.iter
+let transition_signals (st : Ast.def_state) =
+  List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_transition tr -> (
-          match tr.st_action with
-          | Ast.Transition te ->
-              let targets =
-                resolve_choice choice_map SSet.empty
-                  (target_name te.data.trans_target)
-              in
-              SSet.iter add_edge targets
-          | Ast.Do _ -> ())
-      | _ -> ())
+      | Ast.State_transition tr -> Some (tr.st_signal.data, tr.st_action)
+      | _ -> None)
     st.state_members
 
-(** Visit a parent state: record initial transition edges and recurse into child
-    states. *)
-let visit_parent_state choice_map graph locs visit_state name
-    (st : Ast.def_state) =
-  let add_edge to_st =
-    let prev =
-      match SMap.find_opt name !graph with Some s -> s | None -> SSet.empty
-    in
-    graph := SMap.add name (SSet.add to_st prev) !graph
+(** Leaf states that a transition to [name], written inside state [scope], can
+    enter. Choices and initial transitions are followed. *)
+let resolve_target names ~scope name =
+  let rec go visited ~scope name =
+    match resolve_name names ~scope name with
+    | None -> SSet.empty
+    | Some (q, _) when SSet.mem q visited -> SSet.empty
+    | Some (q, node) -> (
+        let follow ~scope tes =
+          let visited = SSet.add q visited in
+          List.fold_left
+            (fun acc (te : Ast.transition_expr Ast.node) ->
+              let name = target_name te.data.trans_target in
+              SSet.union acc (go visited ~scope name))
+            SSet.empty tes
+        in
+        match node with
+        | State st when state_has_substates st ->
+            follow ~scope:q
+              (List.filter_map
+                 (fun ann ->
+                   match (Ast.unannotate ann).Ast.data with
+                   | Ast.State_initial te -> Some te
+                   | _ -> None)
+                 st.state_members)
+        | State _ -> SSet.singleton q
+        | Choice (scope, c) -> follow ~scope (choice_transitions c))
   in
-  List.iter
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.State_initial te ->
-          let targets =
-            resolve_choice choice_map SSet.empty
-              (target_name te.data.trans_target)
-          in
-          SSet.iter add_edge targets
-      | _ -> ())
-    st.state_members;
-  List.iter
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.State_def_state sub ->
-          visit_state choice_map graph locs ~prefix:name sub
-      | _ -> ())
-    st.state_members
+  go SSet.empty ~scope name
 
-(** Build a transition graph over flat state names. Returns: adjacency list
-    (state -> set of successor states), plus a map of state name -> loc for
-    diagnostics. *)
+(** Build the transition graph of the leaf states, with qualified names. A state
+    has an edge for each of its transitions and of those that it inherits.
+    Returns the adjacency list and the location of each state. *)
 let build_state_graph members =
-  let choice_map = build_choice_map members in
-  let graph : SSet.t SMap.t ref = ref SMap.empty in
-  let locs : Ast.loc SMap.t ref = ref SMap.empty in
-  let rec visit_state choice_map graph locs ~prefix (st : Ast.def_state) =
+  let names = sm_names members in
+  let graph = ref SMap.empty in
+  let locs = ref SMap.empty in
+  let rec visit ~scope ~inherited (st : Ast.def_state) =
     let name =
-      match prefix with
-      | "" -> st.state_name.data
-      | p -> p ^ "." ^ st.state_name.data
+      if scope = "" then st.state_name.data
+      else scope ^ "." ^ st.state_name.data
     in
-    locs := SMap.add name st.state_name.loc !locs;
+    let transitions =
+      List.fold_left
+        (fun acc (signal, action) ->
+          let next =
+            match action with
+            | Ast.Transition te ->
+                let target = target_name te.data.trans_target in
+                resolve_target names ~scope:name target
+            | Ast.Do _ -> SSet.empty
+          in
+          SMap.add signal next acc)
+        inherited (transition_signals st)
+    in
     if state_has_substates st then
-      visit_parent_state choice_map graph locs visit_state name st
-    else visit_leaf_state choice_map graph name st
+      List.iter
+        (fun ann ->
+          match (Ast.unannotate ann).Ast.data with
+          | Ast.State_def_state sub ->
+              visit ~scope:name ~inherited:transitions sub
+          | _ -> ())
+        st.state_members
+    else (
+      locs := SMap.add name st.state_name.loc !locs;
+      graph :=
+        SMap.add name
+          (SMap.fold (fun _ -> SSet.union) transitions SSet.empty)
+          !graph)
   in
   List.iter
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_state st -> visit_state choice_map graph locs ~prefix:"" st
+      | Ast.Sm_def_state st -> visit ~scope:"" ~inherited:SMap.empty st
       | _ -> ())
     members;
   (!graph, !locs)

@@ -83,6 +83,14 @@ FPP Spec §5 — Definitions
   > }
   > EOF
   $ ofpp check t.fpp
+  +---+-------------+--------+-------------------------------------------------+
+  |   | Location    | SM     | Warning                                         |
+  +---+-------------+--------+-------------------------------------------------+
+  | ! | t.fpp:9:10  | Device | signal 'Stop' not handled in state 'IDLE'       |
+  | ! | t.fpp:10:10 | Device | signal 'Start' not handled in state 'RUNNING'   |
+  | ! | t.fpp:9:10  | Device | states {'IDLE', 'RUNNING'} form a cycle with no |
+  |   |             |        | exit                                            |
+  +---+-------------+--------+-------------------------------------------------+
   ✓ t.fpp
 
 §5.4 Component with type defs inside

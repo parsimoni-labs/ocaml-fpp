@@ -417,78 +417,34 @@ let unreachable ~sm_name members =
 
 (* ── Choice cycle detection ─────────────────────────────────────────── *)
 
-let build_choice_graph members =
-  let graph = Hashtbl.create 16 in
-  let all_choices = Hashtbl.create 16 in
-  let add_edge from_name to_name =
-    let edges =
-      match Hashtbl.find_opt graph from_name with Some es -> es | None -> []
-    in
-    Hashtbl.replace graph from_name (to_name :: edges)
-  in
-  let target_name (qi : Ast.qual_ident Ast.node) =
-    match qi.data with
-    | Ast.Unqualified id -> id.data
-    | Ast.Qualified _ -> Ast.qual_ident_to_string qi.data
-  in
-  let visit_choice (c : Ast.def_choice) =
-    Hashtbl.replace all_choices c.choice_name.data c.choice_name.loc;
-    List.iter
-      (fun cm ->
-        let te =
-          match cm with Ast.Choice_if (_, te) -> te | Ast.Choice_else te -> te
-        in
-        let t = target_name te.data.trans_target in
-        add_edge c.choice_name.data t)
-      c.choice_members
-  in
-  let rec from_sm_members ms =
-    List.iter
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Sm_def_choice c -> visit_choice c
-        | Ast.Sm_def_state st -> from_state st
-        | _ -> ())
-      ms
-  and from_state (st : Ast.def_state) =
-    List.iter
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.State_def_choice c -> visit_choice c
-        | Ast.State_def_state sub -> from_state sub
-        | _ -> ())
-      st.state_members
-  in
-  from_sm_members members;
-  (graph, all_choices)
-
 let choice_cycles ~sm_name members =
-  let graph, all_choices = build_choice_graph members in
+  let names = sm_names members in
   let visited = Hashtbl.create 16 in
   let in_stack = Hashtbl.create 16 in
   let diags = ref [] in
-  let rec dfs node =
-    if Hashtbl.mem in_stack node then
-      let loc =
-        match Hashtbl.find_opt all_choices node with
-        | Some l -> l
-        | None -> Ast.dummy_loc
-      in
+  let rec dfs name scope (c : Ast.def_choice) =
+    if Hashtbl.mem in_stack name then
       diags :=
-        error ~sm_name loc (Fmt.str "choice '%s' is part of a cycle" node)
+        error ~sm_name c.choice_name.loc
+          (Fmt.str "choice '%s' is part of a cycle" c.choice_name.data)
         :: !diags
-    else if not (Hashtbl.mem visited node) then (
-      Hashtbl.replace visited node true;
-      Hashtbl.replace in_stack node true;
-      (match Hashtbl.find_opt graph node with
-      | Some edges ->
-          List.iter
-            (fun target -> if Hashtbl.mem all_choices target then dfs target)
-            edges
-      | None -> ());
-      Hashtbl.remove in_stack node)
+    else if not (Hashtbl.mem visited name) then (
+      Hashtbl.replace visited name true;
+      Hashtbl.replace in_stack name true;
+      List.iter
+        (fun (te : Ast.transition_expr Ast.node) ->
+          match
+            resolve_name names ~scope (target_name te.data.trans_target)
+          with
+          | Some (name, Choice (scope, c)) -> dfs name scope c
+          | _ -> ())
+        (choice_transitions c);
+      Hashtbl.remove in_stack name)
   in
-  Hashtbl.iter (fun name _ -> dfs name) all_choices;
+  Hashtbl.iter
+    (fun name (node : sm_node) ->
+      match node with Choice (scope, c) -> dfs name scope c | State _ -> ())
+    names;
   !diags
 
 (* ── Undefined type references ──────────────────────────────────────── *)
@@ -743,28 +699,21 @@ let sm_local_names members =
   names
 
 (** Follow a choice chain and collect all terminal (non-choice) targets. *)
-let rec terminal_targets choice_map visited (qi : Ast.qual_ident Ast.node) =
-  let name = target_name qi in
-  if Hashtbl.mem visited name then []
-  else (
-    Hashtbl.replace visited name true;
-    match Hashtbl.find_opt choice_map name with
-    | None -> [ qi ]
-    | Some (c : Ast.def_choice) ->
-        List.concat_map
-          (fun cm ->
-            let te =
-              match cm with
-              | Ast.Choice_if (_, te) -> te
-              | Ast.Choice_else te -> te
-            in
-            terminal_targets choice_map visited te.data.trans_target)
-          c.choice_members)
+let rec terminal_targets names visited ~scope (qi : Ast.qual_ident Ast.node) =
+  match resolve_name names ~scope (target_name qi) with
+  | Some (q, Choice _) when Hashtbl.mem visited q -> []
+  | Some (q, Choice (scope, c)) ->
+      Hashtbl.replace visited q true;
+      List.concat_map
+        (fun (te : Ast.transition_expr Ast.node) ->
+          terminal_targets names visited ~scope te.data.trans_target)
+        (choice_transitions c)
+  | _ -> [ qi ]
 
-let validate_initial_scope ~sm_name choice_map local_names
+let validate_initial_scope ~sm_name names ~scope local_names
     (te : Ast.transition_expr Ast.node) scope_desc =
   let visited = Hashtbl.create 8 in
-  let terminals = terminal_targets choice_map visited te.data.trans_target in
+  let terminals = terminal_targets names visited ~scope te.data.trans_target in
   List.concat_map
     (fun (qi : Ast.qual_ident Ast.node) ->
       if is_qualified_target qi then
@@ -787,24 +736,29 @@ let validate_initial_scope ~sm_name choice_map local_names
     terminals
 
 let validate_sm_initial_scope ~sm_name members =
-  let choice_map = build_choice_map members in
+  let names = sm_names members in
   let local = sm_local_names members in
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Sm_initial te ->
-          validate_initial_scope ~sm_name choice_map local te "state machine"
+          validate_initial_scope ~sm_name names ~scope:"" local te
+            "state machine"
       | _ -> [])
     members
 
-let rec validate_state_initial_scope ~sm_name choice_map (st : Ast.def_state) =
+let rec validate_state_initial_scope ~sm_name names ~scope (st : Ast.def_state)
+    =
+  let scope =
+    if scope = "" then st.state_name.data else scope ^ "." ^ st.state_name.data
+  in
   let local = state_local_names st in
   let self_diags =
     List.concat_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
         | Ast.State_initial te ->
-            validate_initial_scope ~sm_name choice_map local te
+            validate_initial_scope ~sm_name names ~scope local te
               (Fmt.str "state '%s'" st.state_name.data)
         | _ -> [])
       st.state_members
@@ -814,31 +768,13 @@ let rec validate_state_initial_scope ~sm_name choice_map (st : Ast.def_state) =
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
         | Ast.State_def_state sub ->
-            validate_state_initial_scope ~sm_name choice_map sub
+            validate_state_initial_scope ~sm_name names ~scope sub
         | _ -> [])
       st.state_members
   in
   self_diags @ nested
 
 (* ── Typed element mismatch detection ───────────────────────────────── *)
-
-(** Type category for widening compatibility. *)
-type type_cat = Cat_int of int | Cat_float of int | Cat_bool | Cat_other
-
-let type_cat_of (tn : Ast.type_name) =
-  match tn with
-  | Ast.Type_int Ast.I8 -> Cat_int 8
-  | Ast.Type_int Ast.I16 -> Cat_int 16
-  | Ast.Type_int Ast.I32 -> Cat_int 32
-  | Ast.Type_int Ast.I64 -> Cat_int 64
-  | Ast.Type_int Ast.U8 -> Cat_int 8
-  | Ast.Type_int Ast.U16 -> Cat_int 16
-  | Ast.Type_int Ast.U32 -> Cat_int 32
-  | Ast.Type_int Ast.U64 -> Cat_int 64
-  | Ast.Type_float Ast.F32 -> Cat_float 32
-  | Ast.Type_float Ast.F64 -> Cat_float 64
-  | Ast.Type_bool -> Cat_bool
-  | _ -> Cat_other
 
 let string_of_type_name (tn : Ast.type_name) =
   match tn with
@@ -856,153 +792,111 @@ let string_of_type_name (tn : Ast.type_name) =
   | Ast.Type_string _ -> "string"
   | Ast.Type_qual qi -> Ast.qual_ident_to_string qi.data
 
-(** Try to widen two types. Returns [Some widened] or [None] if incompatible. *)
-let widen_types (a : Ast.type_name) (b : Ast.type_name) =
-  if a = b then Some a
-  else
-    match (type_cat_of a, type_cat_of b) with
-    | Cat_int wa, Cat_int wb -> if wa >= wb then Some a else Some b
-    | Cat_float wa, Cat_float wb -> if wa >= wb then Some a else Some b
-    | _ -> None
+let equal_expr (a : Ast.expr Ast.node) (b : Ast.expr Ast.node) =
+  match (a.data, b.data) with
+  | Ast.Expr_literal a, Ast.Expr_literal b -> a = b
+  | _ -> true (* the values are not known here *)
 
-(** Collect incoming types flowing into each choice from transitions. *)
-let collect_incoming_types env choice_map incoming members =
-  let is_choice name = Hashtbl.mem choice_map name in
-  let add_incoming choice_name opt_type =
-    let prev =
-      match Hashtbl.find_opt incoming choice_name with
-      | Some l -> l
-      | None -> []
+(** Equality up to source locations. *)
+let equal_type_name (a : Ast.type_name) (b : Ast.type_name) =
+  match (a, b) with
+  | Ast.Type_qual a, Ast.Type_qual b ->
+      Ast.qual_ident_to_string a.data = Ast.qual_ident_to_string b.data
+  | Ast.Type_string a, Ast.Type_string b -> Option.equal equal_expr a b
+  | _ -> a = b
+
+(** Numeric types that convert to each other by widening, and their width. *)
+let numeric (tn : Ast.type_name) =
+  match tn with
+  | Type_int I8 -> Some (`Signed, 8)
+  | Type_int I16 -> Some (`Signed, 16)
+  | Type_int I32 -> Some (`Signed, 32)
+  | Type_int I64 -> Some (`Signed, 64)
+  | Type_int U8 -> Some (`Unsigned, 8)
+  | Type_int U16 -> Some (`Unsigned, 16)
+  | Type_int U32 -> Some (`Unsigned, 32)
+  | Type_int U64 -> Some (`Unsigned, 64)
+  | Type_float F32 -> Some (`Float, 32)
+  | Type_float F64 -> Some (`Float, 64)
+  | _ -> None
+
+let resolve env (tn : Ast.type_name) =
+  (resolve_type env (Ast.node Ast.dummy_loc tn)).data
+
+(** Whether a value of type [a] can be passed where [b] is expected. *)
+let converts env a b =
+  equal_type_name a b
+  ||
+  let a = resolve env a and b = resolve env b in
+  equal_type_name a b
+  ||
+  match (numeric a, numeric b) with
+  | Some (ka, wa), Some (kb, wb) -> ka = kb && wa <= wb
+  | _ -> false
+
+(** The type of the data that reaches a choice. *)
+type incoming = Untyped | Typed of Ast.type_name
+
+(** Type of each choice that is reached, by qualified name, and the pairs of
+    types that cannot be joined. One transition without data is enough to make a
+    choice untyped. *)
+let choice_types env names members =
+  let types : (string, incoming) Hashtbl.t = Hashtbl.create 16 in
+  let clashes = ref [] in
+  let rec reach ~scope incoming (te : Ast.transition_expr Ast.node) =
+    match resolve_name names ~scope (target_name te.data.trans_target) with
+    | Some (name, Choice (scope, c)) ->
+        let joined =
+          match (Hashtbl.find_opt types name, incoming) with
+          | None, t -> t
+          | Some Untyped, _ | _, Untyped -> Untyped
+          | Some (Typed a), Typed b ->
+              if converts env b a then Typed a
+              else if converts env a b then Typed b
+              else (
+                if not (List.exists (fun (c', _, _) -> c' == c) !clashes) then
+                  clashes := (c, a, b) :: !clashes;
+                Typed a)
+        in
+        let same =
+          match (Hashtbl.find_opt types name, joined) with
+          | Some Untyped, Untyped -> true
+          | Some (Typed a), Typed b -> equal_type_name a b
+          | _ -> false
+        in
+        if not same then (
+          Hashtbl.replace types name joined;
+          List.iter (reach ~scope joined) (choice_transitions c))
+    | _ -> ()
+  in
+  let rec state ~scope (st : Ast.def_state) =
+    let scope =
+      if scope = "" then st.state_name.data
+      else scope ^ "." ^ st.state_name.data
     in
-    Hashtbl.replace incoming choice_name (opt_type :: prev)
-  in
-  let visit_trans opt_type (te : Ast.transition_expr) =
-    let name = target_name te.trans_target in
-    if is_choice name then add_incoming name opt_type
-  in
-  let rec from_sm ms =
     List.iter
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Sm_initial te -> visit_trans None te.data
-        | Ast.Sm_def_state st -> from_state st
-        | _ -> ())
-      ms
-  and from_state (st : Ast.def_state) =
-    List.iter
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.State_initial te -> visit_trans None te.data
-        | Ast.State_transition tr -> (
-            let sig_type =
-              match SMap.find_opt tr.st_signal.data env.signal_types with
-              | Some opt -> Option.map (fun n -> n.Ast.data) opt
-              | None -> None
+        | Ast.State_initial te -> reach ~scope Untyped te
+        | Ast.State_transition { st_signal; st_action = Transition te; _ } ->
+            let incoming =
+              match SMap.find_opt st_signal.data env.signal_types with
+              | Some (Some t) -> Typed t.data
+              | _ -> Untyped
             in
-            match tr.st_action with
-            | Ast.Transition te -> visit_trans sig_type te.data
-            | Ast.Do _ -> ())
-        | Ast.State_def_state sub -> from_state sub
+            reach ~scope incoming te
+        | Ast.State_def_state sub -> state ~scope sub
         | _ -> ())
       st.state_members
   in
-  from_sm members
-
-(** Join a list of optional types via widening. *)
-let join_types types =
-  List.fold_left
-    (fun acc t ->
-      match (acc, t) with
-      | None, t -> t
-      | t, None -> t
-      | Some a, Some b -> (
-          match widen_types a b with Some w -> Some w | None -> acc))
-    None types
-
-(** Propagate types through choice chains until stable. *)
-let propagate_choice_types choice_map incoming =
-  let resolved : (string, Ast.type_name option) Hashtbl.t = Hashtbl.create 16 in
-  let is_choice name = Hashtbl.mem choice_map name in
-  let add_incoming choice_name opt_type =
-    let prev =
-      match Hashtbl.find_opt incoming choice_name with
-      | Some l -> l
-      | None -> []
-    in
-    Hashtbl.replace incoming choice_name (opt_type :: prev)
-  in
-  let changed = ref true in
-  while !changed do
-    changed := false;
-    Hashtbl.iter
-      (fun name _c ->
-        let direct =
-          match Hashtbl.find_opt incoming name with Some ts -> ts | None -> []
-        in
-        let joined = join_types direct in
-        let prev =
-          match Hashtbl.find_opt resolved name with Some t -> t | None -> None
-        in
-        if joined <> prev then (
-          Hashtbl.replace resolved name joined;
-          changed := true;
-          match Hashtbl.find_opt choice_map name with
-          | Some (c : Ast.def_choice) ->
-              List.iter
-                (fun cm ->
-                  let te =
-                    match cm with
-                    | Ast.Choice_if (_, te) -> te
-                    | Ast.Choice_else te -> te
-                  in
-                  let tgt = target_name te.data.trans_target in
-                  if is_choice tgt then add_incoming tgt joined)
-                c.choice_members
-          | None -> ()))
-      choice_map
-  done;
-  resolved
-
-(** Check for incompatible types at each choice. *)
-let type_compatibility ~sm_name choice_map incoming =
-  let diags = ref [] in
-  Hashtbl.iter
-    (fun name types ->
-      let typed = List.filter_map Fun.id types in
-      match typed with
-      | [] -> ()
-      | first :: rest ->
-          List.iter
-            (fun t ->
-              match widen_types first t with
-              | Some _ -> ()
-              | None ->
-                  let loc =
-                    match Hashtbl.find_opt choice_map name with
-                    | Some (c : Ast.def_choice) -> c.choice_name.loc
-                    | None -> Ast.dummy_loc
-                  in
-                  diags :=
-                    error ~sm_name loc
-                      (Fmt.str "incompatible types at choice '%s': %s vs %s"
-                         name
-                         (string_of_type_name first)
-                         (string_of_type_name t))
-                    :: !diags)
-            rest)
-    incoming;
-  !diags
-
-(** Determine the context type of a choice by collecting incoming types. *)
-let compute_choice_types ~sm_name env members =
-  let choice_map = build_choice_map members in
-  let incoming : (string, Ast.type_name option list) Hashtbl.t =
-    Hashtbl.create 16
-  in
-  collect_incoming_types env choice_map incoming members;
-  let resolved = propagate_choice_types choice_map incoming in
-  let diags = type_compatibility ~sm_name choice_map incoming in
-  (resolved, diags)
+  List.iter
+    (fun ann ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Sm_initial te -> reach ~scope:"" Untyped te
+      | Ast.Sm_def_state st -> state ~scope:"" st
+      | _ -> ())
+    members;
+  (types, List.rev !clashes)
 
 (** Check typed actions in an untyped or typed context. *)
 let verify_action_type ~sm_name env ~context_type loc
@@ -1020,7 +914,7 @@ let verify_action_type ~sm_name env ~context_type loc
                      (string_of_type_name atype.data));
               ]
           | Some ctx ->
-              if atype.data = ctx then []
+              if converts env ctx atype.data then []
               else
                 [
                   error ~sm_name loc
@@ -1050,7 +944,7 @@ let verify_guard_type ~sm_name env ~context_type loc
                      (string_of_type_name gtype.data));
               ]
           | Some ctx ->
-              if gtype.data = ctx then []
+              if converts env ctx gtype.data then []
               else
                 [
                   error ~sm_name loc
@@ -1062,9 +956,23 @@ let verify_guard_type ~sm_name env ~context_type loc
       | _ -> [])
 
 let typed_element_checks ~sm_name env members =
-  let choice_types, choice_diags = compute_choice_types ~sm_name env members in
-  let get_choice_type name =
-    match Hashtbl.find_opt choice_types name with Some t -> t | None -> None
+  let names = sm_names members in
+  let types, clashes = choice_types env names members in
+  let choice_diags =
+    List.map
+      (fun ((c : Ast.def_choice), a, b) ->
+        errorf ~sm_name c.choice_name.loc
+          "incompatible types at choice '%s': %s vs %s" c.choice_name.data
+          (string_of_type_name a) (string_of_type_name b))
+      clashes
+  in
+  let get_choice_type ~scope (c : Ast.def_choice) =
+    match resolve_name names ~scope c.choice_name.data with
+    | Some (name, _) -> (
+        match Hashtbl.find_opt types name with
+        | Some (Typed t) -> Some t
+        | Some Untyped | None -> None)
+    | None -> None
   in
   let rec from_sm ms =
     List.concat_map
@@ -1074,12 +982,16 @@ let typed_element_checks ~sm_name env members =
             verify_action_type ~sm_name env ~context_type:None te.loc
               te.data.trans_actions
         | Ast.Sm_def_choice c ->
-            let ct = get_choice_type c.choice_name.data in
+            let ct = get_choice_type ~scope:"" c in
             check_choice_typed ~sm_name env ~context_type:ct c
-        | Ast.Sm_def_state st -> from_state st
+        | Ast.Sm_def_state st -> from_state ~scope:"" st
         | _ -> [])
       ms
-  and from_state (st : Ast.def_state) =
+  and from_state ~scope (st : Ast.def_state) =
+    let scope =
+      if scope = "" then st.state_name.data
+      else scope ^ "." ^ st.state_name.data
+    in
     List.concat_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
@@ -1117,9 +1029,9 @@ let typed_element_checks ~sm_name env members =
             in
             guard_diags @ action_diags
         | Ast.State_def_choice c ->
-            let ct = get_choice_type c.choice_name.data in
+            let ct = get_choice_type ~scope c in
             check_choice_typed ~sm_name env ~context_type:ct c
-        | Ast.State_def_state sub -> from_state sub
+        | Ast.State_def_state sub -> from_state ~scope sub
         | _ -> [])
       st.state_members
   and check_choice_typed ~sm_name env ~context_type (c : Ast.def_choice) =
@@ -1166,14 +1078,14 @@ let run ~sm_name ~sm_loc env members =
   let undef_consts = undef_constant_refs ~sm_name env members in
   let defaults = validate_defaults ~sm_name members in
   let formats = validate_formats ~sm_name env members in
-  let choice_map = build_choice_map members in
+  let names = sm_names members in
   let scope =
     validate_sm_initial_scope ~sm_name members
     @ List.concat_map
         (fun ann ->
           match (Ast.unannotate ann).Ast.data with
           | Ast.Sm_def_state st ->
-              validate_state_initial_scope ~sm_name choice_map st
+              validate_state_initial_scope ~sm_name names ~scope:"" st
           | _ -> [])
         members
   in

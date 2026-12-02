@@ -104,6 +104,38 @@ let test_liveness_three_state_cycle () =
     }
   |}
 
+let test_liveness_nested_exit () =
+  expect_no_liveness_warnings
+    {|
+    state machine M {
+      signal s
+      signal t
+      initial enter A
+      state A { on s enter B }
+      state B {
+        initial enter B1
+        on t enter C
+        state B1 { on s enter B2 }
+        state B2 { on s enter B1 }
+      }
+      state C
+    }
+  |}
+
+let test_liveness_nested_cycle () =
+  expect_warning ~substr:"'A', 'B.B1'"
+    {|
+    state machine M {
+      signal s
+      initial enter A
+      state A { on s enter B }
+      state B {
+        initial enter B1
+        state B1 { on s enter A }
+      }
+    }
+  |}
+
 let test_liveness_single_state () =
   expect_no_warnings
     {|
@@ -500,6 +532,9 @@ let suite =
         test_signal_coverage_no_signals;
       Alcotest.test_case "liveness_cycle_no_exit" `Quick
         test_liveness_cycle_no_exit;
+      Alcotest.test_case "liveness_nested_exit" `Quick test_liveness_nested_exit;
+      Alcotest.test_case "liveness_nested_cycle" `Quick
+        test_liveness_nested_cycle;
       Alcotest.test_case "liveness_cycle_with_exit" `Quick
         test_liveness_cycle_with_exit;
       Alcotest.test_case "liveness_three_state_cycle" `Quick

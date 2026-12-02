@@ -141,12 +141,14 @@ FPP Spec §6 — State Machine Behavior Elements
   > }
   > EOF
   $ ofpp check t.fpp
-  +---+------------+--------+------------------------------------------+
-  |   | Location   | SM     | Warning                                  |
-  +---+------------+--------+------------------------------------------+
-  | ! | t.fpp:5:10 | Nested | signal 'B' not handled in state 'Inner1' |
-  | ! | t.fpp:6:10 | Nested | signal 'A' not handled in state 'Inner2' |
-  +---+------------+--------+------------------------------------------+
+  +---+------------+--------+--------------------------------------------------+
+  |   | Location   | SM     | Warning                                          |
+  +---+------------+--------+--------------------------------------------------+
+  | ! | t.fpp:5:10 | Nested | signal 'B' not handled in state 'Inner1'         |
+  | ! | t.fpp:6:10 | Nested | signal 'A' not handled in state 'Inner2'         |
+  | ! | t.fpp:5:10 | Nested | states {'Outer.Inner1', 'Outer.Inner2'} form a   |
+  |   |            |        | cycle with no exit                               |
+  +---+------------+--------+--------------------------------------------------+
   ✓ t.fpp
 
 §6.8/6.9 State entry/exit specifiers
