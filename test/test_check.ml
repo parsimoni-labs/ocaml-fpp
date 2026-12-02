@@ -108,6 +108,15 @@ let expected_error_patterns =
       [ "no port"; "has no port"; "undefined port" ] );
     ( "connection_direct/invalid_port_number.fpp",
       [ "port number"; "index"; "out of range"; "exceeds port size" ] );
+    (* data products: the rule of fpp-check, one message per missing piece *)
+    ("container/missing_ports.fpp", [ "no product get or request port" ]);
+    ("container/missing_product_recv_port.fpp", [ "no product recv port" ]);
+    ("container/missing_product_send_port.fpp", [ "no product send port" ]);
+    ("container/missing_record.fpp", [ "containers but no records" ]);
+    ("record/missing_container.fpp", [ "records but no containers" ]);
+    ("record/missing_ports.fpp", [ "no product get or request port" ]);
+    ("record/missing_product_recv_port.fpp", [ "no product recv port" ]);
+    ("record/missing_product_send_port.fpp", [ "no product send port" ]);
   ]
 
 (* ── Check runner ──────────────────────────────────────────────────── *)

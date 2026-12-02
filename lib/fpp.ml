@@ -295,6 +295,24 @@ let topologies tu =
     (function Ast.Mod_def_topology t -> Some t | _ -> None)
     tu.Ast.tu_members
 
+type endpoint = Topology.endpoint = {
+  instance : string;
+  port : string;
+  index : int option;
+}
+
+type connection = Topology.connection = {
+  graph : string;
+  from : endpoint;
+  to_ : endpoint;
+}
+
+let flatten tu =
+  List.map
+    (fun (t : Topology.t) ->
+      (t.full_name, Topology.connections t.env t.members))
+    (Topology.expand_all tu)
+
 let instances tu =
   collect
     (function Ast.Mod_def_component_instance i -> Some i | _ -> None)

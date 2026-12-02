@@ -152,6 +152,47 @@ let build_state_env (st : Ast.def_state) parent_env =
 
 (* ── Target helpers ─────────────────────────────────────────────────── *)
 
+let special_port_type = function
+  | Ast.Command_recv -> "Fw.Cmd"
+  | Command_reg -> "Fw.CmdReg"
+  | Command_resp -> "Fw.CmdResponse"
+  | Event -> "Fw.Log"
+  | Param_get -> "Fw.PrmGet"
+  | Param_set -> "Fw.PrmSet"
+  | Product_get -> "Fw.DpGet"
+  | Product_recv -> "Fw.DpResponse"
+  | Product_request -> "Fw.DpRequest"
+  | Product_send -> "Fw.DpSend"
+  | Telemetry -> "Fw.Tlm"
+  | Text_event -> "Fw.LogText"
+  | Time_get -> "Fw.Time"
+
+let general_of_special (s : Ast.port_instance_special) :
+    Ast.port_instance_general =
+  let loc = s.special_name.loc in
+  let port =
+    match String.split_on_char '.' (special_port_type s.special_kind) with
+    | [ m; p ] ->
+        Ast.Qualified
+          (Ast.node loc (Ast.Unqualified (Ast.node loc m)), Ast.node loc p)
+    | _ -> assert false
+  in
+  let gen_kind : Ast.general_port_kind =
+    match (s.special_kind, s.special_input_kind) with
+    | Command_recv, _ | Product_recv, (None | Some Sync) -> Sync_input
+    | Product_recv, Some Async -> Async_input
+    | Product_recv, Some Guarded -> Guarded_input
+    | _ -> Output
+  in
+  {
+    gen_kind;
+    gen_name = s.special_name;
+    gen_size = None;
+    gen_port = Some (Ast.node loc port);
+    gen_priority = s.special_priority;
+    gen_queue_full = s.special_queue_full;
+  }
+
 let target_name (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Unqualified id -> id.data

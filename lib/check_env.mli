@@ -86,6 +86,17 @@ val build_state_env : Ast.def_state -> env -> env
 (** [build_state_env state parent_env] extends [parent_env] with the states and
     choices defined directly inside [state]. *)
 
+(** {1:special Special ports} *)
+
+val special_port_type : Ast.special_port_kind -> string
+(** [special_port_type k] is the name of the [Fw] port type that a special port
+    of kind [k] has, such as ["Fw.Cmd"] for [command recv]. *)
+
+val general_of_special : Ast.port_instance_special -> Ast.port_instance_general
+(** [general_of_special s] is [s] as the general port it stands for: its type is
+    {!special_port_type}, and it is an input for [command recv] and
+    [product recv], an output otherwise. *)
+
 (** {1:targets Transition target helpers} *)
 
 val target_name : Ast.qual_ident Ast.node -> string

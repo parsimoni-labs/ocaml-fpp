@@ -361,8 +361,8 @@ let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       ]
 
 let check_symbol_as_instance ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Sk_instance ] tu_env qi.data with
-  | Some (Sk_instance, _) -> []
+  match resolve_symbol ~want:[ Sk_instance; Sk_topology ] tu_env qi.data with
+  | Some ((Sk_instance | Sk_topology), _) -> []
   | Some (Sk_module, _) ->
       [
         error ~sm_name:scope qi.loc

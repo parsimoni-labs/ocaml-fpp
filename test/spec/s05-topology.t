@@ -44,7 +44,10 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ✓ t.fpp
+  ✗ t.fpp:11:19: error in SM '<tu>.T': too many connections on output port a.p1 (2 connections, port size 1)
+  
+  ✗ 1/1 file failed
+  [1]
 
 §5.14 Indexed connections
 
@@ -167,10 +170,6 @@ Empty topology
   +---+-------------+--------+-------------------------------------------------+
   | ! | t.fpp:28:11 | <tu>.T | input port 'commandSequencer.cmdIn' has no      |
   |   |             |        | incoming connection                             |
-  | ! | t.fpp:27:11 | <tu>.T | input port 'commandDispatcher.cmdRespIn' has no |
-  |   |             |        | incoming connection                             |
-  | ! | t.fpp:27:11 | <tu>.T | input port 'commandDispatcher.cmdRegIn' has no  |
-  |   |             |        | incoming connection                             |
   | ! | t.fpp:29:11 | <tu>.T | input port 'eventLogger.cmdIn' has no incoming  |
   |   |             |        | connection                                      |
   +---+-------------+--------+-------------------------------------------------+
@@ -198,14 +197,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  +---+-------------+--------+-------------------------------------------------+
-  |   | Location    | SM     | Warning                                         |
-  +---+-------------+--------+-------------------------------------------------+
-  | ! | t.fpp:15:11 | <tu>.T | input port 'sensor.cmdIn' has no incoming       |
-  |   |             |        | connection                                      |
-  | ! | t.fpp:14:11 | <tu>.T | input port 'eventLogger.logIn' has no incoming  |
-  |   |             |        | connection                                      |
-  +---+-------------+--------+-------------------------------------------------+
+  ! t.fpp:15:11: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
   ✓ t.fpp
 
 §5.14 Pattern graph — health connections (§7.3)
@@ -229,7 +221,6 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:14:11: warning in SM '<tu>.T': input port 'sensor.pingIn' has no incoming connection
   ✓ t.fpp
 
 §5.14 Pattern graph — param connections (§7.3)
@@ -261,15 +252,11 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  +---+-------------+--------+-------------------------------------------------+
-  |   | Location    | SM     | Warning                                         |
-  +---+-------------+--------+-------------------------------------------------+
-  | ! | t.fpp:22:11 | <tu>.T | input port 'sensor.cmdIn' has no incoming       |
-  |   |             |        | connection                                      |
-  | ! | t.fpp:21:11 | <tu>.T | input port 'paramDb.prmSetIn' has no incoming   |
-  |   |             |        | connection                                      |
-  +---+-------------+--------+-------------------------------------------------+
-  ✓ t.fpp
+  ! t.fpp:22:11: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
+  ✗ t.fpp:23:29: error in SM '<tu>.T': param pattern source has no Fw.PrmGet input port
+  
+  ✗ 1/1 file failed
+  [1]
 
 §5.14 Pattern graph — telemetry connections (§7.3)
 
@@ -293,14 +280,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  +---+-------------+--------+-------------------------------------------------+
-  |   | Location    | SM     | Warning                                         |
-  +---+-------------+--------+-------------------------------------------------+
-  | ! | t.fpp:14:11 | <tu>.T | input port 'telemetryDatabase.tlmIn' has no     |
-  |   |             |        | incoming connection                             |
-  | ! | t.fpp:15:11 | <tu>.T | input port 'sensor.cmdIn' has no incoming       |
-  |   |             |        | connection                                      |
-  +---+-------------+--------+-------------------------------------------------+
+  ! t.fpp:15:11: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
   ✓ t.fpp
 
 §5.14 Pattern graph — text event connections (§7.3)
@@ -323,14 +303,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  +---+-------------+--------+-------------------------------------------------+
-  |   | Location    | SM     | Warning                                         |
-  +---+-------------+--------+-------------------------------------------------+
-  | ! | t.fpp:12:11 | <tu>.T | input port 'textLogger.textIn' has no incoming  |
-  |   |             |        | connection                                      |
-  | ! | t.fpp:13:11 | <tu>.T | input port 'sensor.cmdIn' has no incoming       |
-  |   |             |        | connection                                      |
-  +---+-------------+--------+-------------------------------------------------+
+  ! t.fpp:13:11: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
   ✓ t.fpp
 
 §5.14 Pattern graph — time connections (§7.3)
@@ -354,7 +327,10 @@ Empty topology
   > EOF
   $ ofpp check t.fpp
   ! t.fpp:13:11: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
-  ✓ t.fpp
+  ✗ t.fpp:14:28: error in SM '<tu>.T': time pattern source has no Fw.Time input port
+  
+  ✗ 1/1 file failed
+  [1]
 
 §5.14 Pattern graph with explicit target list (§7.3)
 
@@ -390,7 +366,10 @@ Empty topology
   | ! | t.fpp:19:11 | <tu>.T | input port 'sensorB.cmdIn' has no incoming      |
   |   |             |        | connection                                      |
   +---+-------------+--------+-------------------------------------------------+
-  ✓ t.fpp
+  ✗ t.fpp:20:28: error in SM '<tu>.T': time pattern source has no Fw.Time input port
+  
+  ✗ 1/1 file failed
+  [1]
 
 §5.14 CDH topology — from spec Example 1 (abbreviated)
 
@@ -454,17 +433,11 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  +---+-------------+----------+-----------------------------------------------+
-  |   | Location    | SM       | Warning                                       |
-  +---+-------------+----------+-----------------------------------------------+
-  | ! | t.fpp:39:11 | <tu>.CDH | input port 'commandDispatcher.cmdRespIn' has  |
-  |   |             |          | no incoming connection                        |
-  | ! | t.fpp:39:11 | <tu>.CDH | input port 'commandDispatcher.cmdRegIn' has   |
-  |   |             |          | no incoming connection                        |
-  | ! | t.fpp:43:19 | <tu>.CDH | input port 'socketGroundInterface.comTlmIn'   |
-  |   |             |          | has no incoming connection                    |
-  +---+-------------+----------+-----------------------------------------------+
-  ✓ t.fpp
+  ! t.fpp:43:19: warning in SM '<tu>.CDH': input port 'socketGroundInterface.comTlmIn' has no incoming connection
+  ✗ t.fpp:46:28: error in SM '<tu>.CDH': time pattern source has no Fw.Time input port
+  
+  ✗ 1/1 file failed
+  [1]
 
 §5.14 Topology import — from spec Example 2
 

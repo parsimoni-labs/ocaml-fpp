@@ -79,6 +79,29 @@ val component : ?name:string -> Ast.translation_unit -> Ast.def_component
 val topologies : Ast.translation_unit -> Ast.def_topology list
 (** [topologies tu] is all topology definitions in [tu]. *)
 
+(** {2:flatten Flattened topologies} *)
+
+type endpoint = Topology.endpoint = {
+  instance : string;
+  port : string;
+  index : int option;
+}
+(** A port of a component instance, which has its full name, and the port
+    number written in the source, if any. *)
+
+type connection = Topology.connection = {
+  graph : string;
+  from : endpoint;
+  to_ : endpoint;
+}
+(** A connection in the graph [graph]: a direct graph, or one that a pattern
+    makes (["Command"], ["Events"], ["Health"], ...). *)
+
+val flatten : Ast.translation_unit -> (string * connection list) list
+(** [flatten tu] is each topology of [tu], by full name, with its connections
+    once the topologies that it contains are expanded into it and its patterns
+    into connections, as [fpp-to-layout] lays them out. *)
+
 val instances : Ast.translation_unit -> Ast.def_component_instance list
 (** [instances tu] is all component instance definitions in [tu]. *)
 

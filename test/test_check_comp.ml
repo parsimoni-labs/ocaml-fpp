@@ -114,6 +114,34 @@ let test_duplicate_command_opcode () =
     }
   |}
 
+(* ── Data product ports (checked against fpp-check) ─────────────────── *)
+
+let test_product_get_no_request () =
+  expect_no_errors
+    {|
+    module Fw {
+      port DpGet
+      port DpSend
+      port Time
+    }
+    passive component C {
+      product get port productGetOut
+      product send port productSendOut
+      time get port timeGetOut
+      product record R: U32
+      product container K
+    }
+  |}
+
+let test_product_request_needs_recv () =
+  expect_error ~substr:"no product recv port"
+    {|
+    module Fw {
+      port DpRequest
+    }
+    passive component C { product request port productRequestOut }
+  |}
+
 let suite =
   ( "check_comp",
     [
@@ -138,4 +166,8 @@ let suite =
       Alcotest.test_case "undefined_type" `Quick test_undefined_type;
       Alcotest.test_case "duplicate_command_opcode" `Quick
         test_duplicate_command_opcode;
+      Alcotest.test_case "product_get_no_request" `Quick
+        test_product_get_no_request;
+      Alcotest.test_case "product_request_needs_recv" `Quick
+        test_product_request_needs_recv;
     ] )

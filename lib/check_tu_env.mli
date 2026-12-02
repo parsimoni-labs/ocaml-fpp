@@ -115,7 +115,7 @@ val check_symbol_as_state_machine :
 val check_symbol_as_instance :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
 (** [check_symbol_as_instance ~scope env qi] checks that [qi] resolves to a
-    component instance. *)
+    component instance, or to a topology used as one. *)
 
 val check_type_name :
   scope:string -> tu_env -> Ast.type_name Ast.node -> Check_env.diagnostic list

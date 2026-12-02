@@ -12,7 +12,8 @@
   check_sym
   check_def
   check_comp
-  check_topo))
+  check_topo
+  topology))
 
 (ocamllex lexer)
 
