@@ -86,8 +86,9 @@ type endpoint = Topology.endpoint = {
   port : string;
   index : int option;
 }
-(** A port of a component instance, which has its full name, and the port
-    number written in the source, if any. *)
+(** A port of a component instance, which has its full name, and its port
+    number, numbered as the FPP specification says ([None] if no number is left
+    for it). *)
 
 type connection = Topology.connection = {
   graph : string;

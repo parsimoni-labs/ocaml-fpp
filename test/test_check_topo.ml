@@ -304,6 +304,158 @@ let test_flatten_topology_instance () =
   in
   Alcotest.(check (list string)) "connections" [ "X S.a.q -> b.p" ] conns
 
+(* ── Port numbering (expected numbers from fpp-to-layout) ─────────────── *)
+
+let numbered src =
+  List.concat_map
+    (fun (topo, conns) ->
+      List.map
+        (fun (c : Fpp.connection) ->
+          let e (x : Fpp.endpoint) =
+            Fmt.str "%s.%s[%s]" x.instance x.port
+              (match x.index with Some n -> string_of_int n | None -> "?")
+          in
+          Fmt.str "%s %s %s -> %s" topo c.graph (e c.from) (e c.to_))
+        conns)
+    (Fpp.flatten (parse src))
+  |> List.sort String.compare
+
+let check_numbered src expected =
+  Alcotest.(check (list string))
+    "numbered connections"
+    (List.sort String.compare expected)
+    (numbered src)
+
+let test_numbering_general () =
+  check_numbered
+    {|
+    port P
+    passive component Src {
+      output port p: [3] P
+    }
+    passive component Dst {
+      sync input port p: P
+    }
+    instance a: Src base id 0x100
+    instance b: Dst base id 0x200
+    instance c: Dst base id 0x300
+    topology T {
+      instance a
+      instance b
+      instance c
+      connections G {
+        a.p -> c.p
+        a.p -> b.p
+      }
+    }
+  |}
+    [ "T G a.p[0] -> b.p[0]"; "T G a.p[1] -> c.p[0]" ]
+
+let test_numbering_import () =
+  check_numbered
+    {|
+    port P
+    passive component Src {
+      output port p1: [2] P
+      output port p2: P
+      output port p3: P
+    }
+    passive component Dst {
+      sync input port p: [2] P
+    }
+    passive component Other {
+      output port p: P
+    }
+    instance a: Src base id 0x100
+    instance b: Other base id 0x200
+    instance c: Dst base id 0x300
+    instance d: Dst base id 0x400
+    instance e: Dst base id 0x500
+    instance f: Dst base id 0x600
+    topology A {
+      instance a
+      instance b
+      instance c
+      connections C1 {
+        a.p1 -> c.p
+      }
+      connections C2 {
+        b.p -> c.p
+      }
+    }
+    topology B {
+      import A
+      instance d
+      instance e
+      instance f
+      connections C1 {
+        a.p1 -> d.p
+      }
+      connections C2 {
+        a.p2 -> e.p
+      }
+      connections C3 {
+        a.p3 -> f.p
+      }
+    }
+  |}
+    [
+      "A C1 a.p1[0] -> c.p[0]";
+      "A C2 b.p[0] -> c.p[0]";
+      "B C1 a.p1[0] -> c.p[0]";
+      "B C1 a.p1[1] -> d.p[0]";
+      "B C2 a.p2[0] -> e.p[0]";
+      "B C2 b.p[0] -> c.p[0]";
+      "B C3 a.p3[0] -> f.p[0]";
+    ]
+
+let test_numbering_matched () =
+  check_numbered
+    {|
+    module Svc {
+      port Ping
+    }
+    enum Slot : U8 {
+      FIRST
+      SECOND
+    }
+    passive component Health {
+      output port pingOut: [3] Svc.Ping
+      sync input port pingIn: [3] Svc.Ping
+      match pingOut with pingIn
+    }
+    passive component C {
+      sync input port pingIn: Svc.Ping
+      output port pingOut: Svc.Ping
+    }
+    instance monitor: Health base id 0x100
+    instance t1: C base id 0x200
+    instance t2: C base id 0x300
+    instance t3: C base id 0x400
+    topology T {
+      instance monitor
+      instance t1
+      instance t2
+      instance t3
+      connections Ping {
+        monitor.pingOut[2] -> t2.pingIn
+        t2.pingOut -> monitor.pingIn
+        t3.pingOut -> monitor.pingIn[Slot.SECOND]
+        monitor.pingOut -> t3.pingIn
+        monitor.pingOut -> t1.pingIn
+        t1.pingOut -> monitor.pingIn
+      }
+    }
+  |}
+    [
+      "T Ping monitor.pingOut[0] -> t1.pingIn[0]";
+      "T Ping monitor.pingOut[1] -> t3.pingIn[0]";
+      "T Ping monitor.pingOut[2] -> t2.pingIn[0]";
+      "T Ping t1.pingOut[0] -> monitor.pingIn[0]";
+      "T Ping t2.pingOut[0] -> monitor.pingIn[2]";
+      "T Ping t3.pingOut[0] -> monitor.pingIn[1]";
+    ]
+
 let suite =
   ( "check_topo",
     [
@@ -340,4 +492,7 @@ let suite =
       Alcotest.test_case "topology_instance" `Quick test_topology_instance;
       Alcotest.test_case "flatten_topology_instance" `Quick
         test_flatten_topology_instance;
+      Alcotest.test_case "numbering_general" `Quick test_numbering_general;
+      Alcotest.test_case "numbering_import" `Quick test_numbering_import;
+      Alcotest.test_case "numbering_matched" `Quick test_numbering_matched;
     ] )

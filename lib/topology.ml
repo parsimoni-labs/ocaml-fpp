@@ -483,8 +483,13 @@ type item = {
   from_ : string * string;
   to_ : string * string;
   src : int option * int option;
+  mutable num_from : int option;
+  mutable num_to : int option;
+  loc : Ast.loc;
+  unmatched : bool;
 }
-(** A connection, with the numbers written in the source. *)
+(** A connection being numbered. [src] are the numbers written in the source,
+    which order the connections; [num] are those assigned so far. *)
 
 let int_of_index (e : Ast.expr Ast.node option) =
   match e with
@@ -511,17 +516,32 @@ let direct_items members =
                 from_ = ends c.conn_from_port;
                 to_ = ends c.conn_to_port;
                 src = (f, t);
+                num_from = f;
+                num_to = t;
+                loc = n.loc;
+                unmatched = c.conn_unmatched;
               })
             g.graph_connections
       | _ -> [])
     members
 
-let pattern_items env members kind source targets =
+let pattern_items env members loc kind source targets =
   let comp name = SMap.find_opt name env.components in
   let targets =
     if targets <> [] then targets else List.map fst (instance_names members)
   in
-  let item graph from_ to_ = { graph; from_; to_; src = (None, None) } in
+  let item graph from_ to_ =
+    {
+      graph;
+      from_;
+      to_;
+      src = (None, None);
+      num_from = None;
+      num_to = None;
+      loc;
+      unmatched = false;
+    }
+  in
   let each f =
     List.filter_map (fun t -> Option.bind (comp t) (fun tc -> f t tc)) targets
   in
@@ -590,22 +610,205 @@ let items env members =
           let name (qi : Ast.qual_ident Ast.node) =
             Ast.qual_ident_to_string qi.data
           in
+          let loc = (Ast.unannotate ann).Ast.loc in
           let made =
-            pattern_items env members p.pattern_kind (name p.pattern_source)
+            pattern_items env members loc p.pattern_kind (name p.pattern_source)
               (List.map name p.pattern_targets)
           in
           acc @ List.filter (fun i -> not (List.exists (same i) acc)) made
       | _ -> acc)
     direct members
 
-let connections env members =
-  let endpoint (instance, port) index = { instance; port; index } in
-  List.map
+(* ── Port numbering (spec §5.16.2, automatic numbering of ports) ─────── *)
+
+(* Spec §5.16.4: endpoints by full name, then by the number written in the
+   source when both have one; connections by their output, then their input
+   endpoint. Connections equal in this order keep their order. *)
+let compare_items a b =
+  let endpoint (i, p) n (i', p') n' =
+    match String.compare (i ^ "." ^ p) (i' ^ "." ^ p') with
+    | 0 -> ( match (n, n') with Some n, Some n' -> Int.compare n n' | _ -> 0)
+    | c -> c
+  in
+  match endpoint a.from_ (fst a.src) b.from_ (fst b.src) with
+  | 0 -> endpoint a.to_ (snd a.src) b.to_ (snd b.src)
+  | c -> c
+
+let port_size env (inst, port) =
+  match SMap.find_opt inst env.components with
+  | None -> max_int
+  | Some comp -> (
+      let size =
+        List.find_map
+          (function
+            | Ast.Port_general g when g.gen_name.data = port -> (
+                match int_of_index g.gen_size with
+                | Some n -> Some n
+                | None -> Some (if g.gen_size = None then 1 else max_int))
+            | Ast.Port_special s when s.special_name.data = port -> Some 1
+            | _ -> None)
+          (ports comp)
+      in
+      match size with Some n -> n | None -> max_int)
+
+(* The number of [i] at the end that is port [at], and how to set it. *)
+let at_end at i =
+  if i.from_ = at then Some (i.num_from, fun n -> i.num_from <- Some n)
+  else if i.to_ = at then Some (i.num_to, fun n -> i.num_to <- Some n)
+  else None
+
+let other_instance at i = if i.from_ = at then fst i.to_ else fst i.from_
+
+let used items at =
+  List.filter_map
+    (fun i -> match at_end at i with Some (n, _) -> n | None -> None)
+    items
+
+let lowest ~size used =
+  let rec go n =
+    if n >= size then None else if List.mem n used then go (n + 1) else Some n
+  in
+  go 0
+
+let matched_numbering env members items error =
+  let errorf loc fmt = Fmt.kstr (error loc) fmt in
+  List.iter
+    (fun (inst, _) ->
+      match SMap.find_opt inst env.components with
+      | None -> ()
+      | Some comp ->
+          List.iter
+            (fun ann ->
+              match (Ast.unannotate ann).Ast.data with
+              | Ast.Comp_spec_port_matching m ->
+                  let p1 = (inst, m.match_port1.data)
+                  and p2 = (inst, m.match_port2.data) in
+                  let at p = List.filter (fun i -> at_end p i <> None) items in
+                  let at1 = at p1 and at2 = at p2 in
+                  List.iter
+                    (fun (p, at) ->
+                      let ns = used at p in
+                      List.iter
+                        (fun n ->
+                          if List.length (List.filter (( = ) n) ns) > 1 then
+                            errorf (List.hd at).loc
+                              "duplicate port number %d at %s.%s" n (fst p)
+                              (snd p))
+                        (List.sort_uniq Int.compare ns))
+                    [ (p1, at1); (p2, at2) ];
+                  let m1 = List.filter (fun i -> not i.unmatched) at1 in
+                  let m2 = List.filter (fun i -> not i.unmatched) at2 in
+                  let pairs =
+                    List.filter_map
+                      (fun c1 ->
+                        let other = other_instance p1 c1 in
+                        match
+                          List.filter
+                            (fun c2 -> other_instance p2 c2 = other)
+                            m2
+                        with
+                        | [ c2 ] -> Some (c1, c2)
+                        | [] ->
+                            errorf c1.loc
+                              "no match for this connection at port %s.%s" inst
+                              (snd p2);
+                            None
+                        | _ ->
+                            errorf c1.loc
+                              "several connections at port %s.%s match this one"
+                              inst (snd p2);
+                            None)
+                      m1
+                  in
+                  List.iter
+                    (fun c2 ->
+                      if not (List.exists (fun (_, c) -> c == c2) pairs) then
+                        errorf c2.loc
+                          "no match for this connection at port %s.%s" inst
+                          (snd p1))
+                    m2;
+                  let size = min (port_size env p1) (port_size env p2) in
+                  let unnumbered =
+                    List.filter
+                      (fun (c1, c2) ->
+                        match (at_end p1 c1, at_end p2 c2) with
+                        | Some (Some n1, _), Some (Some n2, _) ->
+                            if n1 <> n2 then
+                              errorf c1.loc
+                                "port numbers %d at %s.%s and %d at %s.%s do \
+                                 not match"
+                                n1 inst (snd p1) n2 inst (snd p2);
+                            false
+                        | Some (Some n, _), Some (None, set) ->
+                            if List.mem n (used items p2) then
+                              errorf c2.loc
+                                "port number %d is already used at %s.%s" n inst
+                                (snd p2)
+                            else set n;
+                            false
+                        | Some (None, set), Some (Some n, _) ->
+                            if List.mem n (used items p1) then
+                              errorf c1.loc
+                                "port number %d is already used at %s.%s" n inst
+                                (snd p1)
+                            else set n;
+                            false
+                        | _ -> true)
+                      pairs
+                  in
+                  List.iter
+                    (fun (c1, c2) ->
+                      match lowest ~size (used items p1 @ used items p2) with
+                      | Some n -> (
+                          match (at_end p1 c1, at_end p2 c2) with
+                          | Some (_, s1), Some (_, s2) ->
+                              s1 n;
+                              s2 n
+                          | _ -> ())
+                      | None ->
+                          errorf c1.loc
+                            "no port number available at %s.%s and %s.%s" inst
+                            (snd p1) inst (snd p2))
+                    (List.stable_sort
+                       (fun (a, _) (b, _) -> compare_items a b)
+                       unnumbered)
+              | _ -> ())
+            comp.comp_members)
+    (instance_names members)
+
+let general_numbering env items =
+  List.iter
     (fun i ->
-      ({
-         graph = i.graph;
-         from = endpoint i.from_ (fst i.src);
-         to_ = endpoint i.to_ (snd i.src);
-       }
-        : connection))
-    (items env members)
+      (if i.num_from = None then
+         let at = i.from_ in
+         let used =
+           List.filter_map
+             (fun j -> if j.from_ = at then j.num_from else None)
+             items
+         in
+         i.num_from <- lowest ~size:(port_size env at) used);
+      if i.num_to = None then i.num_to <- Some 0)
+    (List.stable_sort compare_items items)
+
+let numbered env members =
+  let errors = ref [] in
+  let error loc msg = errors := (loc, msg) :: !errors in
+  let items = items env members in
+  matched_numbering env members items error;
+  general_numbering env items;
+  let endpoint (instance, port) index = { instance; port; index } in
+  let conns =
+    List.map
+      (fun i ->
+        ({
+           graph = i.graph;
+           from = endpoint i.from_ i.num_from;
+           to_ = endpoint i.to_ i.num_to;
+         }
+          : connection))
+      items
+  in
+  (conns, List.rev !errors)
+
+let connections env members = fst (numbered env members)
+let numbering_errors env members = snd (numbered env members)

@@ -76,7 +76,18 @@ val connections :
   Ast.topology_member Ast.node Ast.annotated list ->
   connection list
 (** [connections env members] is the connections of the expanded topology
-    [members] ({!t.members}, in {!t.env}): its direct connections, and those
-    that its pattern graphs make and that are not already there. A pattern
-    without targets takes every instance of [members] that has the ports. An
-    endpoint has the port number written in the source, if any. *)
+    [members] ({!t.members}, in {!t.env}), numbered: its direct connections, and
+    those that its pattern graphs make and that are not already there. A pattern
+    without targets takes every instance of [members] that has the ports. Port
+    numbers are assigned as in the FPP specification (§5.16.2): those written in
+    the source, then matched numbering for each [match p1 with p2], then the
+    lowest free number of each output and [0] for each input, the connections
+    taken in the order of §5.16.4. *)
+
+val numbering_errors :
+  Check_tu_env.tu_env ->
+  Ast.topology_member Ast.node Ast.annotated list ->
+  (Ast.loc * string) list
+(** [numbering_errors env members] is what prevents matched numbering in
+    [connections env members]: a connection with no match or several, numbers
+    that differ or are taken, no number left. *)
