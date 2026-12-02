@@ -59,6 +59,8 @@ type literal =
 
 type binop = Add | Sub | Mul | Div
 type unop = Minus
+type type_int = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
+type type_float = F32 | F64
 
 type expr =
   | Expr_array of expr node list
@@ -67,18 +69,14 @@ type expr =
   | Expr_ident of ident node
   | Expr_literal of literal
   | Expr_paren of expr node
+  | Expr_sizeof of type_name node
   | Expr_struct of struct_member node list
   | Expr_subscript of expr node * expr node
   | Expr_unop of unop * expr node
 
 and struct_member = { sm_name : ident node; sm_value : expr node }
 
-(** {1:types Type System} *)
-
-type type_int = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
-type type_float = F32 | F64
-
-type type_name =
+and type_name =
   | Type_bool
   | Type_float of type_float
   | Type_int of type_int
@@ -475,17 +473,25 @@ type spec_tlm_packet_set = {
   packet_set_omit : qual_ident node list;
 }
 
+type topology_port = { tp_name : ident node; tp_port : port_instance_id node }
+(** A port of the topology itself, [port name = instance.port]. *)
+
 type topology_member =
   | Topo_spec_comp_instance of spec_comp_instance
   | Topo_spec_connection_graph of spec_connection_graph
   | Topo_spec_include of string node
+  | Topo_spec_port of topology_port
   | Topo_spec_tlm_packet_set of spec_tlm_packet_set
   | Topo_spec_top_import of qual_ident node
 
 type def_topology = {
+  topo_deployment : bool;
   topo_name : ident node;
   topo_members : topology_member node annotated list;
 }
+
+type def_system = { sys_name : ident node; sys_topology : qual_ident node }
+(** System definition, [system S: T]. *)
 
 (** {1:locspec Location Specifiers} *)
 
@@ -532,6 +538,7 @@ type module_member =
   | Mod_def_port of def_port
   | Mod_def_state_machine of def_state_machine
   | Mod_def_struct of def_struct
+  | Mod_def_system of def_system
   | Mod_def_topology of def_topology
   | Mod_spec_include of string node
   | Mod_spec_loc of spec_loc

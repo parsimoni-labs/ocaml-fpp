@@ -37,7 +37,7 @@ let check_redefs_in_scope ~scope members =
       | Ast.Mod_def_state_machine sm -> add sm.sm_name.data sm.sm_name.loc
       | Ast.Mod_def_module m -> add m.module_name.data m.module_name.loc
       | Ast.Mod_def_interface i -> add i.intf_name.data i.intf_name.loc
-      | Ast.Mod_spec_loc _ | Ast.Mod_spec_include _ -> ())
+      | Ast.Mod_def_system _ | Ast.Mod_spec_loc _ | Ast.Mod_spec_include _ -> ())
     members;
   List.rev !diags
 

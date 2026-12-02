@@ -114,6 +114,68 @@ let test_multiline_string () =
   |}
     ()
 
+let test_rejected content () =
+  match Fpp.parse_string content with
+  | _ -> Alcotest.failf "accepted: %s" content
+  | exception Fpp.Parse_error _ -> ()
+
+let test_continuation () = test_string "constant a = 1 + \\  \n  2" ()
+let test_sizeof () = test_string "constant a = 4 - sizeof(M.T)" ()
+
+let test_deployment () =
+  test_string
+    {|
+    deployment topology T {
+      instance c
+      port q = c.p
+    }
+    module M { system S: T }
+  |}
+    ()
+
+let test_action_list () =
+  test_string
+    {|
+    state machine M {
+      state S {
+        entry do {
+          a
+          b
+        }
+        on s do { a, b } enter S
+      }
+    }
+  |}
+    ()
+
+let test_limits () =
+  test_string
+    {|
+    passive component C {
+      telemetry X: F32 low {
+        red -3
+        orange -2
+      } high { red 3, orange 2 }
+    }
+  |}
+    ()
+
+let test_pattern_targets () =
+  test_string
+    {|
+    topology T {
+      command connections instance M.a {
+        b
+        M.c
+      }
+      connections C {
+        a.p -> b.p
+        b.p[0] -> a.p[1]
+      }
+    }
+  |}
+    ()
+
 (* Upstream FPP test files *)
 let upstream_dir =
   let dir = Filename.dirname Sys.executable_name in
@@ -183,6 +245,17 @@ let suite =
       Alcotest.test_case "connections" `Quick test_connections;
       Alcotest.test_case "annotations" `Quick test_annotations;
       Alcotest.test_case "multiline_string" `Quick test_multiline_string;
+      Alcotest.test_case "continuation" `Quick test_continuation;
+      Alcotest.test_case "sizeof" `Quick test_sizeof;
+      Alcotest.test_case "deployment" `Quick test_deployment;
+      Alcotest.test_case "action_list" `Quick test_action_list;
+      Alcotest.test_case "action_list_spaces" `Quick
+        (test_rejected "state machine M { state S { entry do { a b } } }");
+      Alcotest.test_case "limits" `Quick test_limits;
+      Alcotest.test_case "limits_spaces" `Quick
+        (test_rejected
+           "passive component C { telemetry X: F32 low { red 3 orange 2 } }");
+      Alcotest.test_case "pattern_targets" `Quick test_pattern_targets;
     ]
     @ List.map
         (fun ((rel, _) as entry) ->

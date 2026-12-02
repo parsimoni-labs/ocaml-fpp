@@ -141,7 +141,8 @@ let rec build_tu_env members =
           let loc = i.intf_name.loc in
           let env = add_symbol env name Sk_interface loc in
           { env with interfaces = SMap.add name i env.interfaces }
-      | Ast.Mod_spec_loc _ | Ast.Mod_spec_include _ -> env)
+      | Ast.Mod_def_system _ | Ast.Mod_spec_loc _ | Ast.Mod_spec_include _ ->
+          env)
     empty_tu_env members
 
 let overlay_env ~parent ~child =
@@ -433,6 +434,13 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
   | Ast.Expr_literal (Ast.Lit_string s) -> (Val_string s, [])
   | Ast.Expr_literal (Ast.Lit_bool b) -> (Val_bool b, [])
   | Ast.Expr_paren inner -> eval_expr ~scope tu_env inner
+  | Ast.Expr_sizeof t -> (
+      match t.data with
+      | Type_bool | Type_int (I8 | U8) -> (Val_int 1, [])
+      | Type_int (I16 | U16) -> (Val_int 2, [])
+      | Type_int (I32 | U32) | Type_float F32 -> (Val_int 4, [])
+      | Type_int (I64 | U64) | Type_float F64 -> (Val_int 8, [])
+      | Type_string _ | Type_qual _ -> (Val_unknown, []))
   | Ast.Expr_unop (Ast.Minus, inner) -> (
       let v, diags = eval_expr ~scope tu_env inner in
       match v with

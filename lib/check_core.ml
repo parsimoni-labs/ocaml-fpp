@@ -545,7 +545,7 @@ let undef_type_refs ~sm_name env members =
 let rec expr_ident_refs (e : Ast.expr Ast.node) =
   match e.data with
   | Ast.Expr_ident id -> [ id ]
-  | Ast.Expr_literal _ -> []
+  | Ast.Expr_literal _ | Ast.Expr_sizeof _ -> []
   | Ast.Expr_paren inner -> expr_ident_refs inner
   | Ast.Expr_unop (_, inner) -> expr_ident_refs inner
   | Ast.Expr_binop (l, _, r) -> expr_ident_refs l @ expr_ident_refs r

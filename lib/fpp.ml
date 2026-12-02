@@ -49,11 +49,17 @@ let is_value_start tok =
   | tok -> is_contextual_keyword tok
 
 (* Wrap the lexer to insert virtual commas for newline-separated elements
-   inside [...] brackets (array literals). When a newline is crossed between
-   a value-ending and a value-starting token inside brackets, emit a COMMA. *)
+   inside array literals, action lists ([do { ... }]), telemetry limits
+   ([low { ... }]) and the targets of a connection pattern. When a newline is
+   crossed between a value-ending and a value-starting token there, emit a
+   COMMA. *)
 let newline_aware_lexer base_lexer =
-  let bracket_depth = ref 0 in
+  (* For each open bracket or brace, whether a newline separates elements. *)
+  let enclosing = ref [] in
+  let separates () = match !enclosing with b :: _ -> b | [] -> false in
   let last_token = ref Parser.EOF in
+  (* Between [connections instance] and the next brace. *)
+  let in_pattern = ref false in
   let pending = Queue.create () in
   Lexer.reset ();
   fun lexbuf ->
@@ -65,9 +71,7 @@ let newline_aware_lexer base_lexer =
     else begin
       let tok = base_lexer lexbuf in
       let nl = Lexer.saw_newline () in
-      if
-        !bracket_depth > 0 && nl && is_value_end !last_token
-        && is_value_start tok
+      if separates () && nl && is_value_end !last_token && is_value_start tok
       then begin
         Queue.push tok pending;
         last_token := Parser.COMMA;
@@ -75,9 +79,21 @@ let newline_aware_lexer base_lexer =
       end
       else begin
         (match tok with
-        | Parser.LBRACKET -> incr bracket_depth
-        | Parser.RBRACKET -> if !bracket_depth > 0 then decr bracket_depth
-        | _ -> ());
+        | Parser.LBRACKET -> enclosing := true :: !enclosing
+        | Parser.LBRACE ->
+            let list =
+              match !last_token with
+              | Parser.DO | Parser.LOW | Parser.HIGH -> true
+              | _ -> !in_pattern || separates ()
+            in
+            in_pattern := false;
+            enclosing := list :: !enclosing
+        | Parser.RBRACKET | Parser.RBRACE -> (
+            enclosing := match !enclosing with _ :: l -> l | [] -> [])
+        | Parser.INSTANCE when !last_token = Parser.CONNECTIONS ->
+            in_pattern := true
+        | Parser.IDENT _ | Parser.DOT -> ()
+        | tok -> if not (is_contextual_keyword tok) then in_pattern := false);
         last_token := tok;
         tok
       end

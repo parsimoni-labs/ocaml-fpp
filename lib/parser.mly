@@ -25,11 +25,11 @@ let node startpos data = { Ast.loc = mk_loc startpos; data }
 
 %token ACTIVE PASSIVE QUEUED
 %token ACTION ARRAY CHOICE COMMAND COMPONENT CONNECTIONS CONSTANT CONTAINER
-%token DEFAULT DICTIONARY DO ELSE ENTER ENTRY ENUM EVENT EXIT EXTERNAL GUARD HEALTH IF
+%token DEFAULT DEPLOYMENT DICTIONARY DO ELSE ENTER ENTRY ENUM EVENT EXIT EXTERNAL GUARD HEALTH IF
 %token IMPORT INCLUDE INITIAL INPUT INSTANCE INTERFACE INTERNAL
 %token LOCATE MATCH MODULE OPCODE OUTPUT PACKET PACKETS PARAM PHASE PORT PRIORITY
 %token PRIVATE PRODUCT PUBLIC RECORD RECV REG REQUEST RESP SAVE SEND
-%token SERIAL SET GET SEVERITY SIGNAL SIZE STATE STRUCT TELEMETRY TEXT THROTTLE
+%token SERIAL SET GET SEVERITY SIGNAL SIZE SIZEOF STATE STRUCT SYSTEM TELEMETRY TEXT THROTTLE
 %token TIME TOPOLOGY TYPE UNMATCHED UPDATE WITH
 %token ASYNC SYNC GUARDED
 %token FATAL WARNING ACTIVITY DIAGNOSTIC HIGH LOW
@@ -154,6 +154,7 @@ expr:
   | e1 = expr_node STAR e2 = expr_node { Expr_binop (e1, Mul, e2) }
   | e1 = expr_node SLASH e2 = expr_node { Expr_binop (e1, Div, e2) }
   | MINUS e = expr_node %prec UMINUS { Expr_unop (Minus, e) }
+  | SIZEOF LPAREN t = type_name_node RPAREN { Expr_sizeof t }
   | e = expr_node LBRACKET i = expr_node RBRACKET { Expr_subscript (e, i) }
   | e = expr_node DOT i = ident { Expr_dot (e, i) }
 
@@ -835,10 +836,15 @@ topo_member:
   | IMPORT t = qual_ident_node { node $startpos (Topo_spec_top_import t) }
   | INCLUDE s = STRING { node $startpos (Topo_spec_include (node $startpos s)) }
   | p = spec_tlm_packet_set { node $startpos (Topo_spec_tlm_packet_set p) }
+  | PORT n = ident EQUALS p = port_instance_id { node $startpos (Topo_spec_port { tp_name = n; tp_port = p }) }
 
 def_topology:
-  TOPOLOGY n = ident LBRACE ms = list(annotated(topo_member)) RBRACE
-  { { topo_name = n; topo_members = ms } }
+  d = boption(DEPLOYMENT) TOPOLOGY n = ident LBRACE ms = list(annotated(topo_member)) RBRACE
+  { { topo_deployment = d; topo_name = n; topo_members = ms } }
+
+def_system:
+  SYSTEM n = ident COLON t = qual_ident_node
+  { { sys_name = n; sys_topology = t } }
 
 (* ========== Location Specifiers ========== *)
 
@@ -867,6 +873,7 @@ module_member:
   | c = def_component { node $startpos (Mod_def_component c) }
   | i = def_interface { node $startpos (Mod_def_interface i) }
   | t = def_topology { node $startpos (Mod_def_topology t) }
+  | s = def_system { node $startpos (Mod_def_system s) }
   | i = def_component_instance { node $startpos (Mod_def_component_instance i) }
   | p = port_def { p }
   | d = option(DICTIONARY) TYPE n = ident { node $startpos (Mod_def_abs_type { abs_name = n; abs_dictionary = Option.is_some d }) }

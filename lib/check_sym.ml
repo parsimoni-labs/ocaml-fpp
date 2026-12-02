@@ -148,6 +148,9 @@ let rec expr_refs (e : Ast.expr Ast.node) =
   | Ast.Expr_ident id -> [ id.data ]
   | Ast.Expr_literal _ -> []
   | Ast.Expr_paren inner -> expr_refs inner
+  | Ast.Expr_sizeof { data = Type_qual qi; _ } ->
+      [ Ast.qual_ident_to_string qi.data ]
+  | Ast.Expr_sizeof _ -> []
   | Ast.Expr_unop (_, inner) -> expr_refs inner
   | Ast.Expr_binop (l, _, r) -> expr_refs l @ expr_refs r
   | Ast.Expr_array es -> List.concat_map expr_refs es
