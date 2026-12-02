@@ -176,6 +176,54 @@ let test_pattern_targets () =
   |}
     ()
 
+let with_files files f =
+  let dir = Filename.temp_dir "fpp" "" in
+  let path name = Filename.concat dir name in
+  let write (name, content) =
+    Out_channel.with_open_bin (path name) (fun oc -> output_string oc content)
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      List.iter (fun (name, _) -> Sys.remove (path name)) files;
+      Sys.rmdir dir)
+    (fun () ->
+      List.iter write files;
+      f path)
+
+let test_includes () =
+  with_files
+    [
+      ("m.fpp", "module M {\n  include \"a.fppi\"\n}\nconstant z = 1\n");
+      ("a.fppi", "include \"b.fppi\"\nconstant x = 1\n");
+      ("b.fppi", "\nconstant y = 1\n");
+    ]
+    (fun path ->
+      let tu = Fpp.parse_file ~includes:true (path "m.fpp") in
+      let pos (n : _ Fpp.Ast.node) =
+        (Filename.basename n.loc.file, n.loc.line)
+      in
+      let names =
+        List.map
+          (fun (c : Fpp.Ast.def_constant) ->
+            (c.const_name.data, pos c.const_name))
+          (Fpp.constants tu)
+      in
+      Alcotest.(check (list (pair string (pair string int))))
+        "constants and their positions"
+        [ ("y", ("b.fppi", 2)); ("x", ("a.fppi", 2)); ("z", ("m.fpp", 4)) ]
+        names)
+
+let test_include_errors () =
+  with_files
+    [ ("loop.fpp", "include \"loop.fpp\""); ("none.fpp", "include \"x\"") ]
+    (fun path ->
+      List.iter
+        (fun name ->
+          match Fpp.parse_file ~includes:true (path name) with
+          | _ -> Alcotest.failf "%s: accepted" name
+          | exception Fpp.Parse_error _ -> ())
+        [ "loop.fpp"; "none.fpp" ])
+
 (* Upstream FPP test files *)
 let upstream_dir =
   let dir = Filename.dirname Sys.executable_name in
@@ -256,6 +304,8 @@ let suite =
         (test_rejected
            "passive component C { telemetry X: F32 low { red 3 orange 2 } }");
       Alcotest.test_case "pattern_targets" `Quick test_pattern_targets;
+      Alcotest.test_case "includes" `Quick test_includes;
+      Alcotest.test_case "include_errors" `Quick test_include_errors;
     ]
     @ List.map
         (fun ((rel, _) as entry) ->

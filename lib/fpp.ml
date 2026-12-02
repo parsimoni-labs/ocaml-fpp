@@ -107,8 +107,58 @@ let error_of_pos msg pos =
     col = pos.Lexing.pos_cnum - pos.Lexing.pos_bol;
   }
 
-let parse_lexbuf lexbuf =
-  try Parser.translation_unit (newline_aware_lexer Lexer.token) lexbuf with
+let parse_error pos msg = raise (Parse_error (error_of_pos msg pos))
+
+(* Replace [include "file"] by the tokens of the file, whose path is relative to
+   the including file. The parser takes its locations from the main [lexbuf], so
+   that one is given the positions of each included token. *)
+let including_lexer base_lexer =
+  (* The files being included: path, channel, lexbuf, and the position of the main
+     lexbuf to go back to. *)
+  let files = ref [] in
+  let enter main pos name =
+    let path = Filename.concat (Filename.dirname pos.Lexing.pos_fname) name in
+    if List.exists (fun (p, _, _, _) -> p = path) !files then
+      parse_error pos (Fmt.str "%s includes itself" name);
+    let ic = try open_in path with Sys_error e -> parse_error pos e in
+    let lexbuf = Lexing.from_channel ic in
+    lexbuf.Lexing.lex_curr_p <-
+      { lexbuf.Lexing.lex_curr_p with Lexing.pos_fname = path };
+    files := (path, ic, lexbuf, main.Lexing.lex_curr_p) :: !files
+  in
+  let rec next main =
+    let lexbuf =
+      match !files with (_, _, lexbuf, _) :: _ -> lexbuf | [] -> main
+    in
+    let tok = base_lexer lexbuf in
+    let start = lexbuf.Lexing.lex_start_p and stop = lexbuf.Lexing.lex_curr_p in
+    match (tok, !files) with
+    | Parser.INCLUDE, _ -> (
+        match base_lexer lexbuf with
+        | Parser.STRING name ->
+            enter main start name;
+            next main
+        | _ -> parse_error start "syntax error")
+    | Parser.EOF, (_, ic, _, back) :: rest ->
+        close_in ic;
+        files := rest;
+        if rest = [] then main.Lexing.lex_curr_p <- back;
+        next main
+    | _, [] -> tok
+    | _, _ :: _ ->
+        main.Lexing.lex_start_p <- start;
+        main.Lexing.lex_curr_p <- stop;
+        tok
+  in
+  let close () = List.iter (fun (_, ic, _, _) -> close_in ic) !files in
+  (next, close)
+
+let parse_lexbuf ?(includes = false) lexbuf =
+  let token, close =
+    if includes then including_lexer Lexer.token else (Lexer.token, ignore)
+  in
+  Fun.protect ~finally:close @@ fun () ->
+  try Parser.translation_unit (newline_aware_lexer token) lexbuf with
   | Lexer.Error (msg, pos) -> raise (Parse_error (error_of_pos msg pos))
   | Parser.Error ->
       raise (Parse_error (error_of_pos "syntax error" lexbuf.Lexing.lex_curr_p))
@@ -119,7 +169,7 @@ let parse_string ?(filename = "<string>") content =
     { lexbuf.Lexing.lex_curr_p with Lexing.pos_fname = filename };
   parse_lexbuf lexbuf
 
-let parse_file filename =
+let parse_file ?includes filename =
   let ic = open_in filename in
   Fun.protect
     ~finally:(fun () -> close_in ic)
@@ -127,7 +177,7 @@ let parse_file filename =
       let lexbuf = Lexing.from_channel ic in
       lexbuf.Lexing.lex_curr_p <-
         { lexbuf.Lexing.lex_curr_p with Lexing.pos_fname = filename };
-      parse_lexbuf lexbuf)
+      parse_lexbuf ?includes lexbuf)
 
 (** {1 AST Queries} *)
 

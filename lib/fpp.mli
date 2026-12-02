@@ -38,9 +38,12 @@ val parse_string : ?filename:string -> string -> Ast.translation_unit
 (** [parse_string ?filename content] parses FPP content from a string.
     @raise Parse_error on syntax errors. *)
 
-val parse_file : string -> Ast.translation_unit
-(** [parse_file filename] parses an FPP file.
-    @raise Parse_error on syntax errors. *)
+val parse_file : ?includes:bool -> string -> Ast.translation_unit
+(** [parse_file filename] parses an FPP file. If [includes] is [true], each
+    [include] specifier is replaced by the contents of the file it names;
+    otherwise (the default) it is kept in the result.
+    @raise Parse_error
+      on syntax errors, or if an included file cannot be opened. *)
 
 (** {1 AST Queries} *)
 
