@@ -22,7 +22,7 @@
   "FPP parser, static analysis (state machine reachability, deadlock detection, topology checks), and test generation for NASA F Prime models.")
  (depends
   (ocaml
-   (>= 4.14))
+   (>= 5.4))
   (dune
    (>= 3.20))
   fmt
@@ -31,7 +31,7 @@
   menhirLib
   (cmdliner (>= 2.1.0))
   logs
-  tty
+  console
   conf-graphviz
   (alcotest :with-test)
   (memtrace :with-test)

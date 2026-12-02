@@ -56,14 +56,14 @@ FPP Spec §6 — State Machine Behavior Elements
   > }
   > EOF
   $ ofpp check t.fpp
-  ╭───┬───────────┬──────────┬───────────────────────────────────────────────────────────────────╮
-  │   │ Location  │ SM       │ Warning                                                           │
-  ├───┼───────────┼──────────┼───────────────────────────────────────────────────────────────────┤
-  │ ! │ t.fpp:9:8 │ Internal │ signal 'Done' not handled in state 'Finished'                     │
-  │ ! │ t.fpp:9:8 │ Internal │ signal 'Tick' not handled in state 'Finished'                     │
-  │ ! │ t.fpp:9:8 │ Internal │ state 'Finished' has no outgoing transitions (potential deadlock) │
-  ╰───┴───────────┴──────────┴───────────────────────────────────────────────────────────────────╯
-  
+  +---+-----------+----------+-------------------------------------------------+
+  |   | Location  | SM       | Warning                                         |
+  +---+-----------+----------+-------------------------------------------------+
+  | ! | t.fpp:9:8 | Internal | signal 'Done' not handled in state 'Finished'   |
+  | ! | t.fpp:9:8 | Internal | signal 'Tick' not handled in state 'Finished'   |
+  | ! | t.fpp:9:8 | Internal | state 'Finished' has no outgoing transitions    |
+  |   |           |          | (potential deadlock)                            |
+  +---+-----------+----------+-------------------------------------------------+
   ✓ t.fpp
 
 §6.4 Guard definitions — with and without types
@@ -141,13 +141,12 @@ FPP Spec §6 — State Machine Behavior Elements
   > }
   > EOF
   $ ofpp check t.fpp
-  ╭───┬────────────┬────────┬──────────────────────────────────────────╮
-  │   │ Location   │ SM     │ Warning                                  │
-  ├───┼────────────┼────────┼──────────────────────────────────────────┤
-  │ ! │ t.fpp:5:10 │ Nested │ signal 'B' not handled in state 'Inner1' │
-  │ ! │ t.fpp:6:10 │ Nested │ signal 'A' not handled in state 'Inner2' │
-  ╰───┴────────────┴────────┴──────────────────────────────────────────╯
-  
+  +---+------------+--------+------------------------------------------+
+  |   | Location   | SM     | Warning                                  |
+  +---+------------+--------+------------------------------------------+
+  | ! | t.fpp:5:10 | Nested | signal 'B' not handled in state 'Inner1' |
+  | ! | t.fpp:6:10 | Nested | signal 'A' not handled in state 'Inner2' |
+  +---+------------+--------+------------------------------------------+
   ✓ t.fpp
 
 §6.8/6.9 State entry/exit specifiers

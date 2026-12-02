@@ -9,15 +9,15 @@ license: "MIT"
 homepage: "https://github.com/parsimoni-labs/ocaml-fpp"
 bug-reports: "https://github.com/parsimoni-labs/ocaml-fpp/issues"
 depends: [
-  "ocaml" {>= "4.14"}
+  "ocaml" {>= "5.4"}
   "dune" {>= "3.21" & >= "3.20"}
   "fmt"
   "jsont"
-  "menhir"
+  "menhir" {>= "20180523"}
   "menhirLib"
   "cmdliner" {>= "2.1.0"}
   "logs"
-  "tty"
+  "console"
   "conf-graphviz"
   "alcotest" {with-test}
   "memtrace" {with-test}
@@ -102,6 +102,3 @@ build: [
 ]
 dev-repo: "git+https://github.com/parsimoni-labs/ocaml-fpp.git"
 x-maintenance-intent: ["(latest)"]
-pin-depends: [
-  ["tty.dev" "git+https://tangled.org/gazagnaire.org/ocaml-tty.git"]
-]

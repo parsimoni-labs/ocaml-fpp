@@ -52,14 +52,12 @@ Verbose output with a component
 
 Missing file
   $ (r=$(ofpp check nonexistent.fpp 2>&1); rc=$?; printf '%s\n' "$r" | sed "s/'//g"; exit $rc)
-  Usage: ofpp check [--help] [--error=SPEC] [--verbose] [--warning=SPEC]
-         [OPTION]… FILE…
+  Usage: ofpp check [--help] [OPTION]… FILE…
   ofpp: FILE… arguments: no nonexistent.fpp file or directory
   [1]
 
 No arguments
   $ (r=$(ofpp check 2>&1); rc=$?; printf '%s\n' "$r" | sed "s/'//g"; exit $rc)
-  Usage: ofpp check [--help] [--error=SPEC] [--verbose] [--warning=SPEC]
-         [OPTION]… FILE…
+  Usage: ofpp check [--help] [OPTION]… FILE…
   ofpp: required argument FILE is missing
   [1]
