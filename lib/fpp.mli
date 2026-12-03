@@ -109,6 +109,44 @@ val flatten : Ast.translation_unit -> (string * connection list) list
     once the topologies that it contains are expanded into it and its patterns
     into connections, as [fpp-to-layout] lays them out. *)
 
+(** {2:queues Message queues} *)
+
+type async_kind = Topology.async_kind =
+  | Port  (** An asynchronous input port, general or special. *)
+  | Command  (** An asynchronous command. *)
+  | Internal  (** An internal port. *)
+  | State_machine  (** A state machine instance. *)
+
+type async_input = Topology.async_input = {
+  kind : async_kind;
+  name : string;  (** The port, command or state machine instance. *)
+  port : string option;
+      (** The input port its messages arrive on: {!field-name} for a port, the
+          command receive port for a command, [None] for the others, which the
+          component sends to itself. *)
+  size : int option;  (** The number of ports, [None] if it is not known. *)
+  priority : int option;  (** The priority, if one is given. *)
+  queue_full : Ast.queue_full;
+      (** What a full queue does: [Assert] if nothing is given. *)
+}
+(** An input that puts a message on its component's queue. *)
+
+type queue = Topology.queue = {
+  instance : string;  (** The instance, by full name. *)
+  component : string;  (** Its component, by full name. *)
+  component_kind : Ast.component_kind;
+  queue_size : int option;
+      (** The [queue size] of the instance, [None] if it has none or if it is
+          not a constant. *)
+  inputs : async_input list;  (** In the order of the component. *)
+}
+(** The queue of an active or queued component instance. *)
+
+val queues : Ast.translation_unit -> (string * queue list) list
+(** [queues tu] is each topology of [tu], by full name, with the queue of each
+    active or queued instance once the topology is expanded, as {!flatten}
+    expands it. Sizes, priorities and queue sizes are evaluated. *)
+
 val instances : Ast.translation_unit -> Ast.def_component_instance list
 (** [instances tu] is all component instance definitions in [tu]. *)
 

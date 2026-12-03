@@ -456,6 +456,90 @@ let test_numbering_matched () =
       "T Ping t3.pingOut[0] -> monitor.pingIn[1]";
     ]
 
+(* ── Message queues ─────────────────────────────────────────────────── *)
+
+let test_queues () =
+  let src =
+    {|
+    port P
+    port Cmd
+    port CmdReg
+    port CmdResponse
+    module Cfg {
+      constant DEPTH = 2 * 5
+      constant HIGH = 3
+    }
+    interface I {
+      async input port i: P priority Cfg.HIGH drop
+    }
+    queued component Q {
+      import I
+      async input port a: [Cfg.HIGH] P hook
+      sync input port s: P
+      command recv port cmdIn
+      command reg port cmdRegOut
+      command resp port cmdResponseOut
+      async command GO block
+      sync command NOW
+      internal port tick priority 1
+    }
+    passive component Pass {
+      sync input port s: P
+    }
+    module M {
+      constant D = 4
+      instance q: Q base id 0x100 queue size Cfg.DEPTH
+      instance r: Q base id 0x200 queue size D
+      instance p: Pass base id 0x300
+      topology Sub {
+        instance r
+        instance p
+      }
+    }
+    topology T {
+      import M.Sub
+      instance M.q
+    }
+  |}
+  in
+  let input (i : Fpp.async_input) =
+    let o f = function Some n -> f n | None -> "-" in
+    Fmt.str "%s:%s:%s:%s:%s"
+      (match i.kind with
+      | Port -> "port"
+      | Command -> "command"
+      | Internal -> "internal"
+      | State_machine -> "sm")
+      i.name (o Fun.id i.port) (o string_of_int i.size)
+      (match i.queue_full with
+      | Assert -> "assert"
+      | Block -> "block"
+      | Drop -> "drop"
+      | Hook -> "hook")
+    ^ Option.fold ~none:"" ~some:(fun p -> ":" ^ string_of_int p) i.priority
+  in
+  let got =
+    List.concat_map
+      (fun (topo, qs) ->
+        List.map
+          (fun (q : Fpp.queue) ->
+            Fmt.str "%s %s %s %s %s" topo q.instance q.component
+              (match q.queue_size with
+              | Some n -> string_of_int n
+              | None -> "-")
+              (String.concat " " (List.map input q.inputs)))
+          qs)
+      (Fpp.queues (parse src))
+  in
+  let inputs =
+    "port:i:i:1:drop:3 port:a:a:3:hook command:GO:cmdIn:1:block \
+     internal:tick:-:1:assert:1"
+  in
+  Alcotest.(check (list string))
+    "queues"
+    [ "M.Sub M.r Q 4 " ^ inputs; "T M.r Q 4 " ^ inputs; "T M.q Q 10 " ^ inputs ]
+    got
+
 let suite =
   ( "check_topo",
     [
@@ -495,4 +579,5 @@ let suite =
       Alcotest.test_case "numbering_general" `Quick test_numbering_general;
       Alcotest.test_case "numbering_import" `Quick test_numbering_import;
       Alcotest.test_case "numbering_matched" `Quick test_numbering_matched;
+      Alcotest.test_case "queues" `Quick test_queues;
     ] )

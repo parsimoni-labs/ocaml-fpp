@@ -317,6 +317,31 @@ let flatten tu =
       (t.full_name, Topology.connections t.env t.members))
     (Topology.expand_all tu)
 
+type async_kind = Topology.async_kind =
+  | Port
+  | Command
+  | Internal
+  | State_machine
+
+type async_input = Topology.async_input = {
+  kind : async_kind;
+  name : string;
+  port : string option;
+  size : int option;
+  priority : int option;
+  queue_full : Ast.queue_full;
+}
+
+type queue = Topology.queue = {
+  instance : string;
+  component : string;
+  component_kind : Ast.component_kind;
+  queue_size : int option;
+  inputs : async_input list;
+}
+
+let queues = Topology.queues
+
 let instances tu =
   collect
     (function Ast.Def_component_instance i -> Some i | _ -> None)

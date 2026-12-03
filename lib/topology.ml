@@ -74,8 +74,10 @@ let resolve_port env (p : Ast.spec_port_instance) : Ast.spec_port_instance =
           g with
           size = Option.map (reduce env) g.size;
           port = Option.map (qualify env Port) g.port;
+          priority = Option.map (reduce env) g.priority;
         }
-  | Special _ -> p
+  | Special s ->
+      Special { s with priority = Option.map (reduce env) s.priority }
 
 let interface_ports env qi =
   let rec go visited env (qi : Ast.qual_ident Ast.node) =
@@ -837,3 +839,97 @@ let numbered env members =
 
 let connections env members = fst (numbered env members)
 let numbering_errors env members = snd (numbered env members)
+
+(* ── Message queues ────────────────────────────────────────────────── *)
+
+type async_kind = Port | Command | Internal | State_machine
+
+type async_input = {
+  kind : async_kind;
+  name : string;
+  port : string option;
+  size : int option;
+  priority : int option;
+  queue_full : Ast.queue_full;
+}
+
+type queue = {
+  instance : string;
+  component : string;
+  component_kind : Ast.component_kind;
+  queue_size : int option;
+  inputs : async_input list;
+}
+
+let eval_int env (e : Ast.expr Ast.node) =
+  match eval_expr ~scope:"" env e with Int n, [] -> Some n | _ -> None
+
+(* FPP §5.4: an asynchronous input with no queue full behavior asserts. *)
+let queue_full = function
+  | Some (q : Ast.queue_full Ast.node) -> q.data
+  | None -> Ast.Assert
+
+(* The asynchronous inputs of [comp], resolved as {!resolve_component} does,
+   with the names it uses defined in [env]. *)
+let async_inputs env (comp : Ast.def_component) =
+  let priority p = Option.bind p (eval_int env) in
+  let input ?port ?(size = Some 1) kind name p q =
+    { kind; name; port; size; priority = priority p; queue_full = queue_full q }
+  in
+  let cmd_port = special_port comp Ast.Command_recv in
+  List.filter_map
+    (fun ann ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Spec_port_instance (General g) when g.kind = Async_input ->
+          let size =
+            match g.size with None -> Some 1 | Some e -> eval_int env e
+          in
+          Some
+            (input ~port:g.name.data ~size Port g.name.data g.priority
+               g.queue_full)
+      | Ast.Spec_port_instance (Special s) when s.input_kind = Some Ast.Async ->
+          Some
+            (input ~port:s.name.data Port s.name.data s.priority s.queue_full)
+      | Ast.Spec_command c when c.kind = Async ->
+          Some
+            (input ?port:cmd_port Command c.name.data c.priority c.queue_full)
+      | Ast.Spec_internal_port i ->
+          Some (input Internal i.name.data i.priority i.queue_full)
+      | Ast.Spec_sm_instance s ->
+          Some (input State_machine s.name.data s.priority s.queue_full)
+      | _ -> None)
+    comp.members
+
+let queue ctx full =
+  match definition ctx.root (fun env -> env.instances) full with
+  | None -> None
+  | Some (ienv, (i : Ast.def_component_instance)) -> (
+      match find ienv (fun env -> env.components) i.component.data with
+      | Some (_, comp) when comp.kind = Passive -> None
+      | None -> None
+      | Some (cenv, comp) ->
+          let component =
+            match full_name ienv Component i.component with
+            | Some n -> n
+            | None -> Ast.string_of_qual_ident i.component.data
+          in
+          Some
+            {
+              instance = full;
+              component;
+              component_kind = comp.kind;
+              queue_size = Option.bind i.queue_size (eval_int ienv);
+              inputs = async_inputs cenv (resolve_component cenv comp);
+            })
+
+let queues (tu : Ast.translation_unit) =
+  let root = build_tu_env tu.tu_members in
+  let ctx = ctx root in
+  List.map
+    (fun (full, env, topo) ->
+      let t = expand ctx full env topo in
+      ( full,
+        List.filter_map
+          (fun (name, _) -> queue ctx name)
+          (instance_names t.members) ))
+    (topologies root tu)
