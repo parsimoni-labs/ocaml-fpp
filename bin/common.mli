@@ -1,0 +1,57 @@
+(** Pieces shared by the [ofpp] subcommands: terminal setup, status marks,
+    common arguments and FPP file loading. *)
+
+(** {1 Output} *)
+
+val setup_t : unit Cmdliner.Term.t
+(** [setup_t] decides colour, depth and UTF-8 of stdout and stderr once, before
+    a command prints; [--color] overrides what the terminal says. *)
+
+val pp_ok : unit Fmt.t
+(** [pp_ok] prints the success mark. *)
+
+val pp_err : unit Fmt.t
+(** [pp_err] prints the failure mark. *)
+
+val pp_warn : unit Fmt.t
+(** [pp_warn] prints the warning mark. *)
+
+val write_file : string -> string -> unit
+(** [write_file path text] replaces the contents of [path] with [text]. *)
+
+(** {1 Arguments} *)
+
+val files_t : doc:string -> string list Cmdliner.Term.t
+(** [files_t ~doc] is the non-empty list of positional FPP files, described by
+    [doc]. *)
+
+val output_t : doc:string -> string option Cmdliner.Term.t
+(** [output_t ~doc] is the [-o]/[--output] option, described by [doc]. *)
+
+val sm_name_t : string option Cmdliner.Term.t
+(** [sm_name_t] is the [--sm] option naming one state machine. *)
+
+val topology_name_t : string option Cmdliner.Term.t
+(** [topology_name_t] is the [--topology] option naming one topology. *)
+
+(** {1 Models} *)
+
+val parse_files : string list -> (string * Fpp.Ast.translation_unit) list option
+(** [parse_files files] parses each of [files], in order. It is [None] when one
+    fails to parse, after printing every parse error on stderr. *)
+
+val merge : (string * Fpp.Ast.translation_unit) list -> Fpp.Ast.translation_unit
+(** [merge per_file] is the translation unit holding the members of every unit
+    of [per_file], in order. *)
+
+val state_machines :
+  name:string option ->
+  Fpp.Ast.translation_unit ->
+  Fpp.Ast.def_state_machine list
+(** [state_machines ~name tu] are the state machines of [tu], only the one
+    called [n] when [name] is [Some n]. *)
+
+val topologies :
+  name:string option -> Fpp.Ast.translation_unit -> Fpp.Ast.def_topology list
+(** [topologies ~name tu] are the topologies of [tu], only the one called [n]
+    when [name] is [Some n]. *)

@@ -362,6 +362,11 @@ construction, plus upstream file parse and semantic check tests across all
 categories, and a cram test suite for the CLI including compile tests for
 generated OCaml.
 
+`scripts/diff-mirage-skeleton.sh` compares the hand-written modules under
+`examples/mirage` with a `mirage-skeleton` checkout (`MIRAGE_SKELETON`,
+default `~/git/mirage-skeleton`) and checks that every example has a `dune`
+file and a `run.t`.
+
 ## Benchmarks
 
 ```
