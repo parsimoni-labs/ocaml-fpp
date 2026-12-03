@@ -75,7 +75,10 @@
   (mirage-bootvar :with-test)
   (cmdliner-stdlib :with-test)
   (mirage-logs :with-test)
-  (mirage-unix :with-test)
+  (mirage-unix
+   (and
+    :with-test
+    (>= 5.0.0)))
   (mirage-crypto-rng-mirage (and (>= 2.0.0) :with-test))
   (mirage-crypto-rng (and (>= 2.0.0) :with-test))
   (duration :with-test)
