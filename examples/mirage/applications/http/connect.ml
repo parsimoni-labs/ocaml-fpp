@@ -150,7 +150,7 @@ let tls_config ?tls_config authenticator =
         let* cfg = Tls.Config.client ~alpn_protocols ~authenticator () in
         Ok (`Default cfg))
 
-let create_connection ?tls_config:cfg ~ctx ~authenticator uri =
+let connection ?tls_config:cfg ~ctx ~authenticator uri =
   let tls_config = tls_config ?tls_config:cfg authenticator in
   let open Lwt_result.Infix in
   Lwt.return (decode_uri ~ctx uri) >>= fun (ctx, host) ->

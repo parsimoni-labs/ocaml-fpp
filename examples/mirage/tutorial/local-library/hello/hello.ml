@@ -1,1 +1,1 @@
-let hello = "Hello!"
+let message = "Hello!"

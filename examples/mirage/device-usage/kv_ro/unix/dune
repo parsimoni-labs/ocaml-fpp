@@ -1,4 +1,4 @@
-(copy_files ../unikernel.ml)
+(copy_files ../unikernel.{ml,mli})
 
 (rule
  (targets static_t.ml static_t.mli)

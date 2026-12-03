@@ -161,7 +161,7 @@ module type S = sig
   type request
 
   val version : [ `HTTP_1_1 | `HTTP_2_0 ]
-  val create : (string * string) list -> H2.Status.t -> response
+  val response : (string * string) list -> H2.Status.t -> response
   val with_etag : string -> response -> response
   val with_status : H2.Status.t -> response -> response
   val get : request -> string -> string option
@@ -183,7 +183,7 @@ let hash_of_seed : type response request.
     with
     | None, _ | Some _, None ->
         let response, contents =
-          hash ~version:S.version ~create:S.create ?seed length
+          hash ~version:S.version ~create:S.response ?seed length
         in
         Cache.add tbl (seed, length) (response, contents);
         respond response contents
@@ -250,7 +250,7 @@ module S_HTTP_1_1 = struct
   let version = `HTTP_1_1
   let get request name = H1.Headers.get request.H1.Request.headers name
 
-  let create headers = function
+  let response headers = function
     | #H1.Status.t as status ->
         H1.Response.create ~headers:(H1.Headers.of_list headers) status
     | _ -> assert false
@@ -282,7 +282,7 @@ let connect_http_1_1 ~ctx ~authenticator ~to_close flow reqd =
       let uri = "http://" ^ uri in
       let open Lwt.Infix in
       Lwt.async (fun () ->
-          Connect.create_connection ~ctx ~authenticator uri >>= function
+          Connect.connection ~ctx ~authenticator uri >>= function
           | Ok dst ->
               let headers = H1.Headers.of_list [ ("connection", "close") ] in
               let response =
@@ -433,7 +433,7 @@ module S_HTTP_2_0 = struct
   let version = `HTTP_2_0
   let get request name = H2.Headers.get request.H2.Request.headers name
 
-  let create headers status =
+  let response headers status =
     H2.Response.create ~headers:(H2.Headers.of_list headers) status
 
   let with_etag etag response =
@@ -460,7 +460,7 @@ let connect_http_2_0 ~ctx ~authenticator ~to_close flow reqd =
       let uri = "http://" ^ uri in
       let open Lwt.Infix in
       Lwt.async (fun () ->
-          Connect.create_connection ~ctx ~authenticator uri >>= function
+          Connect.connection ~ctx ~authenticator uri >>= function
           | Ok dst ->
               let response = H2.Response.create `OK in
               H2.Reqd.respond_with_string reqd response "";

@@ -16,7 +16,6 @@
  (modules main unikernel lotto)
  (libraries
   lwt
-  lwt.unix
   duration
   mirage-runtime
   mirage-bootvar
@@ -27,7 +26,6 @@
   mirage-crypto-rng
   mirage-sleep.unix
   mirage-mtime.unix
-  mirage-ptime
   mirage-ptime.unix
   logs
   fmt
