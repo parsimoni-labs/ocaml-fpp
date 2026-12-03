@@ -27,7 +27,7 @@ let check_as_type_with_root ~scope tu_env root_env
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a type"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -41,13 +41,13 @@ let check_as_constant_with_root ~scope tu_env root_env
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a type, not a constant"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a constant"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -61,7 +61,7 @@ let check_as_component_with_root ~scope tu_env root_env
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a component"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -142,7 +142,7 @@ let rec expr_refs (e : Ast.expr Ast.node) =
   | Ast.Ident id -> [ id.data ]
   | Ast.Literal _ -> []
   | Ast.Paren inner -> expr_refs inner
-  | Ast.Sizeof { data = Qual qi; _ } -> [ Ast.qual_ident_to_string qi.data ]
+  | Ast.Sizeof { data = Qual qi; _ } -> [ Ast.string_of_qual_ident qi.data ]
   | Ast.Sizeof _ -> []
   | Ast.Unop (_, inner) -> expr_refs inner
   | Ast.Binop (l, _, r) -> expr_refs l @ expr_refs r
@@ -157,7 +157,7 @@ let rec expr_refs (e : Ast.expr Ast.node) =
 
 let type_name_ref (tn : Ast.type_name Ast.node) =
   match tn.data with
-  | Ast.Qual qi -> Some (Ast.qual_ident_to_string qi.data)
+  | Ast.Qual qi -> Some (Ast.string_of_qual_ident qi.data)
   | _ -> None
 
 let register_def_deps ~prefix graph locs (n : Ast.module_member Ast.node) =

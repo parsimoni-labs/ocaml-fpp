@@ -524,11 +524,11 @@ type translation_unit = { tu_members : module_member node annotated list }
 
 (** {1:util Utilities} *)
 
-val qual_ident_to_list : qual_ident -> ident node list
-(** [qual_ident_to_list qi] is the list of identifier nodes in [qi]. *)
+val list_of_qual_ident : qual_ident -> ident node list
+(** [list_of_qual_ident qi] is the list of identifier nodes in [qi]. *)
 
-val qual_ident_to_string : qual_ident -> string
-(** [qual_ident_to_string qi] is the dot-separated string for [qi]. *)
+val string_of_qual_ident : qual_ident -> string
+(** [string_of_qual_ident qi] is the dot-separated string for [qi]. *)
 
 val qual_ident_of_list : ident node list -> qual_ident
 (** [qual_ident_of_list ids] is a qualified identifier from the list [ids]. *)

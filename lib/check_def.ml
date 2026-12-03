@@ -187,7 +187,7 @@ let rec is_type_displayable members (tn : Ast.type_name) =
   match tn with
   | Ast.Bool | Ast.Int _ | Ast.Float _ | Ast.String _ -> true
   | Ast.Qual qi ->
-      let name = Ast.qual_ident_to_string qi.data in
+      let name = Ast.string_of_qual_ident qi.data in
       is_named_type_displayable members name
 
 and is_named_type_displayable members name =
@@ -241,7 +241,7 @@ let rec check_spec_locs ~scope members =
       let n = Ast.unannotate ann in
       match n.Ast.data with
       | Ast.Spec_loc sl -> (
-          let name = Ast.qual_ident_to_string sl.name.data in
+          let name = Ast.string_of_qual_ident sl.name.data in
           match sl.kind with
           | Ast.Dictionary_type ->
               if not (def_is_dictionary name members) then
@@ -653,7 +653,7 @@ let check_type_def ~scope tu_env members =
 let is_enum_type members (tn : Ast.type_name) =
   match tn with
   | Ast.Qual qi ->
-      let name = Ast.qual_ident_to_string qi.data in
+      let name = Ast.string_of_qual_ident qi.data in
       List.exists
         (fun ann ->
           match (Ast.unannotate ann).Ast.data with

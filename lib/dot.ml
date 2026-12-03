@@ -16,7 +16,7 @@ let node_id prefix name = match prefix with "" -> name | p -> p ^ "." ^ name
 let raw_target (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ -> Ast.qual_ident_to_string qi.data
+  | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
 
 let collect_ids members =
   let ids = ref SSet.empty in
@@ -324,7 +324,7 @@ let import_names (topo : Ast.def_topology) =
       | Ast.Top_import qi -> (
           match qi.data with
           | Ast.Unqualified id -> Some id.data
-          | Ast.Qualified _ -> Some (Ast.qual_ident_to_string qi.data))
+          | Ast.Qualified _ -> Some (Ast.string_of_qual_ident qi.data))
       | _ -> None)
     topo.Ast.members
 
@@ -344,7 +344,7 @@ let sub_topology_instances tu name =
               match ci.instance.data with
               | Ast.Unqualified id -> SSet.add id.data acc
               | Ast.Qualified _ ->
-                  SSet.add (Ast.qual_ident_to_string ci.instance.data) acc)
+                  SSet.add (Ast.string_of_qual_ident ci.instance.data) acc)
           | _ -> acc)
         SSet.empty flat.Ast.members
 

@@ -71,10 +71,9 @@ val find :
 (** [find env field qi] is the definition of [qi] in the maps that [field]
     selects, with the environment to resolve the names that it uses. *)
 
-val find_symbol :
-  ?want:symbol_kind list -> tu_env -> Ast.qual_ident -> symbol option
-(** [find_symbol ~want env qi] is the innermost definition of [qi] whose kind is
-    in [want], or else its innermost definition. *)
+val symbol : ?want:symbol_kind list -> tu_env -> Ast.qual_ident -> symbol option
+(** [symbol ~want env qi] is the innermost definition of [qi] whose kind is in
+    [want], or else its innermost definition. *)
 
 val resolve_symbol :
   ?want:symbol_kind list ->
@@ -82,7 +81,7 @@ val resolve_symbol :
   Ast.qual_ident ->
   (symbol_kind * Ast.loc) option
 (** [resolve_symbol ~want env qi] is the kind and location of
-    {!find_symbol}[ ~want env qi]. *)
+    {!symbol}[ ~want env qi]. *)
 
 val check_symbol_as_type :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list

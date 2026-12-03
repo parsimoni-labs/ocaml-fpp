@@ -171,7 +171,7 @@ let resolve_target env (qi : Ast.qual_ident Ast.node) =
         match q.data with
         | Ast.Unqualified id -> id.data
         | Ast.Qualified _ ->
-            let ids = Ast.qual_ident_to_list qi.data in
+            let ids = Ast.list_of_qual_ident qi.data in
             (List.hd ids).data)
   in
   SMap.mem name env.states || SMap.mem name env.choices
@@ -179,7 +179,7 @@ let resolve_target env (qi : Ast.qual_ident Ast.node) =
 let verify_target ~sm_name env (qi : Ast.qual_ident Ast.node) =
   if resolve_target env qi then []
   else
-    let name = Ast.qual_ident_to_string qi.data in
+    let name = Ast.string_of_qual_ident qi.data in
     [ error ~sm_name qi.loc (Fmt.str "undefined state or choice '%s'" name) ]
 
 (** Suggest what kind an undefined name actually is, if it exists in a different
@@ -353,7 +353,7 @@ let collect_reachable_targets members =
     let name =
       match qi.data with
       | Ast.Unqualified id -> id.data
-      | Ast.Qualified _ -> Ast.qual_ident_to_string qi.data
+      | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
     in
     Hashtbl.replace visited name true
   in
@@ -454,7 +454,7 @@ let verify_type_name ~sm_name env (tn : Ast.type_name Ast.node) =
       let name =
         match qi.data with
         | Ast.Unqualified id -> id.data
-        | Ast.Qualified _ -> Ast.qual_ident_to_string qi.data
+        | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
       in
       match String.split_on_char '.' name with
       | [ simple ] ->
@@ -607,7 +607,7 @@ let resolve_type env (tn : Ast.type_name Ast.node) =
       let name =
         match qi.data with
         | Ast.Unqualified id -> id.data
-        | Ast.Qualified _ -> Ast.qual_ident_to_string qi.data
+        | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
       in
       match SMap.find_opt name env.type_aliases with
       | Some resolved -> resolved
@@ -775,7 +775,7 @@ let string_of_type_name (tn : Ast.type_name) =
   | Ast.Float Ast.F32 -> "F32"
   | Ast.Float Ast.F64 -> "F64"
   | Ast.String _ -> "string"
-  | Ast.Qual qi -> Ast.qual_ident_to_string qi.data
+  | Ast.Qual qi -> Ast.string_of_qual_ident qi.data
 
 let equal_expr (a : Ast.expr Ast.node) (b : Ast.expr Ast.node) =
   match (a.data, b.data) with
@@ -786,7 +786,7 @@ let equal_expr (a : Ast.expr Ast.node) (b : Ast.expr Ast.node) =
 let equal_type_name (a : Ast.type_name) (b : Ast.type_name) =
   match (a, b) with
   | Ast.Qual a, Ast.Qual b ->
-      Ast.qual_ident_to_string a.data = Ast.qual_ident_to_string b.data
+      Ast.string_of_qual_ident a.data = Ast.string_of_qual_ident b.data
   | Ast.String a, Ast.String b -> Option.equal equal_expr a b
   | _ -> a = b
 

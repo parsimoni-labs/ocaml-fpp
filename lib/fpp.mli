@@ -11,9 +11,9 @@
     {2 Example}
 
     {[
-      let tu = Fpp.parse_file "Led.fpp" in
-      let comp = Fpp.component tu in
-      Printf.printf "Component: %s\n" (Ast.unnode comp.name)
+    let tu = Fpp.parse_file "Led.fpp" in
+    let comp = Fpp.component tu in
+    Printf.printf "Component: %s\n" (Ast.unnode comp.name)
     ]} *)
 
 module Ast = Ast
@@ -123,17 +123,17 @@ val state_machines : Ast.translation_unit -> Ast.def_state_machine list
 
 (** {1 AST Helpers} *)
 
-val type_to_string : Ast.type_name -> string
-(** [type_to_string t] is the string representation of FPP type [t]. *)
+val string_of_type : Ast.type_name -> string
+(** [string_of_type t] is the string representation of FPP type [t]. *)
 
-val expr_to_int : Ast.expr -> int option
-(** [expr_to_int e] is the integer value of literal expression [e], if any. *)
+val int_of_expr : Ast.expr -> int option
+(** [int_of_expr e] is the integer value of literal expression [e], if any. *)
 
-val expr_to_string : Ast.expr -> string
-(** [expr_to_string e] is the string representation of expression [e]. *)
+val string_of_expr : Ast.expr -> string
+(** [string_of_expr e] is the string representation of expression [e]. *)
 
-val qual_ident_to_string : Ast.qual_ident -> string
-(** [qual_ident_to_string q] is qualified identifier [q] as a dotted string. *)
+val string_of_qual_ident : Ast.qual_ident -> string
+(** [string_of_qual_ident q] is qualified identifier [q] as a dotted string. *)
 
 (** {1 Component Member Extractors} *)
 

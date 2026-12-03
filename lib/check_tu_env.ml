@@ -191,7 +191,7 @@ let find env field (qi : Ast.qual_ident) =
             walk ~scope:(overlay_env ~parent:scope ~child:sub) sub rest
         | None -> None)
   in
-  walk ~scope:env env (Ast.qual_ident_to_list qi)
+  walk ~scope:env env (Ast.list_of_qual_ident qi)
 
 (** Whether a definition of one kind hides those of another kind in the
     enclosing modules, because they share a name space. *)
@@ -202,7 +202,7 @@ let hides kind other =
   | Topology, Instance | Instance, Topology -> true
   | _ -> false
 
-let find_symbol ?(want = []) env qi =
+let symbol ?(want = []) env qi =
   match find env (fun env -> env.symbols) qi with
   | None | Some (_, []) -> None
   | Some (_, (first :: _ as symbols)) -> (
@@ -212,7 +212,7 @@ let find_symbol ?(want = []) env qi =
       | None -> Some first)
 
 let resolve_symbol ?want env qi =
-  Option.map (fun s -> (s.kind, s.loc)) (find_symbol ?want env qi)
+  Option.map (fun s -> (s.kind, s.loc)) (symbol ?want env qi)
 
 let article kind =
   match (string_of_symbol_kind kind).[0] with
@@ -226,19 +226,19 @@ let check_symbol_as_type ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a module, not a type"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (Constant, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a constant, not a type"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a type"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -251,13 +251,13 @@ let check_symbol_as_constant ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a type, not a constant"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a constant"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -270,13 +270,13 @@ let check_symbol_as_component ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a module, not a component"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a component"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -284,7 +284,7 @@ let check_symbol_as_component ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "undefined component '%s'"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
 
 let check_symbol_as_topology ~scope tu_env (qi : Ast.qual_ident Ast.node) =
@@ -294,14 +294,14 @@ let check_symbol_as_topology ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a topology"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
   | None ->
       [
         error ~sm_name:scope qi.loc
-          (Fmt.str "undefined topology '%s'" (Ast.qual_ident_to_string qi.data));
+          (Fmt.str "undefined topology '%s'" (Ast.string_of_qual_ident qi.data));
       ]
 
 let is_builtin_port (qi : Ast.qual_ident) =
@@ -316,20 +316,20 @@ let check_symbol_as_port ~scope tu_env (qi : Ast.qual_ident Ast.node) =
         [
           error ~sm_name:scope qi.loc
             (Fmt.str "'%s' is a module, not a port"
-               (Ast.qual_ident_to_string qi.data));
+               (Ast.string_of_qual_ident qi.data));
         ]
     | Some (kind, _) ->
         [
           error ~sm_name:scope qi.loc
             (Fmt.str "'%s' is %s %s, not a port"
-               (Ast.qual_ident_to_string qi.data)
+               (Ast.string_of_qual_ident qi.data)
                (article kind)
                (string_of_symbol_kind kind));
         ]
     | None ->
         [
           error ~sm_name:scope qi.loc
-            (Fmt.str "undefined port '%s'" (Ast.qual_ident_to_string qi.data));
+            (Fmt.str "undefined port '%s'" (Ast.string_of_qual_ident qi.data));
         ]
 
 let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
@@ -339,13 +339,13 @@ let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a module, not a state machine"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a state machine"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -353,7 +353,7 @@ let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "undefined state machine '%s'"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
 
 let check_symbol_as_instance ~scope tu_env (qi : Ast.qual_ident Ast.node) =
@@ -363,13 +363,13 @@ let check_symbol_as_instance ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a module, not a component instance"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a component instance"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]

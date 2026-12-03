@@ -47,7 +47,7 @@ let definition root field full =
   Option.map (fun x -> (env, x)) (SMap.find_opt name (field env))
 
 let full_name env kind (qi : Ast.qual_ident Ast.node) =
-  match find_symbol ~want:[ kind ] env qi.data with
+  match symbol ~want:[ kind ] env qi.data with
   | Some s when s.kind = kind -> Some s.full_name
   | _ -> None
 
@@ -133,13 +133,13 @@ let instance_names members =
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Comp_instance ci ->
-          Some (Ast.qual_ident_to_string ci.instance.data, ci)
+          Some (Ast.string_of_qual_ident ci.instance.data, ci)
       | _ -> None)
     members
 
 let connected_instances members =
   let name (p : Ast.port_instance_id Ast.node) =
-    Ast.qual_ident_to_string p.data.component.data
+    Ast.string_of_qual_ident p.data.component.data
   in
   List.concat_map
     (fun ann ->
@@ -165,7 +165,7 @@ let public_members members =
   if hidden = [] then members
   else
     let visible (qi : Ast.qual_ident Ast.node) =
-      not (List.mem (Ast.qual_ident_to_string qi.data) hidden)
+      not (List.mem (Ast.string_of_qual_ident qi.data) hidden)
     in
     let port_visible (p : Ast.port_instance_id Ast.node) =
       visible p.data.component
@@ -198,7 +198,7 @@ let dedup_instances members =
     (fun acc member ->
       match (Ast.unannotate member).Ast.data with
       | Ast.Comp_instance ci ->
-          let name = Ast.qual_ident_to_string ci.instance.data in
+          let name = Ast.string_of_qual_ident ci.instance.data in
           if Hashtbl.mem seen name then acc
           else (
             Hashtbl.replace seen name ();
@@ -225,7 +225,7 @@ and expand_members ctx full env topo =
     Fmt.kstr (fun msg -> errors := (loc, msg) :: !errors) fmt
   in
   let interface_instance (qi : Ast.qual_ident Ast.node) =
-    find_symbol ~want:[ Instance; Topology ] env qi.data
+    symbol ~want:[ Instance; Topology ] env qi.data
   in
   let part (qi : Ast.qual_ident Ast.node) =
     match interface_instance qi with
@@ -470,7 +470,7 @@ let typed_port comp ~input ty =
         | Ast.General
             ({ port = Some qi; kind = gen_kind; name = gen_name; _ } :
               Ast.port_instance_general)
-          when Ast.qual_ident_to_string qi.data = ty
+          when Ast.string_of_qual_ident qi.data = ty
                && gen_kind <> Output = input ->
             Some gen_name.data
         | _ -> None)
@@ -498,7 +498,7 @@ let int_of_index (e : Ast.expr Ast.node option) =
 
 let direct_items members =
   let ends (p : Ast.port_instance_id Ast.node) =
-    (Ast.qual_ident_to_string p.data.component.data, p.data.port.data)
+    (Ast.string_of_qual_ident p.data.component.data, p.data.port.data)
   in
   List.concat_map
     (fun ann ->
@@ -607,7 +607,7 @@ let items env members =
       match (Ast.unannotate ann).Ast.data with
       | Ast.Connection_graph (Pattern p) ->
           let name (qi : Ast.qual_ident Ast.node) =
-            Ast.qual_ident_to_string qi.data
+            Ast.string_of_qual_ident qi.data
           in
           let loc = (Ast.unannotate ann).Ast.loc in
           let made =

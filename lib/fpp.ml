@@ -343,7 +343,7 @@ let state_machines tu =
 
 (** {1 AST Helpers} *)
 
-let type_to_string = function
+let string_of_type = function
   | Ast.Bool -> "bool"
   | Ast.Int i -> (
       match i with
@@ -357,24 +357,24 @@ let type_to_string = function
       | Ast.I64 -> "I64")
   | Ast.Float f -> ( match f with Ast.F32 -> "F32" | Ast.F64 -> "F64")
   | Ast.String _ -> "string"
-  | Ast.Qual q -> Ast.qual_ident_to_string q.Ast.data
+  | Ast.Qual q -> Ast.string_of_qual_ident q.Ast.data
 
-let rec expr_to_int = function
+let rec int_of_expr = function
   | Ast.Literal (Ast.Int s) -> int_of_string_opt s
-  | Ast.Paren { data; _ } -> expr_to_int data
+  | Ast.Paren { data; _ } -> int_of_expr data
   | _ -> None
 
-let rec expr_to_string = function
+let rec string_of_expr = function
   | Ast.Literal (Ast.Int s) -> s
   | Ast.Literal (Ast.Float s) -> s
   | Ast.Literal (Ast.String s) -> s
   | Ast.Literal (Ast.Bool b) -> string_of_bool b
   | Ast.Ident { data; _ } -> data
-  | Ast.Paren { data; _ } -> expr_to_string data
-  | Ast.Unop (Ast.Minus, { data; _ }) -> "-" ^ expr_to_string data
+  | Ast.Paren { data; _ } -> string_of_expr data
+  | Ast.Unop (Ast.Minus, { data; _ }) -> "-" ^ string_of_expr data
   | _ -> ""
 
-let qual_ident_to_string = Ast.qual_ident_to_string
+let string_of_qual_ident = Ast.string_of_qual_ident
 
 (** {1 Component Member Extractors} *)
 

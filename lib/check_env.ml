@@ -176,7 +176,7 @@ let general_of_special (s : Ast.port_instance_special) :
 let target_name (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ -> Ast.qual_ident_to_string qi.data
+  | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
 
 let is_qualified_target (qi : Ast.qual_ident Ast.node) =
   match qi.data with Ast.Qualified _ -> true | Ast.Unqualified _ -> false

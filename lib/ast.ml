@@ -554,15 +554,15 @@ type translation_unit = { tu_members : module_member node annotated list }
 
 (** {1 Utilities} *)
 
-let qual_ident_to_list qi =
+let list_of_qual_ident qi =
   let rec go acc = function
     | Unqualified id -> id :: acc
     | Qualified (q, id) -> go (id :: acc) q.data
   in
   go [] qi
 
-let qual_ident_to_string qi =
-  String.concat "." (List.map unnode (qual_ident_to_list qi))
+let string_of_qual_ident qi =
+  String.concat "." (List.map unnode (list_of_qual_ident qi))
 
 let qual_ident_of_list = function
   | [] -> invalid_arg "qual_ident_of_list: empty list"

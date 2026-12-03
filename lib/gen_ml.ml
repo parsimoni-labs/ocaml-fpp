@@ -33,7 +33,7 @@ let os_module_of_target = function
 
 (* ── Name conversion ──────────────────────────────────────────────── *)
 
-let camel_to_snake s =
+let snake_of_camel s =
   let buf = Buffer.create (String.length s + 4) in
   String.iteri
     (fun i c ->
@@ -55,17 +55,17 @@ let ocaml_type_of_fpp_type ?(type_env = []) (tn : Ast.type_name) =
   | Float (F32 | F64) -> "float"
   | String _ -> "string"
   | Qual qi -> (
-      let name = Ast.qual_ident_to_string qi.data in
+      let name = Ast.string_of_qual_ident qi.data in
       match List.assoc_opt name type_env with
       | Some t -> t
       | None -> (
-          let parts = List.map Ast.unnode (Ast.qual_ident_to_list qi.data) in
+          let parts = List.map Ast.unnode (Ast.list_of_qual_ident qi.data) in
           match List.rev parts with
           | [] -> "unit"
-          | [ single ] -> camel_to_snake single
+          | [ single ] -> snake_of_camel single
           | last :: prefix ->
               let modules = List.rev_map constructor_name prefix in
-              String.concat "." (modules @ [ camel_to_snake last ])))
+              String.concat "." (modules @ [ snake_of_camel last ])))
 
 let ocaml_keywords =
   [
@@ -125,7 +125,7 @@ let ocaml_keywords =
   ]
 
 let sanitize_ident name =
-  let s = camel_to_snake name in
+  let s = snake_of_camel name in
   let s = if s <> "" && s.[0] >= '0' && s.[0] <= '9' then "_" ^ s else s in
   if List.mem s ocaml_keywords then s ^ "_" else s
 
@@ -221,7 +221,7 @@ let state_choices (st : Ast.def_state) =
 let target_name (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ -> Ast.qual_ident_to_string qi.data
+  | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
 
 (* ── Leaf state collection ────────────────────────────────────────── *)
 
@@ -236,12 +236,12 @@ let rec collect_leaf_states (st : Ast.def_state) =
   if children = [] then [ st ] else List.concat_map collect_leaf_states children
 
 (** Collect all choices from all states (recursive). *)
-let rec collect_all_choices_from_states states =
+let rec collect_all_choices_of_states states =
   List.concat_map
     (fun (st : Ast.def_state) ->
       let local = state_choices st in
       let subs = Check_env.collect_substates st in
-      local @ collect_all_choices_from_states subs)
+      local @ collect_all_choices_of_states subs)
     states
 
 let is_choice all_choices name =
@@ -410,7 +410,7 @@ let pp_type_defs ppf members =
 let pp_phantom_types ppf leaves =
   List.iter
     (fun (st : Ast.def_state) ->
-      pf ppf "@,type %s" (camel_to_snake st.name.data))
+      pf ppf "@,type %s" (snake_of_camel st.name.data))
     leaves
 
 let pp_state_gadt ppf leaves =
@@ -419,7 +419,7 @@ let pp_state_gadt ppf leaves =
     (fun (st : Ast.def_state) ->
       pf ppf "@,  | %s : %s state"
         (constructor_name st.name.data)
-        (camel_to_snake st.name.data))
+        (snake_of_camel st.name.data))
     leaves;
   pf ppf "@,@,type any = State : _ state -> any"
 
@@ -447,7 +447,7 @@ let pp_actions_sig ppf actions =
           | None -> ""
           | Some tn -> " -> " ^ ocaml_type_of_fpp_type tn.data
         in
-        pf ppf "@,  val %s : ctx%s -> unit" (camel_to_snake a.name.data) extra)
+        pf ppf "@,  val %s : ctx%s -> unit" (snake_of_camel a.name.data) extra)
       actions;
     pf ppf "@,end")
 
@@ -462,7 +462,7 @@ let pp_guards_sig ppf guards =
           | None -> ""
           | Some tn -> " -> " ^ ocaml_type_of_fpp_type tn.data
         in
-        pf ppf "@,  val %s : ctx%s -> bool" (camel_to_snake g.name.data) extra)
+        pf ppf "@,  val %s : ctx%s -> bool" (snake_of_camel g.name.data) extra)
       guards;
     pf ppf "@,end")
 
@@ -514,7 +514,7 @@ let choice_needs_value ~action_types ~guard_types (c : Ast.def_choice) =
 
 let rec pp_choice_fn ppf all_states all_choices ~action_types ~guard_types
     ~has_ctx ~needs_rec ~first (c : Ast.def_choice) =
-  let name = camel_to_snake c.name.data in
+  let name = snake_of_camel c.name.data in
   let keyword =
     if !first then (
       first := false;
@@ -539,8 +539,8 @@ let rec pp_choice_fn ppf all_states all_choices ~action_types ~guard_types
                 | _ -> false
               in
               if has_type then
-                pf ppf "@,    if G.%s t.ctx v then (" (camel_to_snake g.data)
-              else pf ppf "@,    if G.%s t.ctx then (" (camel_to_snake g.data)
+                pf ppf "@,    if G.%s t.ctx v then (" (snake_of_camel g.data)
+              else pf ppf "@,    if G.%s t.ctx then (" (snake_of_camel g.data)
           | None -> pf ppf "@,    (");
           pp_choice_body ppf all_states all_choices ~action_types ~guard_types
             ~has_ctx ~sig_var acts tgt;
@@ -569,8 +569,8 @@ and pp_enter_target ppf all_states all_choices ~action_types ~guard_types
       in
       if needs_val then
         let v = match sig_var with Some v -> v | None -> "(* TODO *)" in
-        pf ppf "@,%senter_%s t %s" indent (camel_to_snake c) v
-      else pf ppf "@,%senter_%s t" indent (camel_to_snake c)
+        pf ppf "@,%senter_%s t %s" indent (snake_of_camel c) v
+      else pf ppf "@,%senter_%s t" indent (snake_of_camel c)
   | Leaf leaf ->
       let entry_acts =
         match
@@ -588,7 +588,7 @@ and pp_enter_target ppf all_states all_choices ~action_types ~guard_types
             | Some true -> true
             | _ -> false
           in
-          let n = camel_to_snake act.data in
+          let n = snake_of_camel act.data in
           if has_type then
             let v =
               match sig_var with Some v -> v | None -> "(* TODO: value *)"
@@ -609,7 +609,7 @@ and pp_choice_body ppf all_states all_choices ~action_types ~guard_types
         | Some true -> true
         | _ -> false
       in
-      let name = camel_to_snake act.data in
+      let name = snake_of_camel act.data in
       if has_type then
         let v = match sig_var with Some v -> v | None -> "(* TODO *)" in
         pf ppf "@,      A.%s t.ctx %s;" name v
@@ -623,7 +623,7 @@ and pp_choice_body ppf all_states all_choices ~action_types ~guard_types
 let pp_action_list ppf ~action_types ~sig_var ~indent acts =
   List.iter
     (fun (act : Ast.ident Ast.node) ->
-      let n = camel_to_snake act.data in
+      let n = snake_of_camel act.data in
       match List.assoc_opt act.data action_types with
       | Some true ->
           let v =
@@ -731,9 +731,9 @@ and pp_guarded ppf all_states all_choices ~action_types ~guard_types ~has_ctx
           match sig_var with Some v -> v | None -> "(* TODO: value *)"
         in
         pf ppf "@,        %s G.%s t.ctx %s then begin" kw
-          (camel_to_snake g.data) v
+          (snake_of_camel g.data) v
       else
-        pf ppf "@,        %s G.%s t.ctx then begin" kw (camel_to_snake g.data);
+        pf ppf "@,        %s G.%s t.ctx then begin" kw (snake_of_camel g.data);
       pp_transition ppf all_states all_choices ~action_types ~guard_types
         ~has_ctx ~sig_var tr;
       pf ppf "@,        end")
@@ -764,7 +764,7 @@ and pp_transition ppf all_states all_choices ~action_types ~guard_types ~has_ctx
 let pp_init_actions ppf ~action_types init_acts =
   List.iter
     (fun (act : Ast.ident Ast.node) ->
-      let n = camel_to_snake act.data in
+      let n = snake_of_camel act.data in
       match List.assoc_opt act.data action_types with
       | Some true -> pf ppf "@,    ignore (A.%s ctx);" n
       | _ -> pf ppf "@,    A.%s ctx;" n)
@@ -797,7 +797,7 @@ let pp_create_init ppf (leaves : Ast.def_state list) all_states all_choices
       in
       pp_init_actions ppf ~action_types all_acts;
       pf ppf "@,    let t = %s in" (mk_record dummy);
-      pf ppf "@,    enter_%s t" (camel_to_snake c)
+      pf ppf "@,    enter_%s t" (snake_of_camel c)
 
 let pp_create ppf (leaves : Ast.def_state list) all_states all_choices ~has_ctx
     ~action_types initial =
@@ -874,7 +874,7 @@ let pp ppf (sm : Ast.def_state_machine) =
       let all_top_states = List.concat_map collect_all_states top_states in
       let leaves = List.concat_map collect_leaf_states top_states in
       let all_choices =
-        top_choices @ collect_all_choices_from_states top_states
+        top_choices @ collect_all_choices_of_states top_states
       in
       let initial = collect_initial members in
       let action_types =
@@ -927,7 +927,7 @@ let import_sig_path (comp : Ast.def_component) =
       let pre, node, _post = ann in
       match node.Ast.data with
       | Ast.Spec_import_interface qi ->
-          let default = Ast.qual_ident_to_string qi.data in
+          let default = Ast.string_of_qual_ident qi.data in
           Some (Option.value ~default (extract_ocaml_sig pre))
       | _ -> None)
     comp.members
@@ -954,7 +954,7 @@ let instance_annotations (topo : Ast.def_topology) =
           let inst_name =
             match ci.instance.data with
             | Ast.Unqualified id -> id.data
-            | Ast.Qualified _ -> Ast.qual_ident_to_string ci.instance.data
+            | Ast.Qualified _ -> Ast.string_of_qual_ident ci.instance.data
           in
           Some (inst_name, pre, ci.params)
       | _ -> None)
@@ -970,7 +970,7 @@ let instance_param_annotations inst_annots inst_name =
       if n = inst_name then
         List.iter
           (fun ((name : Ast.ident Ast.node), (value : Ast.expr Ast.node)) ->
-            let param_name = camel_to_snake name.data in
+            let param_name = snake_of_camel name.data in
             Hashtbl.replace tbl param_name (ocaml_literal_of_expr value.data))
           ci_params)
     inst_annots;
@@ -980,7 +980,7 @@ let instance_param_annotations inst_annots inst_name =
 let pid_inst_name (pid : Ast.port_instance_id) =
   match pid.component.data with
   | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ -> Ast.qual_ident_to_string pid.component.data
+  | Ast.Qualified _ -> Ast.string_of_qual_ident pid.component.data
 
 (* ── Runtime component convention ─────────────────────────────────── *)
 
@@ -997,7 +997,7 @@ let is_optional_runtime_port (comp : Ast.def_component) port_name =
     (fun ((pre, node, _) : Ast.component_member Ast.node Ast.annotated) ->
       match node.Ast.data with
       | Ast.Spec_port_instance (Ast.General p) ->
-          camel_to_snake p.name.data = port_name
+          snake_of_camel p.name.data = port_name
           && List.exists (fun s -> String.trim s = "ocaml.optional") pre
       | _ -> false)
     comp.members
@@ -1009,9 +1009,9 @@ let constructor_port (comp : Ast.def_component) =
     (fun ((_pre, node, _post) : Ast.component_member Ast.node Ast.annotated) ->
       match node.Ast.data with
       | Ast.Spec_port_instance (Ast.General p) when p.kind = Sync_input ->
-          Some (camel_to_snake p.name.data, true)
+          Some (snake_of_camel p.name.data, true)
       | Ast.Spec_port_instance (Ast.General p) when p.kind = Async_input ->
-          Some (camel_to_snake p.name.data, false)
+          Some (snake_of_camel p.name.data, false)
       | _ -> None)
     comp.members
 
@@ -1089,7 +1089,7 @@ let runtime_labelled_args inst_name sorted connections =
           let from_inst = pid_inst_name conn.from_port.data in
           match List.find_opt (fun (n, _, _) -> n = from_inst) sorted with
           | Some (_, _, comp) when is_runtime_component comp ->
-              let port = camel_to_snake conn.from_port.data.port.data in
+              let port = snake_of_camel conn.from_port.data.port.data in
               let optional = is_optional_runtime_port comp port in
               Some (from_inst, (port, optional))
           | _ -> None
@@ -1105,7 +1105,7 @@ let resolve_comp_instance tu inst_qi =
   let inst_name =
     match inst_qi with
     | Ast.Unqualified id -> id.data
-    | Ast.Qualified _ -> Ast.qual_ident_to_string inst_qi
+    | Ast.Qualified _ -> Ast.string_of_qual_ident inst_qi
   in
   let instances =
     List.filter_map
@@ -1132,7 +1132,7 @@ let resolve_comp_instance tu inst_qi =
 let resolve_component tu comp_qi =
   match comp_qi with
   | Ast.Qualified _ ->
-      let parts = Ast.qual_ident_to_list comp_qi in
+      let parts = Ast.list_of_qual_ident comp_qi in
       let comp_name = (List.nth parts (List.length parts - 1)).data in
       let mod_parts =
         List.filteri (fun i _ -> i < List.length parts - 1) parts
@@ -1224,7 +1224,7 @@ let topo_member_inst_name ann =
   | Ast.Comp_instance ci -> (
       match ci.instance.data with
       | Ast.Unqualified id -> Some id.data
-      | Ast.Qualified _ -> Some (Ast.qual_ident_to_string ci.instance.data))
+      | Ast.Qualified _ -> Some (Ast.string_of_qual_ident ci.instance.data))
   | _ -> None
 
 (** Flatten a topology by resolving [import] directives recursively. Public
@@ -1240,7 +1240,7 @@ let rec flatten_topology tu (topo : Ast.def_topology) : Ast.def_topology =
             let name =
               match qi.data with
               | Ast.Unqualified id -> id.data
-              | Ast.Qualified _ -> Ast.qual_ident_to_string qi.data
+              | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
             in
             let topos = collect_topologies tu in
             match
@@ -1289,7 +1289,7 @@ let resolve_topology_instances tu (topo : Ast.def_topology) =
           let inst_name =
             match ci.instance.data with
             | Ast.Unqualified id -> id.data
-            | Ast.Qualified _ -> Ast.qual_ident_to_string ci.instance.data
+            | Ast.Qualified _ -> Ast.string_of_qual_ident ci.instance.data
           in
           match resolve_comp_instance tu ci.instance.data with
           | None -> None
@@ -1310,7 +1310,7 @@ let collect_direct_connections (topo : Ast.def_topology) =
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
         | Ast.Connection_graph (Ast.Direct { graph_name; graph_connections }) ->
-            let name = camel_to_snake graph_name.data in
+            let name = snake_of_camel graph_name.data in
             if name = "dataflow" then None
             else
               let conns =
@@ -1389,7 +1389,7 @@ let conns_from inst_name port_name connections =
     (fun (conn : Ast.connection) ->
       let from_port = conn.from_port.data.port.data in
       pid_inst_name conn.from_port.data = inst_name
-      && camel_to_snake from_port = port_name)
+      && snake_of_camel from_port = port_name)
     connections
 
 (** Compute unique target instances for an instance from its output port
@@ -1425,7 +1425,7 @@ let target_instances ?(runtime_only = false) inst_name
   in
   List.iter
     (fun (outp : Ast.port_instance_general) ->
-      let port_name = camel_to_snake outp.name.data in
+      let port_name = snake_of_camel outp.name.data in
       List.iter add_target (conns_from inst_name port_name connections))
     outputs;
   List.rev !targets
@@ -1572,7 +1572,7 @@ let resolve_port_def tu port_qi =
   let port_name =
     match port_qi with
     | Ast.Unqualified id -> id.data
-    | Ast.Qualified _ -> Ast.qual_ident_to_string port_qi
+    | Ast.Qualified _ -> Ast.string_of_qual_ident port_qi
   in
   List.find_map
     (fun ann ->
@@ -1643,7 +1643,7 @@ let resolve_interface tu intf_qi =
   match intf_qi with
   | Ast.Unqualified id -> find_in_members tu.Ast.tu_members id.data
   | Ast.Qualified _ ->
-      let ids = Ast.qual_ident_to_list intf_qi in
+      let ids = Ast.list_of_qual_ident intf_qi in
       let rec walk members = function
         | [] -> None
         | [ id ] -> find_in_members members id.Ast.data
@@ -1668,7 +1668,7 @@ let rec collect_interface_ports tu method_name (intf : Ast.def_interface) =
     (fun ((pre, node, _) : Ast.interface_member Ast.node Ast.annotated) ->
       match node.Ast.data with
       | Ast.Port_instance (Ast.General p) when p.kind = Sync_input ->
-          let fpp_name = camel_to_snake p.name.data in
+          let fpp_name = snake_of_camel p.name.data in
           if fpp_name = method_name || fpp_name = "connect" then []
           else
             let ot = port_ocaml_type pre in
@@ -1699,7 +1699,7 @@ let interface_ports tu (comp : Ast.def_component) =
       (fun ((pre, node, _) : Ast.component_member Ast.node Ast.annotated) ->
         match node.Ast.data with
         | Ast.Spec_port_instance (Ast.General p) when p.kind = Sync_input ->
-            let fpp_name = camel_to_snake p.name.data in
+            let fpp_name = snake_of_camel p.name.data in
             if fpp_name = method_name || fpp_name = "connect" then None
             else
               let ot = port_ocaml_type pre in
@@ -1747,7 +1747,7 @@ let resolve_struct_def tu struct_qi =
   let struct_name =
     match struct_qi with
     | Ast.Unqualified id -> id.data
-    | Ast.Qualified _ -> Ast.qual_ident_to_string struct_qi
+    | Ast.Qualified _ -> Ast.string_of_qual_ident struct_qi
   in
   List.find_map
     (fun ann ->
@@ -1757,7 +1757,7 @@ let resolve_struct_def tu struct_qi =
     tu.Ast.tu_members
 
 type effective_param = {
-  name : string;  (** FPP name (raw, before camel_to_snake) *)
+  name : string;  (** FPP name (raw, before snake_of_camel) *)
   type_ : Ast.type_name Ast.node;  (** FPP type *)
   optional : bool;  (** Has a default value in the struct *)
   labeled : bool;  (** From struct expansion → labeled; flat → positional *)
@@ -1838,7 +1838,7 @@ let connect_port_params tu (comp : Ast.def_component) =
       match node.Ast.data with
       | Ast.Spec_port_instance (Ast.General p)
         when (p.kind = Sync_input || p.kind = Async_input)
-             && camel_to_snake p.name.data = method_name -> (
+             && snake_of_camel p.name.data = method_name -> (
           match p.port with
           | Some qi -> (
               match resolve_port_def tu qi.Ast.data with
@@ -1874,12 +1874,12 @@ let unconnected_input_ports tu inst_name (comp : Ast.def_component) connections
   in
   List.filter
     (fun (p : Ast.port_instance_general) ->
-      let port_name = camel_to_snake p.name.data in
+      let port_name = snake_of_camel p.name.data in
       not
         (List.exists
            (fun (conn : Ast.connection) ->
              pid_inst_name conn.to_port.data = inst_name
-             && camel_to_snake conn.to_port.data.port.data = port_name)
+             && snake_of_camel conn.to_port.data.port.data = port_name)
            connections))
     input_ports
 
@@ -1893,7 +1893,7 @@ let unconnected_input_ports tu inst_name (comp : Ast.def_component) connections
    3. [None] — runtime Cmdliner term using the param default *)
 let resolve_param_value inst_annots inst_name (ci : Ast.def_component_instance)
     idx (p : Ast.spec_param) =
-  let param_name = camel_to_snake p.name.data in
+  let param_name = snake_of_camel p.name.data in
   let annot_overrides = instance_param_annotations inst_annots inst_name in
   match Hashtbl.find_opt annot_overrides param_name with
   | Some v -> Some v
@@ -1910,7 +1910,7 @@ let resolve_runtime_arg_source inst_name arg connections =
       let to_inst = pid_inst_name conn.to_port.data in
       if
         to_inst = inst_name
-        && camel_to_snake conn.from_port.data.port.data = arg
+        && snake_of_camel conn.from_port.data.port.data = arg
       then Some (sanitize_ident (pid_inst_name conn.from_port.data))
       else None)
     connections
@@ -1926,7 +1926,7 @@ let wrap_typed_value tu (ep : effective_param) code =
   | Ast.Qual qi ->
       if String.length code > 0 && code.[0] = '"' then
         let type_env = build_type_env tu in
-        let type_name = Ast.qual_ident_to_string qi.data in
+        let type_name = Ast.string_of_qual_ident qi.data in
         match List.assoc_opt type_name type_env with
         | Some ocaml_type when String.length ocaml_type > 2 ->
             let prefix =
@@ -1967,7 +1967,7 @@ let pp_component_params ppf has_any_arg positional_params ~base_id inst_annots
     inst_name ci params =
   List.iteri
     (fun i ((p : Ast.spec_param), positional, optional) ->
-      let param_name = camel_to_snake p.name.data in
+      let param_name = snake_of_camel p.name.data in
       let binding = param_binding_name ~base_id param_name in
       let prefix = if optional then "?" else "~" in
       match resolve_param_value inst_annots inst_name ci i p with
@@ -1998,8 +1998,8 @@ let pp_port_params ppf tu has_any_arg inst_annots inst_name port_params =
         then String.sub raw_name 1 (String.length raw_name - 1)
         else raw_name
       in
-      let param_name = camel_to_snake base_name in
-      let annot_name = camel_to_snake raw_name in
+      let param_name = snake_of_camel base_name in
+      let annot_name = snake_of_camel raw_name in
       match resolve_port_param_value inst_annots inst_name annot_name with
       | Some code ->
           has_any_arg := true;
@@ -2030,7 +2030,7 @@ let pp_instance_expr ppf tu inst_name (ci : Ast.def_component_instance)
   let config_ports =
     List.filter
       (fun (p : Ast.port_instance_general) ->
-        camel_to_snake p.name.data <> method_name)
+        snake_of_camel p.name.data <> method_name)
       config_ports
   in
   pf ppf "%s.%s" mod_name method_name;
@@ -2145,7 +2145,7 @@ let pp_group_function ppf tu ~prev_group group_name insts all_conns sorted
 
 (** Emit a single Cmdliner term registration for one unresolved param. *)
 let pp_one_cmdliner_term ppf ~base_id (p : Ast.spec_param) =
-  let param_name = camel_to_snake p.name.data in
+  let param_name = snake_of_camel p.name.data in
   let binding = param_binding_name ~base_id param_name in
   let is_bool_flag =
     p.type_.data = Bool
@@ -2180,7 +2180,7 @@ let pp_one_cmdliner_term ppf ~base_id (p : Ast.spec_param) =
     own Cmdliner term via [Mirage_runtime.register_arg @@ Module.param]. *)
 let pp_one_external_param ppf ~base_id ~inst_name ~comp_path
     (p : Ast.spec_param) =
-  let param_name = camel_to_snake p.name.data in
+  let param_name = snake_of_camel p.name.data in
   let binding = param_binding_name ~base_id param_name in
   let mod_prefix =
     match String.rindex_opt comp_path '.' with
@@ -2201,7 +2201,7 @@ let pp_external_param_terms ppf inst_annots sorted =
       else begin
         let params = component_params comp in
         let base_id = instance_base_id ci in
-        let comp_path = Ast.qual_ident_to_string ci.Ast.component.data in
+        let comp_path = Ast.string_of_qual_ident ci.Ast.component.data in
         List.iteri
           (fun i ((p : Ast.spec_param), _positional, optional) ->
             if
@@ -2243,7 +2243,7 @@ let pp_module_aliases ppf all_conns module_break sorted =
         let targets = target_instances inst_name comp all_conns sorted in
         if targets = [] then
           let mod_name = constructor_name inst_name in
-          let comp_path = Ast.qual_ident_to_string ci.Ast.component.data in
+          let comp_path = Ast.string_of_qual_ident ci.Ast.component.data in
           if String.contains comp_path '.' && comp_path <> mod_name then (
             module_break ();
             pf ppf "module %s = %s" mod_name comp_path))
@@ -2252,7 +2252,7 @@ let pp_module_aliases ppf all_conns module_break sorted =
 (** Resolve the functor path for a non-leaf instance. Uses the component's
     qualified FPP path for qualified names, default [Instance_name.Make]. *)
 let resolve_functor_path inst_name (ci : Ast.def_component_instance) =
-  let comp_path = Ast.qual_ident_to_string ci.Ast.component.data in
+  let comp_path = Ast.string_of_qual_ident ci.Ast.component.data in
   if String.contains comp_path '.' then comp_path
   else constructor_name inst_name ^ ".Make"
 
@@ -2408,7 +2408,7 @@ let pp_main_entry_multi ppf topos =
       pf ppf "    let open Lwt.Syntax in@.";
       List.iter
         (fun (topo_name, func_name) ->
-          let var = camel_to_snake topo_name in
+          let var = snake_of_camel topo_name in
           let prefix = if wrap then topo_name ^ "." else "" in
           pf ppf "    let* _%s = Lazy.force %s%s in@." var prefix func_name)
         topos;
@@ -2500,7 +2500,7 @@ let pp_mli_module_decls ppf tu module_break non_rt all_conns sorted =
         sig_path <> None && interface_ports tu comp <> []
       in
       let targets = target_instances inst_name comp all_conns sorted in
-      let comp_path = Ast.qual_ident_to_string ci.component.data in
+      let comp_path = Ast.string_of_qual_ident ci.component.data in
       let has_qualified_leaf =
         targets = [] && String.contains comp_path '.' && comp_path <> mod_name
       in

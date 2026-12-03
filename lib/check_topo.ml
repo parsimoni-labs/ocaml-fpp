@@ -125,7 +125,7 @@ let check_component_instance ~scope tu_env (i : Ast.def_component_instance) =
         [
           error ~sm_name:scope i.component.loc
             (Fmt.str "undefined component '%s'"
-               (Ast.qual_ident_to_string i.component.data));
+               (Ast.string_of_qual_ident i.component.data));
         ]
     | Some comp -> check_kind_props ~scope i comp.kind
   in
@@ -224,7 +224,7 @@ let check_member_refs ~scope tu_env members =
             [
               errorf ~sm_name:scope ci.instance.loc
                 "undefined component instance '%s'"
-                (Ast.qual_ident_to_string ci.instance.data);
+                (Ast.string_of_qual_ident ci.instance.data);
             ]
       | Ast.Top_import qi -> check_symbol_as_topology ~scope tu_env qi
       | _ -> [])
@@ -236,7 +236,7 @@ let check_duplicate_topo_instances ~scope members =
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Comp_instance ci -> (
-          let name = Ast.qual_ident_to_string ci.instance.data in
+          let name = Ast.string_of_qual_ident ci.instance.data in
           match Hashtbl.find_opt seen name with
           | Some (prev_loc : Ast.loc) ->
               [
@@ -286,7 +286,7 @@ let check_duplicate_topo_imports ~scope members =
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Top_import qi -> (
-          let name = Ast.qual_ident_to_string qi.data in
+          let name = Ast.string_of_qual_ident qi.data in
           match Hashtbl.find_opt seen name with
           | Some (prev_loc : Ast.loc) ->
               [
@@ -323,7 +323,7 @@ let count_ports_of_type ?dir (comp : Ast.def_component) port_type_name =
     (fun n ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Spec_port_instance (General ({ port = Some qi; _ } as g))
-        when dir_ok g && Ast.qual_ident_to_string qi.data = port_type_name ->
+        when dir_ok g && Ast.string_of_qual_ident qi.data = port_type_name ->
           n + 1
       | _ -> n)
     0 comp.members
@@ -408,7 +408,7 @@ let check_pattern_source ~scope (p : Ast.graph_pattern_kind)
 
 let check_pattern_target ~scope tu_env (p : Ast.graph_pattern_kind)
     (qi : Ast.qual_ident Ast.node) =
-  let tname = Ast.qual_ident_to_string qi.data in
+  let tname = Ast.string_of_qual_ident qi.data in
   match resolve_instance_comp tu_env tname with
   | None -> []
   | Some tcomp -> (
@@ -437,7 +437,7 @@ let check_pattern_target ~scope tu_env (p : Ast.graph_pattern_kind)
 
 let check_pattern_ports ~scope tu_env (p : Ast.graph_pattern_kind)
     (source : Ast.qual_ident Ast.node) targets =
-  let src_name = Ast.qual_ident_to_string source.data in
+  let src_name = Ast.string_of_qual_ident source.data in
   match resolve_instance_comp tu_env src_name with
   | None -> []
   | Some comp ->
@@ -500,7 +500,7 @@ let check_connection_types ~scope tu_env loc
     (from_port : Ast.port_instance_general)
     (to_port : Ast.port_instance_general) from_inst to_inst from_port_name
     to_port_name =
-  let is_serial qi = Ast.qual_ident_to_string qi = "serial" in
+  let is_serial qi = Ast.string_of_qual_ident qi = "serial" in
   match (from_port.Ast.port, to_port.Ast.port) with
   | Some ft, Some tt ->
       let f_serial = is_serial ft.data in
@@ -525,8 +525,8 @@ let check_connection_types ~scope tu_env loc
           ]
         else []
       else
-        let ftn = Ast.qual_ident_to_string ft.data in
-        let ttn = Ast.qual_ident_to_string tt.data in
+        let ftn = Ast.string_of_qual_ident ft.data in
+        let ttn = Ast.string_of_qual_ident tt.data in
         if ftn <> ttn then
           [
             errorf ~sm_name:scope loc
@@ -628,8 +628,8 @@ let check_unmatched ~scope conn from_comp from_inst from_port_name =
 let check_direct_connection ~scope tu_env (conn : Ast.connection) =
   let from_pid = conn.from_port.data in
   let to_pid = conn.to_port.data in
-  let from_inst = Ast.qual_ident_to_string from_pid.component.data in
-  let to_inst = Ast.qual_ident_to_string to_pid.component.data in
+  let from_inst = Ast.string_of_qual_ident from_pid.component.data in
+  let to_inst = Ast.string_of_qual_ident to_pid.component.data in
   let from_port_name = from_pid.port.data in
   let to_port_name = to_pid.port.data in
   match
@@ -705,7 +705,7 @@ let check_duplicate_outputs ~scope tu_env connections =
       match conn.from_index with
       | Some ie -> (
           let from_pid = conn.from_port.data in
-          let inst = Ast.qual_ident_to_string from_pid.component.data in
+          let inst = Ast.string_of_qual_ident from_pid.component.data in
           let port = from_pid.port.data in
           let v, _ = eval_expr ~scope tu_env ie in
           match v with
@@ -733,7 +733,7 @@ let check_output_counts ~scope tu_env connections =
     (fun conn_ann ->
       let conn : Ast.connection = (Ast.unannotate conn_ann).Ast.data in
       let from_pid = conn.from_port.data in
-      let inst = Ast.qual_ident_to_string from_pid.component.data in
+      let inst = Ast.string_of_qual_ident from_pid.component.data in
       let port = from_pid.port.data in
       let key = (inst, port) in
       let loc = conn.from_port.loc in
@@ -785,9 +785,9 @@ let check_direct_connections ~scope tu_env members =
                 let from_pid = conn.from_port.data in
                 let to_pid = conn.to_port.data in
                 let from_inst =
-                  Ast.qual_ident_to_string from_pid.component.data
+                  Ast.string_of_qual_ident from_pid.component.data
                 in
-                let to_inst = Ast.qual_ident_to_string to_pid.component.data in
+                let to_inst = Ast.string_of_qual_ident to_pid.component.data in
                 let from_size =
                   match resolve_instance_comp tu_env from_inst with
                   | Some comp -> port_size tu_env comp from_pid.port.data
@@ -834,7 +834,7 @@ let check_connection_instance_refs ~scope topo_instances members =
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Connection_graph (Pattern p) ->
-          let src = Ast.qual_ident_to_string p.pattern_source.data in
+          let src = Ast.string_of_qual_ident p.pattern_source.data in
           let src_diag =
             if not (Hashtbl.mem topo_instances src) then
               [
@@ -846,7 +846,7 @@ let check_connection_instance_refs ~scope topo_instances members =
           let tgt_diags =
             List.concat_map
               (fun (qi : Ast.qual_ident Ast.node) ->
-                let name = Ast.qual_ident_to_string qi.data in
+                let name = Ast.string_of_qual_ident qi.data in
                 if not (Hashtbl.mem topo_instances name) then
                   [
                     errorf ~sm_name:scope qi.loc "instance '%s' not in topology"
@@ -862,8 +862,8 @@ let check_connection_instance_refs ~scope topo_instances members =
               let conn : Ast.connection = (Ast.unannotate ann).Ast.data in
               let from_inst = conn.from_port.data.component in
               let to_inst = conn.to_port.data.component in
-              let from_name = Ast.qual_ident_to_string from_inst.data in
-              let to_name = Ast.qual_ident_to_string to_inst.data in
+              let from_name = Ast.string_of_qual_ident from_inst.data in
+              let to_name = Ast.string_of_qual_ident to_inst.data in
               (if not (Hashtbl.mem topo_instances from_name) then
                  [
                    errorf ~sm_name:scope from_inst.loc
@@ -906,7 +906,7 @@ let check_duplicate_packet_set_names ~scope members =
 let split_channel_ref (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Qualified (q, name) ->
-      Some (Ast.qual_ident_to_string q.data, name.data, q.loc)
+      Some (Ast.string_of_qual_ident q.data, name.data, q.loc)
   | Ast.Unqualified _ -> None
 
 let component_has_tlm_channel (comp : Ast.def_component) channel_name =
@@ -1058,7 +1058,7 @@ let collect_used_channels members =
       | Ast.Packet pkt ->
           List.iter
             (fun qi ->
-              let key = Ast.qual_ident_to_string qi.Ast.data in
+              let key = Ast.string_of_qual_ident qi.Ast.data in
               Hashtbl.replace used key qi.loc)
             pkt.channels
       | _ -> ())
@@ -1069,7 +1069,7 @@ let check_used_and_omitted ~scope members omit =
   let used = collect_used_channels members in
   List.concat_map
     (fun qi ->
-      let key = Ast.qual_ident_to_string qi.Ast.data in
+      let key = Ast.string_of_qual_ident qi.Ast.data in
       match Hashtbl.find_opt used key with
       | Some _ ->
           [
@@ -1087,14 +1087,14 @@ let check_channel_coverage ~scope tu_env topo_instances members omit =
       | Ast.Packet pkt ->
           List.iter
             (fun qi ->
-              Hashtbl.replace used (Ast.qual_ident_to_string qi.Ast.data) ())
+              Hashtbl.replace used (Ast.string_of_qual_ident qi.Ast.data) ())
             pkt.channels
       | _ -> ())
     members;
   let omitted = Hashtbl.create 16 in
   List.iter
     (fun qi ->
-      Hashtbl.replace omitted (Ast.qual_ident_to_string qi.Ast.data) ())
+      Hashtbl.replace omitted (Ast.string_of_qual_ident qi.Ast.data) ())
     omit;
   Hashtbl.fold
     (fun inst_name inst_loc acc ->
@@ -1147,7 +1147,7 @@ let collect_connected_input_ports tu_env members =
     (fun (ann : Ast.topology_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Port { port = p; _ } ->
-          let inst = Ast.qual_ident_to_string p.data.component.data in
+          let inst = Ast.string_of_qual_ident p.data.component.data in
           Hashtbl.replace connected (inst ^ "." ^ p.data.port.data) true
       | _ -> ())
     members;
@@ -1166,7 +1166,7 @@ let collect_source_instances members =
                   (Ast.unannotate conn_ann).Ast.data
                 in
                 let from_inst =
-                  Ast.qual_ident_to_string conn.from_port.data.component.data
+                  Ast.string_of_qual_ident conn.from_port.data.component.data
                 in
                 Hashtbl.replace sources from_inst true)
               d.graph_connections
@@ -1237,9 +1237,9 @@ let build_sync_graph tu_env members =
               let from_pid = conn.from_port.data in
               let to_pid = conn.to_port.data in
               let from_inst =
-                Ast.qual_ident_to_string from_pid.component.data
+                Ast.string_of_qual_ident from_pid.component.data
               in
-              let to_inst = Ast.qual_ident_to_string to_pid.component.data in
+              let to_inst = Ast.string_of_qual_ident to_pid.component.data in
               let to_port_name = to_pid.port.data in
               match resolve_instance_comp tu_env to_inst with
               | Some comp -> (
@@ -1382,7 +1382,7 @@ let run ~scope ~unconnected ~sync_cycle tu_env members =
         | Some (_, t) when not t.deployment ->
             [
               errorf ~sm_name:scope qi.loc "'%s' is not a deployment topology"
-                (Ast.qual_ident_to_string qi.data);
+                (Ast.string_of_qual_ident qi.data);
             ]
         | _ -> check_symbol_as_topology ~scope env qi)
     | _ -> []

@@ -178,7 +178,7 @@ let rec interface_has_async_input_deep tu_env visited (intf : Ast.def_interface)
       | Ast.Port_instance (Special s) -> (
           match s.input_kind with Some Async -> true | _ -> false)
       | Ast.Import qi -> (
-          let name = Ast.qual_ident_to_string qi.data in
+          let name = Ast.string_of_qual_ident qi.data in
           if SSet.mem name visited then false
           else
             let visited' = SSet.add name visited in
@@ -428,7 +428,7 @@ let is_undef_in_comp ~scope tu_env comp_types name
 let qual_ident_name (qi : Ast.qual_ident) =
   match qi with
   | Ast.Unqualified id -> id.data
-  | _ -> Ast.qual_ident_to_string qi
+  | _ -> Ast.string_of_qual_ident qi
 
 let check_undef_refs ~scope tu_env comp_types comp_constants
     (e : Ast.expr Ast.node) =
@@ -713,7 +713,7 @@ let check_constant_def ~scope tu_env comp_types comp_constants
 
 let check_sm_instance ~scope tu_env (comp : Ast.def_component)
     (smi : Ast.spec_state_machine_instance) =
-  let sm_name = Ast.qual_ident_to_string smi.machine.data in
+  let sm_name = Ast.string_of_qual_ident smi.machine.data in
   let is_comp_local =
     List.exists
       (fun (ann : Ast.component_member Ast.node Ast.annotated) ->
@@ -891,7 +891,7 @@ let check_passive_async_imports ~scope tu_env (comp : Ast.def_component) =
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
         | Ast.Spec_import_interface qi -> (
-            let name = Ast.qual_ident_to_string qi.data in
+            let name = Ast.string_of_qual_ident qi.data in
             match interface tu_env qi.data with
             | Some intf ->
                 if interface_has_async_input_deep tu_env SSet.empty intf then
@@ -922,7 +922,7 @@ let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Spec_import_interface qi ->
-          let name = Ast.qual_ident_to_string qi.data in
+          let name = Ast.string_of_qual_ident qi.data in
           List.filter_map
             (fun (_, (p : Ast.spec_port_instance)) ->
               let port =
@@ -948,7 +948,7 @@ let check_duplicate_interface_imports ~scope (comp : Ast.def_component) =
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Spec_import_interface qi ->
-          let name = Ast.qual_ident_to_string qi.data in
+          let name = Ast.string_of_qual_ident qi.data in
           let diags =
             match Hashtbl.find_opt seen name with
             | Some (prev_loc : Ast.loc) ->
@@ -1050,7 +1050,7 @@ let is_displayable_in_comp ~tu_members (comp : Ast.def_component)
   match tn with
   | Ast.Bool | Ast.Int _ | Ast.Float _ | Ast.String _ -> true
   | Ast.Qual qi ->
-      let name = Ast.qual_ident_to_string qi.data in
+      let name = Ast.string_of_qual_ident qi.data in
       let is_comp_abstract =
         List.exists
           (fun (ann : Ast.component_member Ast.node Ast.annotated) ->
@@ -1199,7 +1199,7 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
        (fun ann ->
          match (Ast.unannotate ann).Ast.data with
          | Ast.Import qi ->
-             let name = Ast.qual_ident_to_string qi.data in
+             let name = Ast.string_of_qual_ident qi.data in
              let diags =
                match Hashtbl.find_opt seen name with
                | Some (prev_loc : Ast.loc) ->
@@ -1219,7 +1219,7 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
         | Ast.Import qi ->
-            let name = Ast.qual_ident_to_string qi.data in
+            let name = Ast.string_of_qual_ident qi.data in
             if name = intf.name.data then
               [
                 error ~sm_name:scope qi.loc
