@@ -2,3 +2,8 @@
  (enabled_if
   (= %{env:CI=false} false))
  (deps unix/main.exe))
+
+(library
+ (name example_http_fetch)
+ (wrapped false)
+ (libraries lwt logs fmt uri cohttp-lwt cohttp sexplib0))

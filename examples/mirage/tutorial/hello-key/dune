@@ -1,2 +1,7 @@
 (cram
  (deps unix/main.exe))
+
+(library
+ (name example_hello_key)
+ (wrapped false)
+ (libraries lwt duration logs mirage-sleep))

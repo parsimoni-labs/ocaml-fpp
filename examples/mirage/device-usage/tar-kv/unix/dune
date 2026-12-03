@@ -1,5 +1,3 @@
-(copy_files ../unikernel.ml)
-
 (rule
  (mode promote)
  (targets main.ml main.mli)
@@ -29,7 +27,8 @@
   mirage-block
   mirage-block-ramdisk
   mirage-kv
-  tar-mirage))
+  tar-mirage
+  example_tar_kv))
 
 (alias
  (name runtest)

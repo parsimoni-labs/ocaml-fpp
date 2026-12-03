@@ -1,2 +1,16 @@
 (cram
  (deps unix/main.exe))
+
+(library
+ (name example_crypto)
+ (wrapped false)
+ (libraries
+  lwt
+  mirage-crypto-rng
+  logs
+  fmt
+  randomconv
+  mirage-crypto-pk
+  ohex
+  digestif
+  mirage-crypto))

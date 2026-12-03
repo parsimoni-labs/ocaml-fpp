@@ -1,5 +1,3 @@
-(copy_files ../*.ml)
-
 (rule
  (mode promote)
  (targets main.ml main.mli)
@@ -11,7 +9,6 @@
 
 (executable
  (name main)
- (modules main unikernel dhcp_config)
  (libraries
   lwt
   duration
@@ -29,14 +26,11 @@
   fmt
   adapters
   mirage-vnetif
-  ethernet
-  charrua-server
   cstruct
   macaddr
-  ipaddr
-  charrua
   mirage-net
-  arp.mirage))
+  arp.mirage
+  example_dhcp))
 
 (alias
  (name runtest)

@@ -1,2 +1,7 @@
 (cram
  (deps unix/main.exe))
+
+(library
+ (name example_timeout2)
+ (wrapped false)
+ (libraries lwt duration mirage-crypto-rng logs randomconv mirage-sleep))

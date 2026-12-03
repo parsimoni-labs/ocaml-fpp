@@ -1,7 +1,3 @@
-(copy_files ../*.ml)
-
-(copy_files ../*.mli)
-
 (rule
  (mode promote)
  (targets main.ml main.mli)
@@ -13,7 +9,6 @@
 
 (executable
  (name main)
- (modules main unikernel lotto)
  (libraries
   lwt
   duration
@@ -33,8 +28,8 @@
   checkseum
   cstruct
   mirage-block
-  optint
-  cmdliner))
+  cmdliner
+  example_disk_lottery))
 
 (alias
  (name runtest)

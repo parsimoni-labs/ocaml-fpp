@@ -266,10 +266,11 @@ module S_HTTP_1_1 = struct
 end
 
 let transmit src dst =
-  let rec on_eof () =
+  let on_eof () =
     H1.Body.Reader.close src;
     H1.Body.Writer.close dst
-  and on_read buf ~off ~len =
+  in
+  let rec on_read buf ~off ~len =
     H1.Body.Writer.write_bigstring dst ~off ~len buf;
     H1.Body.Reader.schedule_read src ~on_eof ~on_read
   in
@@ -324,6 +325,79 @@ let connect_http_1_1 ~ctx ~authenticator ~to_close flow reqd =
       in
       H1.Reqd.respond_with_string reqd response contents
 
+let root_http_1_1 reqd =
+  let headers =
+    H1.Headers.of_list
+      [
+        ("content-length", string_of_int (String.length root));
+        ("connection", "close");
+        ("content-type", "text/plain");
+      ]
+  in
+  let response = H1.Response.create ~reason:"root" ~headers `OK in
+  H1.Reqd.respond_with_string reqd response root
+
+let transmit_http_1_1 reqd request =
+  let content_type = H1.Headers.get request.H1.Request.headers "content-type" in
+  let content_type =
+    Option.value ~default:"application/octet-stream" content_type
+  in
+  let headers =
+    H1.Headers.of_list
+      [ ("transfer-encoding", "chunked"); ("content-type", content_type) ]
+  in
+  let response = H1.Response.create ~reason:"transmit" ~headers `OK in
+  let src = H1.Reqd.request_body reqd in
+  let dst = H1.Reqd.respond_with_streaming reqd response in
+  transmit src dst
+
+let random_http_1_1 reqd request =
+  match H1.Headers.get request.H1.Request.headers "x-length" with
+  | Some v when String.for_all is_digit v ->
+      let length = Int64.of_string v in
+      let g =
+        Option.bind
+          (H1.Headers.get request.H1.Request.headers "x-seed")
+          random_state_of_seed
+      in
+      let headers =
+        H1.Headers.of_list
+          [ ("content-type", "text/plain"); ("transfer-encoding", "chunked") ]
+      in
+      let response = H1.Response.create ~reason:"random" ~headers `OK in
+      let body = H1.Reqd.respond_with_streaming reqd response in
+      transmit_random
+        ~write_string:(fun body str -> H1.Body.Writer.write_string body str)
+        ~flush:H1.Body.Writer.flush ~close_writer:H1.Body.Writer.close ?g length
+        body
+  | _ ->
+      let contents = "Invalid length." in
+      let headers =
+        H1.Headers.of_list
+          [
+            ("content-length", string_of_int (String.length contents));
+            ("connection", "close");
+            ("content-type", "text/plain");
+          ]
+      in
+      let response =
+        H1.Response.create ~reason:"random" ~headers `Bad_request
+      in
+      H1.Reqd.respond_with_string reqd response contents
+
+let not_found_http_1_1 reqd =
+  let contents = "Not found." in
+  let headers =
+    H1.Headers.of_list
+      [
+        ("content-type", "text/plain");
+        ("connection", "close");
+        ("content-length", string_of_int (String.length contents));
+      ]
+  in
+  let response = H1.Response.create ~reason:"not-found" ~headers `Not_found in
+  H1.Reqd.respond_with_string reqd response contents
+
 let http_1_1_request_handler ~ctx ~authenticator ~to_close =
   let hash_of_seed = hash_of_seed (module S_HTTP_1_1) in
   fun flow reqd ->
@@ -336,93 +410,15 @@ let http_1_1_request_handler ~ctx ~authenticator ~to_close =
         connect_http_1_1 ~ctx ~authenticator ~to_close flow reqd
     | _meth -> (
         match String.split_on_char '/' request.H1.Request.target with
-        | [ ""; "" ] ->
-            let headers =
-              H1.Headers.of_list
-                [
-                  ("content-length", string_of_int (String.length root));
-                  ("connection", "close");
-                  ("content-type", "text/plain");
-                ]
-            in
-            let response = H1.Response.create ~reason:"root" ~headers `OK in
-            H1.Reqd.respond_with_string reqd response root
-        | [ ""; "transmit" ] ->
-            let content_type =
-              H1.Headers.get request.H1.Request.headers "content-type"
-            in
-            let content_type =
-              Option.value ~default:"application/octet-stream" content_type
-            in
-            let headers =
-              H1.Headers.of_list
-                [
-                  ("transfer-encoding", "chunked");
-                  ("content-type", content_type);
-                ]
-            in
-            let response = H1.Response.create ~reason:"transmit" ~headers `OK in
-            let src = H1.Reqd.request_body reqd in
-            let dst = H1.Reqd.respond_with_streaming reqd response in
-            transmit src dst
+        | [ ""; "" ] -> root_http_1_1 reqd
+        | [ ""; "transmit" ] -> transmit_http_1_1 reqd request
         | [ ""; "hash" ] ->
             let respond response contents =
               H1.Reqd.respond_with_string reqd response contents
             in
             hash_of_seed ~respond request
-        | [ ""; "random" ] -> (
-            match H1.Headers.get request.H1.Request.headers "x-length" with
-            | Some v when String.for_all is_digit v ->
-                let length = Int64.of_string v in
-                let g =
-                  Option.bind
-                    (H1.Headers.get request.H1.Request.headers "x-seed")
-                    random_state_of_seed
-                in
-                let headers =
-                  H1.Headers.of_list
-                    [
-                      ("content-type", "text/plain");
-                      ("transfer-encoding", "chunked");
-                    ]
-                in
-                let response =
-                  H1.Response.create ~reason:"random" ~headers `OK
-                in
-                let body = H1.Reqd.respond_with_streaming reqd response in
-                transmit_random
-                  ~write_string:(fun body str ->
-                    H1.Body.Writer.write_string body str)
-                  ~flush:H1.Body.Writer.flush ~close_writer:H1.Body.Writer.close
-                  ?g length body
-            | _ ->
-                let contents = "Invalid length." in
-                let headers =
-                  H1.Headers.of_list
-                    [
-                      ("content-length", string_of_int (String.length contents));
-                      ("connection", "close");
-                      ("content-type", "text/plain");
-                    ]
-                in
-                let response =
-                  H1.Response.create ~reason:"random" ~headers `Bad_request
-                in
-                H1.Reqd.respond_with_string reqd response contents)
-        | _ ->
-            let contents = "Not found." in
-            let headers =
-              H1.Headers.of_list
-                [
-                  ("content-type", "text/plain");
-                  ("connection", "close");
-                  ("content-length", string_of_int (String.length contents));
-                ]
-            in
-            let response =
-              H1.Response.create ~reason:"not-found" ~headers `Not_found
-            in
-            H1.Reqd.respond_with_string reqd response contents)
+        | [ ""; "random" ] -> random_http_1_1 reqd request
+        | _ -> not_found_http_1_1 reqd)
 
 (***** H2 *****)
 
@@ -444,10 +440,11 @@ module S_HTTP_2_0 = struct
 end
 
 let transmit src dst =
-  let rec on_eof () =
+  let on_eof () =
     H2.Body.Reader.close src;
     H2.Body.Writer.close dst
-  and on_read buf ~off ~len =
+  in
+  let rec on_read buf ~off ~len =
     H2.Body.Writer.write_bigstring dst ~off ~len buf;
     H2.Body.Reader.schedule_read src ~on_eof ~on_read
   in
@@ -493,6 +490,70 @@ let connect_http_2_0 ~ctx ~authenticator ~to_close flow reqd =
       let response = H2.Response.create ~headers `Bad_request in
       H2.Reqd.respond_with_string reqd response contents
 
+let root_http_2_0 reqd =
+  let headers =
+    H2.Headers.of_list
+      [
+        ("content-length", string_of_int (String.length root));
+        ("content-type", "text/plain");
+      ]
+  in
+  let response = H2.Response.create ~headers `OK in
+  H2.Reqd.respond_with_string reqd response root
+
+let transmit_http_2_0 reqd request =
+  let content_type = H2.Headers.get request.H2.Request.headers "content-type" in
+  let content_type =
+    Option.value ~default:"application/octet-stream" content_type
+  in
+  let headers = H2.Headers.of_list [ ("content-type", content_type) ] in
+  let response = H2.Response.create ~headers `OK in
+  let src = H2.Reqd.request_body reqd in
+  let dst = H2.Reqd.respond_with_streaming reqd response in
+  transmit src dst
+
+let random_http_2_0 reqd request =
+  match H2.Headers.get request.H2.Request.headers "x-length" with
+  | Some v when String.for_all is_digit v ->
+      let length = Int64.of_string v in
+      let g =
+        Option.bind
+          (H2.Headers.get request.H2.Request.headers "x-seed")
+          random_state_of_seed
+      in
+      let headers = H2.Headers.of_list [ ("content-type", "text/plain") ] in
+      let response = H2.Response.create ~headers `OK in
+      let body = H2.Reqd.respond_with_streaming reqd response in
+      let flush body next =
+        H2.Body.Writer.flush body (fun _reason -> next ())
+      in
+      transmit_random
+        ~write_string:(fun body str -> H2.Body.Writer.write_string body str)
+        ~flush ~close_writer:H2.Body.Writer.close ?g length body
+  | _ ->
+      let contents = "Invalid length." in
+      let headers =
+        H2.Headers.of_list
+          [
+            ("content-length", string_of_int (String.length contents));
+            ("content-type", "text/plain");
+          ]
+      in
+      let response = H2.Response.create ~headers `Bad_request in
+      H2.Reqd.respond_with_string reqd response contents
+
+let not_found_http_2_0 reqd =
+  let contents = "Not found." in
+  let headers =
+    H2.Headers.of_list
+      [
+        ("content-type", "text/plain");
+        ("content-length", string_of_int (String.length contents));
+      ]
+  in
+  let response = H2.Response.create ~headers `Not_found in
+  H2.Reqd.respond_with_string reqd response contents
+
 let http_2_0_request_handler ~ctx ~authenticator ~to_close =
   let hash_of_seed = hash_of_seed (module S_HTTP_2_0) in
   fun flow reqd ->
@@ -504,78 +565,15 @@ let http_2_0_request_handler ~ctx ~authenticator ~to_close =
         connect_http_2_0 ~ctx ~authenticator ~to_close flow reqd
     | _meth -> (
         match String.split_on_char '/' request.H2.Request.target with
-        | [ ""; "" ] ->
-            let headers =
-              H2.Headers.of_list
-                [
-                  ("content-length", string_of_int (String.length root));
-                  ("content-type", "text/plain");
-                ]
-            in
-            let response = H2.Response.create ~headers `OK in
-            H2.Reqd.respond_with_string reqd response root
-        | [ ""; "transmit" ] ->
-            let content_type =
-              H2.Headers.get request.H2.Request.headers "content-type"
-            in
-            let content_type =
-              Option.value ~default:"application/octet-stream" content_type
-            in
-            let headers =
-              H2.Headers.of_list [ ("content-type", content_type) ]
-            in
-            let response = H2.Response.create ~headers `OK in
-            let src = H2.Reqd.request_body reqd in
-            let dst = H2.Reqd.respond_with_streaming reqd response in
-            transmit src dst
+        | [ ""; "" ] -> root_http_2_0 reqd
+        | [ ""; "transmit" ] -> transmit_http_2_0 reqd request
         | [ ""; "hash" ] ->
             let respond response contents =
               H2.Reqd.respond_with_string reqd response contents
             in
             hash_of_seed ~respond request
-        | [ ""; "random" ] -> (
-            match H2.Headers.get request.H2.Request.headers "x-length" with
-            | Some v when String.for_all is_digit v ->
-                let length = Int64.of_string v in
-                let g =
-                  Option.bind
-                    (H2.Headers.get request.H2.Request.headers "x-seed")
-                    random_state_of_seed
-                in
-                let headers =
-                  H2.Headers.of_list [ ("content-type", "text/plain") ]
-                in
-                let response = H2.Response.create ~headers `OK in
-                let body = H2.Reqd.respond_with_streaming reqd response in
-                let flush body next =
-                  H2.Body.Writer.flush body (fun _reason -> next ())
-                in
-                transmit_random
-                  ~write_string:(fun body str ->
-                    H2.Body.Writer.write_string body str)
-                  ~flush ~close_writer:H2.Body.Writer.close ?g length body
-            | _ ->
-                let contents = "Invalid length." in
-                let headers =
-                  H2.Headers.of_list
-                    [
-                      ("content-length", string_of_int (String.length contents));
-                      ("content-type", "text/plain");
-                    ]
-                in
-                let response = H2.Response.create ~headers `Bad_request in
-                H2.Reqd.respond_with_string reqd response contents)
-        | _ ->
-            let contents = "Not found." in
-            let headers =
-              H2.Headers.of_list
-                [
-                  ("content-type", "text/plain");
-                  ("content-length", string_of_int (String.length contents));
-                ]
-            in
-            let response = H2.Response.create ~headers `Not_found in
-            H2.Reqd.respond_with_string reqd response contents)
+        | [ ""; "random" ] -> random_http_2_0 reqd request
+        | _ -> not_found_http_2_0 reqd)
 
 let alpn_request_handler : type reqd headers request response ro wo.
     ctx:_ ->

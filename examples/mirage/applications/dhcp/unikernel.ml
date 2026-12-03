@@ -1,4 +1,5 @@
 open Lwt.Infix
+module Log = (val Logs.src_log Logs.default : Logs.LOG)
 
 module Main (N : Mirage_net.S) = struct
   module E = Ethernet.Make (N)
@@ -12,7 +13,7 @@ module Main (N : Mirage_net.S) = struct
     match Dhcp_wire.pkt_of_buf buf (Cstruct.length buf) with
     | Error `Not_dhcp -> Lwt.return leases
     | Error (`Msg e) ->
-        Logs.err (fun m -> m "Can't parse packet: %s" e);
+        Log.err (fun m -> m "Can't parse packet: %s" e);
         Lwt.return leases
     | Ok pkt -> (
         let open Dhcp_server.Input in
@@ -22,23 +23,23 @@ module Main (N : Mirage_net.S) = struct
         match input_pkt config leases pkt now with
         | Silence -> Lwt.return leases
         | Update (_, leases) ->
-            Logs.info (fun m ->
+            Log.info (fun m ->
                 m "Received packet %a - updated lease database" Dhcp_wire.pp_pkt
                   pkt);
             Lwt.return leases
         | Warning w ->
-            Logs.warn (fun m -> m "%s" w);
+            Log.warn (fun m -> m "%s" w);
             Lwt.return leases
         | Dhcp_server.Input.Error e ->
-            Logs.err (fun m -> m "%s" e);
+            Log.err (fun m -> m "%s" e);
             Lwt.return leases
         | Reply (reply, _, leases) ->
-            Logs.info (fun m -> m "Received packet %a" Dhcp_wire.pp_pkt pkt);
+            Log.info (fun m -> m "Received packet %a" Dhcp_wire.pp_pkt pkt);
             N.write net
               ~size:(N.mtu net + Ethernet.Packet.sizeof_ethernet)
               (Dhcp_wire.pkt_into_buf reply)
             >>= fun _ ->
-            Logs.info (fun m -> m "Sent reply packet %a" Dhcp_wire.pp_pkt reply);
+            Log.info (fun m -> m "Sent reply packet %a" Dhcp_wire.pp_pkt reply);
             Lwt.return leases)
 
   let start net =
@@ -59,7 +60,7 @@ module Main (N : Mirage_net.S) = struct
       N.listen net ~header_size:Ethernet.Packet.sizeof_ethernet (fun buf ->
           match Ethernet.Packet.of_cstruct buf with
           | Result.Error s ->
-              Logs.err (fun m -> m "Can't parse packet: %s" s);
+              Log.err (fun m -> m "Can't parse packet: %s" s);
               Lwt.return_unit
           | Result.Ok (ethif_header, ethif_payload) ->
               if
@@ -74,6 +75,6 @@ module Main (N : Mirage_net.S) = struct
               else Lwt.return_unit)
     in
     listener >|= function
-    | Ok () -> Logs.info (fun m -> m "done!")
-    | Error e -> Logs.err (fun m -> m "network listen failed! %a" N.pp_error e)
+    | Ok () -> Log.info (fun m -> m "done!")
+    | Error e -> Log.err (fun m -> m "network listen failed! %a" N.pp_error e)
 end

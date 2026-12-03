@@ -1,2 +1,15 @@
 (cram
  (deps unix/main.exe))
+
+(library
+ (name example_disk_lottery)
+ (wrapped false)
+ (libraries
+  lwt
+  mirage-crypto-rng
+  logs
+  fmt
+  checkseum
+  cstruct
+  mirage-block
+  optint))

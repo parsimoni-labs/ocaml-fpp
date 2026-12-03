@@ -1,8 +1,5 @@
-(copy_files ../unikernel.ml)
-
 (executable
  (name main)
- (modules main unikernel)
  (libraries
   lwt
   lwt.unix
@@ -24,8 +21,7 @@
   mirage-block-unix
   mirage-kv
   chamelon.kv
-  hxd.core
-  hxd.string))
+  example_littlefs))
 
 (alias
  (name runtest)

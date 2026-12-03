@@ -1,2 +1,7 @@
 (cram
  (deps unix/main.exe))
+
+(library
+ (name example_dns)
+ (wrapped false)
+ (libraries lwt logs ipaddr dns-client-mirage cmdliner domain-name))

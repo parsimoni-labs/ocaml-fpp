@@ -2,3 +2,8 @@
  (enabled_if
   (= %{env:CI=false} false))
  (deps unix/main.exe))
+
+(library
+ (name example_conduit_server)
+ (wrapped false)
+ (libraries lwt logs conduit-mirage cohttp-mirage uri cohttp))

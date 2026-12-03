@@ -1,2 +1,35 @@
 (cram
  (deps unix/main.exe))
+
+(library
+ (name example_http)
+ (wrapped false)
+ (libraries
+  lwt
+  logs
+  fmt
+  cmdliner
+  ipaddr
+  tcpip
+  tls-mirage
+  x509
+  ca-certs-nss
+  mimic
+  mimic-happy-eyeballs
+  paf
+  paf.mirage
+  paf.alpn
+  h1
+  h2
+  digestif
+  hxd.core
+  hxd.string
+  base64
+  base64.rfc2045
+  rresult
+  mirage-kv
+  cstruct
+  bigstringaf
+  tls
+  domain-name
+  mirage-flow))

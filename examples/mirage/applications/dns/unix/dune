@@ -1,7 +1,3 @@
-(copy_files ../unikernel.ml)
-
-(copy_files ../dns_client.ml)
-
 (rule
  (mode promote)
  (targets main.ml main.mli)
@@ -38,7 +34,8 @@
   tcpip
   domain-name
   tcpip.tcpv4v6-socket
-  tcpip.udpv4v6-socket))
+  tcpip.udpv4v6-socket
+  example_dns))
 
 (alias
  (name runtest)

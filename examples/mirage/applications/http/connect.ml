@@ -5,10 +5,10 @@ end
 
 open Lwt.Infix
 
-let connect_scheme = Mimic.make ~name:"connect-scheme"
-let connect_port = Mimic.make ~name:"connect-port"
-let connect_hostname = Mimic.make ~name:"connect-hostname"
-let connect_tls_config = Mimic.make ~name:"connect-tls-config"
+let scheme_key = Mimic.make ~name:"connect-scheme"
+let port_key = Mimic.make ~name:"connect-port"
+let hostname_key = Mimic.make ~name:"connect-hostname"
+let tls_config_key = Mimic.make ~name:"connect-tls-config"
 
 module Make
     (TCP : Tcpip.Tcp.S)
@@ -83,9 +83,9 @@ struct
         Mimic.Fun.
           [
             req Happy_eyeballs.happy_eyeballs;
-            req connect_scheme;
-            req connect_hostname;
-            dft connect_port 80;
+            req scheme_key;
+            req hostname_key;
+            dft port_key 80;
           ]
         ~k:k0 ctx
     in
@@ -94,10 +94,10 @@ struct
         Mimic.Fun.
           [
             req Happy_eyeballs.happy_eyeballs;
-            req connect_scheme;
-            req connect_hostname;
-            dft connect_port 443;
-            req connect_tls_config;
+            req scheme_key;
+            req hostname_key;
+            dft port_key 443;
+            req tls_config_key;
           ]
         ~k:k1 ctx
     in
@@ -111,9 +111,9 @@ let decode_uri ~ctx uri =
   match String.split_on_char '/' uri with
   | proto :: "" :: user_pass_host_port :: _path ->
       (if String.equal proto "http:" then
-         Ok ("http", Mimic.add connect_scheme "http" ctx)
+         Ok ("http", Mimic.add scheme_key "http" ctx)
        else if String.equal proto "https:" then
-         Ok ("https", Mimic.add connect_scheme "https" ctx)
+         Ok ("https", Mimic.add scheme_key "https" ctx)
        else Error (`Msg "Couldn't decode user and password"))
       >>= fun (_scheme, ctx) ->
       (match String.split_on_char '@' user_pass_host_port with
@@ -123,7 +123,7 @@ let decode_uri ~ctx uri =
       >>= fun (_user_pass, host_port) ->
       (match String.split_on_char ':' host_port with
         | [] -> Error (`Msg "Empty host & port")
-        | [ hostname ] -> Ok (hostname, Mimic.add connect_hostname hostname ctx)
+        | [ hostname ] -> Ok (hostname, Mimic.add hostname_key hostname ctx)
         | hd :: tl -> (
             let port, hostname =
               match List.rev (hd :: tl) with
@@ -133,8 +133,8 @@ let decode_uri ~ctx uri =
             try
               Ok
                 ( hostname,
-                  Mimic.add connect_hostname hostname
-                    (Mimic.add connect_port (int_of_string port) ctx) )
+                  Mimic.add hostname_key hostname
+                    (Mimic.add port_key (int_of_string port) ctx) )
             with Failure _ -> Error (`Msg "Couldn't decode port")))
       >>= fun (hostname, ctx) -> Ok (ctx, hostname)
   | _ -> Error (`Msg "Couldn't decode URI on top")
@@ -156,11 +156,11 @@ let connection ?tls_config:cfg ~ctx ~authenticator uri =
   Lwt.return (decode_uri ~ctx uri) >>= fun (ctx, host) ->
   let ctx =
     match Lazy.force tls_config with
-    | Ok (`Custom cfg) -> Mimic.add connect_tls_config cfg ctx
+    | Ok (`Custom cfg) -> Mimic.add tls_config_key cfg ctx
     | Ok (`Default cfg) -> (
         match Result.bind (Domain_name.of_string host) Domain_name.host with
-        | Ok peer -> Mimic.add connect_tls_config (Tls.Config.peer cfg peer) ctx
-        | Error _ -> Mimic.add connect_tls_config cfg ctx)
+        | Ok peer -> Mimic.add tls_config_key (Tls.Config.peer cfg peer) ctx
+        | Error _ -> Mimic.add tls_config_key cfg ctx)
     | Error _ -> ctx
   in
   Mimic.resolve ctx

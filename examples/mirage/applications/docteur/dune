@@ -1,2 +1,7 @@
 (cram
  (deps unix/main.exe))
+
+(library
+ (name example_docteur)
+ (wrapped false)
+ (libraries lwt logs cmdliner mirage-kv))

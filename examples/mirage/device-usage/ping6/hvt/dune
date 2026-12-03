@@ -1,5 +1,3 @@
-(copy_files ../unikernel.{ml,mli})
-
 (rule
  (mode promote)
  (targets main.ml main.mli)
@@ -11,7 +9,6 @@
 
 (library
  (name ping6_hvt)
- (modules main unikernel)
  (libraries
   lwt
   duration
@@ -33,7 +30,8 @@
   ipaddr
   cstruct
   mirage-net
-  tcpip))
+  tcpip
+  example_ping6))
 
 (alias
  (name runtest)

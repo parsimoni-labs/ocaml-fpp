@@ -1,5 +1,3 @@
-(copy_files ../unikernel.ml)
-
 (rule
  (mode promote)
  (targets main.ml main.mli)
@@ -11,7 +9,6 @@
 
 (executable
  (name main)
- (modules main unikernel)
  (libraries
   lwt
   duration
@@ -26,8 +23,8 @@
   mirage-mtime.unix
   mirage-ptime.unix
   logs
-  fmt
-  dune-build-info))
+  dune-build-info
+  example_app_info))
 
 (alias
  (name runtest)

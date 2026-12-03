@@ -1,5 +1,4 @@
 open Lwt.Infix
-open Printf
 
 module Main (B : Mirage_block.S) = struct
   let log_src = Logs.Src.create "block" ~doc:"block tester"
@@ -28,7 +27,7 @@ module Main (B : Mirage_block.S) = struct
     List.init n (fun i ->
         let sector = Cstruct.sub b (i * sector_size) sector_size in
         let phrase =
-          sprintf "%d: All work and no play makes Dave a dull boy.\n" i
+          Fmt.str "%d: All work and no play makes Dave a dull boy.\n" i
         in
         fill_with_pattern sector phrase;
         sector)
@@ -73,7 +72,7 @@ module Main (B : Mirage_block.S) = struct
     | Error _ -> incr tests_passed
 
   let check_sector_read_failure b offset length =
-    printf "reading %d sectors at %Ld\n%!" length offset;
+    Fmt.pr "reading %d sectors at %Ld\n%!" length offset;
     incr tests_started;
     B.get_info b >>= fun info ->
     let sectors = [ Cstruct.create (length * info.sector_size) ] in

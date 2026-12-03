@@ -1,2 +1,7 @@
 (cram
  (deps unix/main.exe))
+
+(library
+ (name example_block)
+ (wrapped false)
+ (libraries lwt logs fmt mirage-block cstruct))

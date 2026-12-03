@@ -1,5 +1,3 @@
-(copy_files ../unikernel.ml)
-
 (rule
  (mode promote)
  (targets main.ml main.mli)
@@ -11,7 +9,6 @@
 
 (executable
  (name main)
- (modules main unikernel)
  (libraries
   lwt
   lwt.unix
@@ -35,7 +32,8 @@
   tcpip
   cstruct
   tcpip.tcpv4v6-socket
-  tcpip.udpv4v6-socket))
+  tcpip.udpv4v6-socket
+  example_network))
 
 (alias
  (name runtest)

@@ -1,2 +1,19 @@
 (cram
  (deps unix/main.exe))
+
+(library
+ (name example_static_website_tls)
+ (wrapped false)
+ (libraries
+  lwt
+  mirage-runtime
+  logs
+  fmt
+  cmdliner
+  uri
+  magic-mime
+  cohttp-mirage
+  cohttp
+  tls-mirage
+  mirage-kv
+  tls))
