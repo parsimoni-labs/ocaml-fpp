@@ -369,6 +369,13 @@ and a working entropy source, so `dune runtest` leaves them out:
 dune build @examples/mirage/run-unikernels
 ```
 
+`ofpp dot -o` writes an image through Graphviz; its test needs `dot`
+with its plugins configured, and runs with:
+
+```
+dune build @test/cli/run-graphviz
+```
+
 `scripts/diff-mirage-skeleton.sh` compares the hand-written modules under
 `examples/mirage` with a `mirage-skeleton` checkout (`MIRAGE_SKELETON`,
 default `~/git/mirage-skeleton`) and checks that every example has a `dune`

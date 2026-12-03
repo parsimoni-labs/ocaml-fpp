@@ -44,6 +44,9 @@ jobs:
       - name: CLI tests
         run: opam exec -- dune runtest test/cli/
 
+      - name: Rendering through Graphviz
+        run: opam exec -- dune build @test/cli/run-graphviz
+
       - name: Upstream tests
         run: opam exec -- dune runtest test/upstream/
 
