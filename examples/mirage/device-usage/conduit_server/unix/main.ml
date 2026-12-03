@@ -21,19 +21,19 @@ let start = lazy (
   let* stackv4v6 = Lazy.force connect in
   let* conduit_tcp = Conduit_tcp.start stackv4v6 in
   Unikernel.start conduit_tcp)
-let mirage_runtime_delay__key = Mirage_runtime.register_arg @@ Mirage_runtime.delay
-let mirage_runtime_logs__key = Mirage_runtime.register_arg @@ Mirage_runtime.logs
-let cmdliner_stdlib__key = Mirage_runtime.register_arg @@
+let mirage_runtime_delay_key = Mirage_runtime.register_arg @@ Mirage_runtime.delay
+let mirage_runtime_logs_key = Mirage_runtime.register_arg @@ Mirage_runtime.logs
+let cmdliner_stdlib_key = Mirage_runtime.register_arg @@
   Cmdliner_stdlib.setup ~backtrace:(Some true) ~randomize_hashtables:(Some true) ()
 
 let () =
   let t =
     let open Lwt.Syntax in
     let* () = Lwt.return (Mirage_runtime.(with_argv (runtime_args ()) "UnixConduit" (Mirage_bootvar.argv ()))) in
-    let _ = cmdliner_stdlib__key () in
-    let* () = Mirage_sleep.ns (Duration.of_sec (mirage_runtime_delay__key ())) in
+    let _ = cmdliner_stdlib_key () in
+    let* () = Mirage_sleep.ns (Duration.of_sec (mirage_runtime_delay_key ())) in
     let reporter = Mirage_logs.create () in
-    Mirage_runtime.set_level ~default:(Some Logs.Info) (mirage_runtime_logs__key ());
+    Mirage_runtime.set_level ~default:(Some Logs.Info) (mirage_runtime_logs_key ());
     Logs.set_reporter reporter;
     let* _ = Mirage_crypto_rng_mirage.initialize (module Mirage_crypto_rng.Fortuna) in
     Mirage_runtime.set_name "UnixConduit";

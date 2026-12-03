@@ -563,6 +563,17 @@ let gen_ml_for_tu ppf tu ~sm_name ~target ~topologies =
   if topologies <> [] then gen_ml_topologies ppf tu ~target topologies
   else gen_ml_all ppf tu ~sm_name
 
+(* [text] with formatting disabled after its first line when that line is a
+   doc comment, so that the interface opens with its documentation. *)
+let ocamlformat_disabled_after_doc text =
+  let off = "[@@@ocamlformat \"disable\"]\n" in
+  match String.index_opt text '\n' with
+  | Some i when String.starts_with ~prefix:"(**" text ->
+      String.sub text 0 (i + 1)
+      ^ off
+      ^ String.sub text (i + 1) (String.length text - i - 1)
+  | _ -> off ^ text
+
 let to_ml ~output ~sm_name ~target ~topologies files =
   match parse_files files with
   | None -> 1
@@ -583,10 +594,9 @@ let to_ml ~output ~sm_name ~target ~topologies files =
       | Some path when topologies <> [] ->
           let buf = Buffer.create 4096 in
           let ppf = Fmt.with_buffer buf in
-          Fmt.pf ppf "[@@@@@@ocamlformat \"disable\"]@.";
           gen_mli_topologies ppf tu topologies;
           Fmt.flush ppf ();
-          let mli_text = Buffer.contents buf in
+          let mli_text = ocamlformat_disabled_after_doc (Buffer.contents buf) in
           if mli_text <> "" then
             write_output
               (Some (mli_path_of path))
