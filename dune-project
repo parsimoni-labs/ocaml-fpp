@@ -49,7 +49,10 @@
   (mirage-crypto :with-test)
   (fpath :with-test)
   (domain-name :with-test)
-  (h2 :with-test)
+  (h2
+   (and
+    :with-test
+    (>= 0.13.0)))
   (bigstringaf :with-test)
   (cstruct :with-test)
   (macaddr :with-test)
@@ -65,7 +68,10 @@
   (mirage-kv-mem :with-test)
   (happy-eyeballs-mirage :with-test)
   (dns-client-mirage :with-test)
-  (mirage-runtime :with-test)
+  (mirage-runtime
+   (and
+    :with-test
+    (>= 4.10.0)))
   (mirage-bootvar :with-test)
   (cmdliner-stdlib :with-test)
   (mirage-logs :with-test)
@@ -107,7 +113,10 @@
   (cohttp :with-test)
   (cohttp-lwt :with-test)
   (base64 :with-test)
-  (checkseum :with-test)
+  (checkseum
+   (and
+    :with-test
+    (>= 0.4.0)))
   (httpaf :with-test)
   (ohex :with-test)
   (rresult :with-test)
