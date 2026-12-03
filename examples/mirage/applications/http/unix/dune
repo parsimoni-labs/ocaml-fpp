@@ -43,18 +43,14 @@
   mirage-crypto-rng
   mirage-sleep.unix
   mirage-mtime.unix
-  mirage-ptime
   mirage-ptime.unix
   logs
   fmt
   cmdliner
   ipaddr
-  uri
   adapters
   tcpip
   tcpip.stack-socket
-  conduit-mirage
-  cohttp-mirage
   tls-mirage
   x509
   ca-certs-nss
@@ -66,7 +62,6 @@
   paf.mirage
   paf.alpn
   h2
-  httpaf
   digestif
   hxd.core
   hxd.string
@@ -76,8 +71,7 @@
   mirage-kv
   mirage-kv-mem
   cstruct
-  bigstringaf
-  sexplib0))
+  bigstringaf))
 
 (alias
  (name runtest)

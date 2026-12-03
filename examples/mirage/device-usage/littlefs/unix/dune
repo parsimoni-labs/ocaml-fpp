@@ -16,7 +16,6 @@
   mirage-crypto-rng
   mirage-sleep.unix
   mirage-mtime.unix
-  mirage-ptime
   mirage-ptime.unix
   logs
   fmt
@@ -24,7 +23,6 @@
   mirage-block
   mirage-block-unix
   mirage-kv
-  chamelon
   chamelon.kv
   hxd.core
   hxd.string))

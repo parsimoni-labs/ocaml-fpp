@@ -1,0 +1,6 @@
+# The hvt targets of the MirageOS examples are libraries that link
+# mirage-solo5 and mirage-net-solo5; @runtest builds them through
+# (alias_rec all), which merlint does not follow to a stanza of fpp.
+[[rules]]
+files = "fpp.opam"
+exclude = ["E962"]

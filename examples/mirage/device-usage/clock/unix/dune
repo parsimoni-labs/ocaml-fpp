@@ -14,7 +14,6 @@
  (modules main unikernel)
  (libraries
   lwt
-  lwt.unix
   duration
   mirage-runtime
   mirage-bootvar
@@ -27,8 +26,7 @@
   mirage-mtime.unix
   mirage-ptime
   mirage-ptime.unix
-  logs
-  fmt))
+  logs))
 
 (alias
  (name runtest)

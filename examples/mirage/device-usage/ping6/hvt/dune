@@ -24,7 +24,6 @@
   mirage-crypto-rng
   mirage-sleep.solo5
   mirage-mtime.solo5
-  mirage-ptime
   mirage-ptime.solo5
   logs
   fmt

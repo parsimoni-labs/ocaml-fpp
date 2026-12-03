@@ -30,12 +30,15 @@
   menhir
   menhirLib
   (cmdliner (>= 2.1.0))
-  logs
   console
   conf-graphviz
   (alcotest :with-test)
   (memtrace :with-test)
+  (logs :with-test)
   (lwt :with-test)
+  (base-unix :with-test)
+  (h2 :with-test)
+  (bigstringaf :with-test)
   (cstruct :with-test)
   (macaddr :with-test)
   (mirage-block :with-test)
