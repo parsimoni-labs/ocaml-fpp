@@ -10,24 +10,7 @@ open Check_tu_env
 
 (* ── Component member predicates ──────────────────────────────────── *)
 
-let interface_has_async_input tu_env (intf_name : Ast.qual_ident) =
-  let name =
-    match intf_name with
-    | Ast.Unqualified id -> id.data
-    | _ -> Ast.qual_ident_to_string intf_name
-  in
-  match SMap.find_opt name tu_env.interfaces with
-  | Some intf ->
-      List.exists
-        (fun ann ->
-          match (Ast.unannotate ann).Ast.data with
-          | Ast.Intf_spec_port_instance (Port_general g) ->
-              g.gen_kind = Async_input
-          | _ -> false)
-        intf.intf_members
-  | None -> false
-
-let has_async_input tu_env (comp : Ast.def_component) =
+let has_async_input (comp : Ast.def_component) =
   List.exists
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
@@ -37,8 +20,6 @@ let has_async_input tu_env (comp : Ast.def_component) =
       | Ast.Comp_spec_internal_port _ -> true
       | Ast.Comp_spec_command c -> c.cmd_kind = Command_async
       | Ast.Comp_spec_sm_instance _ -> true
-      | Ast.Comp_spec_import_interface ii ->
-          interface_has_async_input tu_env ii.data
       | _ -> false)
     comp.comp_members
 
@@ -128,25 +109,8 @@ let build_comp_types (comp : Ast.def_component) =
 
 let check_async_port_type ~scope tu_env (qi : Ast.qual_ident Ast.node) port_name
     =
-  let name =
-    match qi.data with
-    | Ast.Unqualified id -> id.data
-    | _ -> Ast.qual_ident_to_string qi.data
-  in
   let port_def =
-    match SMap.find_opt name tu_env.port_defs with
-    | Some p -> Some p
-    | None ->
-        let ids = Ast.qual_ident_to_list qi.data in
-        let rec walk env = function
-          | [] -> None
-          | [ id ] -> SMap.find_opt id.Ast.data env.port_defs
-          | id :: rest -> (
-              match SMap.find_opt id.Ast.data env.modules with
-              | Some sub -> walk sub rest
-              | None -> None)
-        in
-        walk tu_env ids
+    Option.map snd (find tu_env (fun env -> env.port_defs) qi.data)
   in
   match port_def with
   | Some p -> (
@@ -220,7 +184,7 @@ let rec interface_has_async_input_deep tu_env visited (intf : Ast.def_interface)
           if SSet.mem name visited then false
           else
             let visited' = SSet.add name visited in
-            match SMap.find_opt name tu_env.interfaces with
+            match interface tu_env qi.data with
             | Some sub -> interface_has_async_input_deep tu_env visited' sub
             | None -> false))
     intf.intf_members
@@ -275,36 +239,40 @@ let check_telemetry_port_reqs ~scope (comp : Ast.def_component) =
     ]
   else []
 
-let check_container_port_reqs ~scope (comp : Ast.def_component) =
-  let missing kind port_name =
-    if has_containers comp && not (has_special_port kind comp) then
-      [
-        error ~sm_name:scope comp.comp_name.loc
-          (Fmt.str "component '%s' has containers but no %s port"
-             comp.comp_name.data port_name);
-      ]
-    else []
+(* As fpp-check: a component with containers or records sends its products and
+   gets their buffers, synchronously (get) or not (request, answered on recv). *)
+let check_product_port_reqs ~scope (comp : Ast.def_component) =
+  let err fmt =
+    Fmt.kstr (fun msg -> [ error ~sm_name:scope comp.comp_name.loc msg ]) fmt
   in
-  missing Product_recv "product recv"
-  @ missing Product_request "product request"
-  @ missing Product_send "product send"
-
-let check_record_port_reqs ~scope (comp : Ast.def_component) =
-  if has_records comp && not (has_containers comp) then
-    [
-      error ~sm_name:scope comp.comp_name.loc
-        (Fmt.str "component '%s' has records but no containers"
-           comp.comp_name.data);
-    ]
+  let name = comp.comp_name.data in
+  let has kind = has_special_port kind comp in
+  let containers = has_containers comp and records = has_records comp in
+  let dp = containers || records in
+  (if dp && not (has Product_get || has Product_request) then
+     err "component '%s' has data products but no product get or request port"
+       name
+   else [])
+  @ (if dp && not (has Product_send) then
+       err "component '%s' has data products but no product send port" name
+     else [])
+  @ (if has Product_request && not (has Product_recv) then
+       err "component '%s' has a product request port but no product recv port"
+         name
+     else [])
+  @ (if containers && not records then
+       err "component '%s' has containers but no records" name
+     else [])
+  @
+  if records && not containers then
+    err "component '%s' has records but no containers" name
   else []
 
-let check_product_recv_port_reqs ~scope:_ (_comp : Ast.def_component) = []
-
-let check_port_requirements ~scope tu_env (comp : Ast.def_component) =
+let check_port_requirements ~scope (comp : Ast.def_component) =
   let async_diags =
     match comp.comp_kind with
     | Active | Queued ->
-        if not (has_async_input tu_env comp) then
+        if not (has_async_input comp) then
           [
             error ~sm_name:scope comp.comp_name.loc
               (Fmt.str "%s component '%s' must have at least one async input"
@@ -322,9 +290,7 @@ let check_port_requirements ~scope tu_env (comp : Ast.def_component) =
   @ check_event_port_reqs ~scope comp
   @ check_param_port_reqs ~scope comp
   @ check_telemetry_port_reqs ~scope comp
-  @ check_container_port_reqs ~scope comp
-  @ check_record_port_reqs ~scope comp
-  @ check_product_recv_port_reqs ~scope comp
+  @ check_product_port_reqs ~scope comp
 
 (* ── Per-member spec checks ───────────────────────────────────────── *)
 
@@ -659,21 +625,6 @@ let string_of_special_port_kind = function
   | Text_event -> "text event"
   | Time_get -> "time get"
 
-let fw_port_for_special_kind = function
-  | Ast.Command_recv -> Some "Fw.Cmd"
-  | Command_reg -> Some "Fw.CmdReg"
-  | Command_resp -> Some "Fw.CmdResponse"
-  | Event -> Some "Fw.Log"
-  | Param_get -> Some "Fw.PrmGet"
-  | Param_set -> Some "Fw.PrmSet"
-  | Product_recv -> Some "Fw.DpResponse"
-  | Product_request -> Some "Fw.DpRequest"
-  | Product_send -> Some "Fw.DpSend"
-  | Telemetry -> Some "Fw.Tlm"
-  | Text_event -> Some "Fw.LogText"
-  | Time_get -> Some "Fw.Time"
-  | Product_get -> None
-
 let resolve_fw_port tu_env fw_name =
   match String.split_on_char '.' fw_name with
   | [ modname; portname ] -> (
@@ -743,16 +694,14 @@ let check_special_port_spec ~scope tu_env (comp : Ast.def_component)
        ]
      else [])
   @
-  match fw_port_for_special_kind s.special_kind with
-  | Some fw_name ->
-      if not (resolve_fw_port tu_env fw_name) then
-        [
-          error ~sm_name:scope s.special_name.loc
-            (Fmt.str "undefined port %s (required for %s port)" fw_name
-               (string_of_special_port_kind s.special_kind));
-        ]
-      else []
-  | None -> []
+  let fw_name = special_port_type s.special_kind in
+  if not (resolve_fw_port tu_env fw_name) then
+    [
+      error ~sm_name:scope s.special_name.loc
+        (Fmt.str "undefined port %s (required for %s port)" fw_name
+           (string_of_special_port_kind s.special_kind));
+    ]
+  else []
 
 let check_constant_def ~scope tu_env comp_types comp_constants
     (c : Ast.def_constant) =
@@ -954,7 +903,7 @@ let check_passive_async_imports ~scope tu_env (comp : Ast.def_component) =
         match (Ast.unannotate ann).Ast.data with
         | Ast.Comp_spec_import_interface qi -> (
             let name = Ast.qual_ident_to_string qi.data in
-            match SMap.find_opt name tu_env.interfaces with
+            match interface tu_env qi.data with
             | Some intf ->
                 if interface_has_async_input_deep tu_env SSet.empty intf then
                   [
@@ -983,29 +932,26 @@ let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Comp_spec_import_interface qi -> (
+      | Ast.Comp_spec_import_interface qi ->
           let name = Ast.qual_ident_to_string qi.data in
-          match SMap.find_opt name tu_env.interfaces with
-          | Some intf ->
-              List.concat_map
-                (fun iann ->
-                  match (Ast.unannotate iann).Ast.data with
-                  | Ast.Intf_spec_port_instance (Port_general g) -> (
-                      let pname = g.gen_name.data in
-                      match Hashtbl.find_opt comp_ports pname with
-                      | Some prev_loc ->
-                          [
-                            error ~sm_name:scope qi.loc
-                              (Fmt.str
-                                 "import '%s' introduces port '%s' which \
-                                  conflicts with existing port at %s:%d:%d"
-                                 name pname prev_loc.Ast.file prev_loc.line
-                                 prev_loc.col);
-                          ]
-                      | None -> [])
-                  | _ -> [])
-                intf.intf_members
-          | None -> [])
+          List.filter_map
+            (fun (_, (p : Ast.spec_port_instance)) ->
+              let port =
+                match p with
+                | Port_general g -> g.gen_name
+                | Port_special s -> s.special_name
+              in
+              match Hashtbl.find_opt comp_ports port.data with
+              | Some (prev_loc : Ast.loc) ->
+                  Some
+                    (errorf ~sm_name:scope qi.loc
+                       "import '%s' introduces port '%s' which conflicts with \
+                        existing port at %s:%d:%d"
+                       name port.data prev_loc.file prev_loc.line prev_loc.col)
+              | None ->
+                  Hashtbl.replace comp_ports port.data qi.loc;
+                  None)
+            (Topology.interface_ports tu_env qi)
       | _ -> [])
     comp.comp_members
 
@@ -1171,7 +1117,8 @@ let check_displayable_members ~scope ~tu_members (comp : Ast.def_component) =
 
 let check_component ~scope ~tu_members tu_env (comp : Ast.def_component) =
   let comp_types, comp_constants = build_comp_types comp in
-  check_port_requirements ~scope tu_env comp
+  let resolved = Topology.resolve_component tu_env comp in
+  check_port_requirements ~scope resolved
   @ List.concat_map
       (fun ann ->
         check_member ~scope tu_env comp comp_types comp_constants
@@ -1180,7 +1127,7 @@ let check_component ~scope ~tu_members tu_env (comp : Ast.def_component) =
   @ check_all_duplicate_ids ~scope tu_env comp.comp_members
   @ check_duplicate_special_ports ~scope comp.comp_members
   @ check_import_constraints ~scope tu_env comp
-  @ check_port_matching ~scope tu_env comp
+  @ check_port_matching ~scope tu_env resolved
   @ check_displayable_members ~scope ~tu_members comp
 
 (* ── Port definition checks ───────────────────────────────────────── *)
@@ -1309,11 +1256,7 @@ let run ~scope tu_env members =
             check_component ~scope:s ~tu_members:members env c
         | Ast.Mod_def_module m ->
             let s = scope ^ "." ^ m.module_name.data in
-            let sub =
-              match SMap.find_opt m.module_name.data env.modules with
-              | Some e -> overlay_env ~parent:env ~child:e
-              | None -> env
-            in
+            let sub = enter_module env m.module_name.data in
             walk ~scope:s sub m.module_members
         | Ast.Mod_def_port p -> check_port_def ~scope env p
         | Ast.Mod_def_interface i -> check_interface ~scope env i

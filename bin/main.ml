@@ -4,52 +4,46 @@ open Cmdliner
 
 (* --- Output helpers --- *)
 
-let ok_style = Tty.Style.(bold + fg Tty.Color.green)
-let err_style = Tty.Style.(bold + fg Tty.Color.red)
-let warn_style = Tty.Style.(bold + fg Tty.Color.yellow)
-let pp_ok ppf () = Fmt.pf ppf "%a" (Tty.Style.styled ok_style Fmt.string) "✓"
-let pp_err ppf () = Fmt.pf ppf "%a" (Tty.Style.styled err_style Fmt.string) "✗"
+open Console
 
-let pp_warn ppf () =
-  Fmt.pf ppf "%a" (Tty.Style.styled warn_style Fmt.string) "!"
+(* Decides colour, depth and UTF-8 of both outputs once, before a command
+   prints; [--color] overrides what the terminal says. *)
+let setup_t =
+  let setup style_renderer = Console_tty.setup ?style_renderer () in
+  Term.(const setup $ Fmt_cli.style_renderer ())
+
+let mark role glyph ppf () =
+  View.pp ppf (View.role role (View.styled Style.bold (View.text glyph)))
+
+let pp_ok = mark `Succeeded "✓"
+let pp_err = mark `Failed "✗"
+let pp_warn = mark `Warning "!"
 
 (* --- Warnings table --- *)
 
 let pp_warnings_table ppf (warnings : Fpp.Check.diagnostic list) =
-  (* Measure the fixed columns to give the Warning column the remaining space *)
-  let max_loc, max_name =
-    List.fold_left
-      (fun (ml, mn) (d : Fpp.Check.diagnostic) ->
-        let loc = Fmt.str "%s:%d:%d" d.loc.file d.loc.line d.loc.col in
-        (max ml (String.length loc), max mn (String.length d.sm_name)))
-      (String.length "Location", String.length "SM")
-      warnings
-  in
-  (* 3 (icon col) + 3*3 (separators) + 2 (borders) = 14 chars of overhead *)
-  let used = 14 + max_loc + max_name in
-  let warn_max = max 30 (Tty.terminal_width () - used) in
+  let text = View.text in
   let columns =
-    Tty.Table.
+    Table.
       [
-        column ~style:warn_style "";
-        column "Location";
-        column "SM";
-        column ~max_width:warn_max ~overflow:`Wrap "Warning";
+        column (text "");
+        column (text "Location");
+        column (text "SM");
+        column (text "Warning");
       ]
   in
   let rows =
     List.map
       (fun (d : Fpp.Check.diagnostic) ->
         [
-          Tty.Span.text "!";
-          Tty.Span.text (Fmt.str "%s:%d:%d" d.loc.file d.loc.line d.loc.col);
-          Tty.Span.text d.sm_name;
-          Tty.Span.text d.msg;
+          View.role `Warning (text "!");
+          text (Fmt.str "%s:%d:%d" d.loc.file d.loc.line d.loc.col);
+          text d.sm_name;
+          text d.msg;
         ])
       warnings
   in
-  let table = Tty.Table.of_rows ~border:Tty.Border.rounded columns rows in
-  Fmt.pf ppf "%a@." Tty.Table.pp table
+  Fmt.pf ppf "%a@." View.pp (Table.view columns rows)
 
 let pp_warnings ppf (warnings : Fpp.Check.diagnostic list) =
   match warnings with
@@ -327,7 +321,9 @@ let check_term =
     let error_spec = List.concat error_specs in
     check ~verbose ~warning_spec ~error_spec files
   in
-  Term.(const run $ verbose_t $ warning_spec_t $ error_spec_t $ check_files_t)
+  Term.(
+    const (fun () -> run)
+    $ setup_t $ verbose_t $ warning_spec_t $ error_spec_t $ check_files_t)
 
 let check_cmd =
   let info =
@@ -422,7 +418,9 @@ let dot_term =
   let dot output sm_name topo_name files =
     dot ~output ~sm_name ~topo_name files
   in
-  Term.(const dot $ output_t $ sm_name_t $ topo_name_t $ dot_files_t)
+  Term.(
+    const (fun () -> dot)
+    $ setup_t $ output_t $ sm_name_t $ topo_name_t $ dot_files_t)
 
 let dot_cmd =
   let info =
@@ -659,7 +657,8 @@ let to_ml_term =
     to_ml ~output ~sm_name ~target ~topologies files
   in
   Term.(
-    const to_ml $ to_ml_output_t $ sm_name_t $ target_t $ topologies_t
+    const (fun () -> to_ml)
+    $ setup_t $ to_ml_output_t $ sm_name_t $ target_t $ topologies_t
     $ to_ml_files_t)
 
 let to_ml_cmd =
@@ -742,7 +741,9 @@ let fpv_topo_name_t =
 
 let fpv_term =
   let fpv output topo_name files = fpv ~output ~topo_name files in
-  Term.(const fpv $ fpv_output_t $ fpv_topo_name_t $ fpv_files_t)
+  Term.(
+    const (fun () -> fpv)
+    $ setup_t $ fpv_output_t $ fpv_topo_name_t $ fpv_files_t)
 
 let fpv_cmd =
   let info =

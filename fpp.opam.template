@@ -1,3 +1,0 @@
-pin-depends: [
-  ["tty.dev" "git+https://tangled.org/gazagnaire.org/ocaml-tty.git"]
-]

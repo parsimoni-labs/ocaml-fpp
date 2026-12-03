@@ -114,6 +114,116 @@ let test_multiline_string () =
   |}
     ()
 
+let test_rejected content () =
+  match Fpp.parse_string content with
+  | _ -> Alcotest.failf "accepted: %s" content
+  | exception Fpp.Parse_error _ -> ()
+
+let test_continuation () = test_string "constant a = 1 + \\  \n  2" ()
+let test_sizeof () = test_string "constant a = 4 - sizeof(M.T)" ()
+
+let test_deployment () =
+  test_string
+    {|
+    deployment topology T {
+      instance c
+      port q = c.p
+    }
+    module M { system S: T }
+  |}
+    ()
+
+let test_action_list () =
+  test_string
+    {|
+    state machine M {
+      state S {
+        entry do {
+          a
+          b
+        }
+        on s do { a, b } enter S
+      }
+    }
+  |}
+    ()
+
+let test_limits () =
+  test_string
+    {|
+    passive component C {
+      telemetry X: F32 low {
+        red -3
+        orange -2
+      } high { red 3, orange 2 }
+    }
+  |}
+    ()
+
+let test_pattern_targets () =
+  test_string
+    {|
+    topology T {
+      command connections instance M.a {
+        b
+        M.c
+      }
+      connections C {
+        a.p -> b.p
+        b.p[0] -> a.p[1]
+      }
+    }
+  |}
+    ()
+
+let with_files files f =
+  let dir = Filename.temp_dir "fpp" "" in
+  let path name = Filename.concat dir name in
+  let write (name, content) =
+    Out_channel.with_open_bin (path name) (fun oc -> output_string oc content)
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      List.iter (fun (name, _) -> Sys.remove (path name)) files;
+      Sys.rmdir dir)
+    (fun () ->
+      List.iter write files;
+      f path)
+
+let test_includes () =
+  with_files
+    [
+      ("m.fpp", "module M {\n  include \"a.fppi\"\n}\nconstant z = 1\n");
+      ("a.fppi", "include \"b.fppi\"\nconstant x = 1\n");
+      ("b.fppi", "\nconstant y = 1\n");
+    ]
+    (fun path ->
+      let tu = Fpp.parse_file ~includes:true (path "m.fpp") in
+      let pos (n : _ Fpp.Ast.node) =
+        (Filename.basename n.loc.file, n.loc.line)
+      in
+      let names =
+        List.map
+          (fun (c : Fpp.Ast.def_constant) ->
+            (c.const_name.data, pos c.const_name))
+          (Fpp.constants tu)
+      in
+      Alcotest.(check (list (pair string (pair string int))))
+        "constants and their positions"
+        [ ("y", ("b.fppi", 2)); ("x", ("a.fppi", 2)); ("z", ("m.fpp", 4)) ]
+        names)
+
+let test_include_errors () =
+  with_files
+    [ ("loop.fpp", "include \"loop.fpp\""); ("none.fpp", "include \"x\"") ]
+    (fun path ->
+      List.iter
+        (fun name ->
+          match Fpp.parse_file ~includes:true (path name) with
+          | _ -> Alcotest.failf "%s: accepted" name
+          | exception Fpp.Parse_error _ -> ())
+        [ "loop.fpp"; "none.fpp" ])
+
 (* Upstream FPP test files *)
 let upstream_dir =
   let dir = Filename.dirname Sys.executable_name in
@@ -183,6 +293,19 @@ let suite =
       Alcotest.test_case "connections" `Quick test_connections;
       Alcotest.test_case "annotations" `Quick test_annotations;
       Alcotest.test_case "multiline_string" `Quick test_multiline_string;
+      Alcotest.test_case "continuation" `Quick test_continuation;
+      Alcotest.test_case "sizeof" `Quick test_sizeof;
+      Alcotest.test_case "deployment" `Quick test_deployment;
+      Alcotest.test_case "action_list" `Quick test_action_list;
+      Alcotest.test_case "action_list_spaces" `Quick
+        (test_rejected "state machine M { state S { entry do { a b } } }");
+      Alcotest.test_case "limits" `Quick test_limits;
+      Alcotest.test_case "limits_spaces" `Quick
+        (test_rejected
+           "passive component C { telemetry X: F32 low { red 3 orange 2 } }");
+      Alcotest.test_case "pattern_targets" `Quick test_pattern_targets;
+      Alcotest.test_case "includes" `Quick test_includes;
+      Alcotest.test_case "include_errors" `Quick test_include_errors;
     ]
     @ List.map
         (fun ((rel, _) as entry) ->

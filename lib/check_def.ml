@@ -45,11 +45,7 @@ let rec check_constant_exprs ~scope tu_env members =
               check_expr ~scope tu_env e @ check_struct_expr_dupes ~scope e
           | None -> [])
       | Ast.Mod_def_module m ->
-          let sub =
-            match SMap.find_opt m.module_name.data tu_env.modules with
-            | Some e -> e
-            | None -> tu_env
-          in
+          let sub = enter_module tu_env m.module_name.data in
           check_constant_exprs
             ~scope:(scope ^ "." ^ m.module_name.data)
             sub m.module_members
@@ -167,11 +163,7 @@ let rec check_undef_constants ~scope ~root_env tu_env members =
               diags)
             e.enum_constants
       | Ast.Mod_def_module m ->
-          let sub =
-            match SMap.find_opt m.module_name.data tu_env.modules with
-            | Some e -> e
-            | None -> tu_env
-          in
+          let sub = enter_module tu_env m.module_name.data in
           check_undef_constants
             ~scope:(scope ^ "." ^ m.module_name.data)
             ~root_env sub m.module_members
@@ -711,11 +703,7 @@ let rec check_definitions ~scope tu_env members =
       | Ast.Mod_def_enum e -> check_enum_def ~scope tu_env e
       | Ast.Mod_def_struct s -> check_struct_def ~scope tu_env s
       | Ast.Mod_def_module m ->
-          let sub =
-            match SMap.find_opt m.module_name.data tu_env.modules with
-            | Some e -> e
-            | None -> tu_env
-          in
+          let sub = enter_module tu_env m.module_name.data in
           check_definitions
             ~scope:(scope ^ "." ^ m.module_name.data)
             sub m.module_members

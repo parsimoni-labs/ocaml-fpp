@@ -101,6 +101,361 @@ let test_undefined_topology_import () =
     }
   |}
 
+(* ── Special ports and pattern sources (checked against fpp-check) ───── *)
+
+let test_special_port_connection () =
+  expect_no_errors
+    {|
+    module Fw {
+      port DpGet
+      port DpSend
+      port Time
+    }
+    passive component Producer {
+      product get port productGetOut
+      product send port productSendOut
+      time get port timeGetOut
+      product record R: U32
+      product container K
+    }
+    passive component Manager {
+      sync input port productGetIn: Fw.DpGet
+      sync input port productSendIn: Fw.DpSend
+    }
+    instance p: Producer base id 0x100
+    instance m: Manager base id 0x200
+    topology T {
+      instance p
+      instance m
+      connections Dp {
+        p.productGetOut -> m.productGetIn
+        p.productSendOut -> m.productSendIn
+      }
+    }
+  |}
+
+let test_command_source_direction () =
+  expect_no_errors
+    {|
+    module Fw {
+      port Cmd
+      port CmdReg
+      port CmdResponse
+    }
+    passive component Dispatcher {
+      output port cmdOut: Fw.Cmd
+      sync input port regIn: Fw.CmdReg
+      sync input port respIn: Fw.CmdResponse
+      output port seqRespOut: Fw.CmdResponse
+    }
+    passive component C {
+      command recv port cmdIn
+      command reg port cmdRegOut
+      command resp port cmdResponseOut
+      sync command DO_IT
+    }
+    instance d: Dispatcher base id 0x100
+    instance c: C base id 0x200
+    topology T {
+      instance d
+      instance c
+      command connections instance d
+    }
+  |}
+
+let test_event_source_needs_input () =
+  expect_error ~substr:"no Fw.Log input port"
+    {|
+    module Fw {
+      port Log
+      port LogText
+      port Time
+    }
+    passive component S { output port logOut: Fw.Log }
+    passive component C {
+      event port eventOut
+      text event port textEventOut
+      time get port timeGetOut
+      event E severity activity low format "x"
+    }
+    instance s: S base id 0x100
+    instance c: C base id 0x200
+    topology T {
+      instance s
+      instance c
+      event connections instance s
+    }
+  |}
+
+(* The inputs of a pattern source are connected by the pattern. *)
+let test_pattern_inputs_connected () =
+  expect_no_warnings
+    {|
+    module Fw {
+      port Time
+    }
+    module Svc {
+      port Ping
+    }
+    passive component Clock {
+      sync input port timeGetPort: Fw.Time
+    }
+    passive component Health {
+      sync input port pingIn: Svc.Ping
+      output port pingOut: Svc.Ping
+    }
+    passive component C {
+      time get port timeGetOut
+      sync input port pingIn: Svc.Ping
+      output port pingOut: Svc.Ping
+    }
+    instance clock: Clock base id 0x100
+    instance monitor: Health base id 0x200
+    instance c: C base id 0x300
+    topology T {
+      instance clock
+      instance monitor
+      instance c
+      time connections instance clock
+      health connections instance monitor
+    }
+  |}
+
+let test_command_source_inputs_connected () =
+  expect_no_warnings
+    {|
+    module Fw {
+      port Cmd
+      port CmdReg
+      port CmdResponse
+    }
+    passive component Dispatcher {
+      output port cmdOut: Fw.Cmd
+      sync input port regIn: Fw.CmdReg
+      sync input port respIn: Fw.CmdResponse
+      output port seqRespOut: Fw.CmdResponse
+    }
+    passive component C {
+      command recv port cmdIn
+      command reg port cmdRegOut
+      command resp port cmdResponseOut
+      sync command DO_IT
+    }
+    instance d: Dispatcher base id 0x100
+    instance c: C base id 0x200
+    topology T {
+      instance d
+      instance c
+      command connections instance d
+    }
+  |}
+
+(* ── Expansion ────────────────────────────────────────────────────── *)
+
+let component =
+  {|
+  port P
+  passive component C {
+    sync input port p: P
+    output port q: P
+  }
+|}
+
+let test_instance_full_names () =
+  expect_no_errors
+    (component
+   ^ {|
+    module A { instance c: C base id 0x100 }
+    module B { instance c: C base id 0x200 }
+    topology T {
+      instance A.c
+      instance B.c
+      connections X { A.c.q -> B.c.p }
+    }
+  |}
+    )
+
+let subtopology =
+  component
+  ^ {|
+  module S {
+    instance a: C base id 0x100
+    topology Sub {
+      instance a
+      port out = a.q
+    }
+  }
+  instance b: C base id 0x200
+  topology T {
+    instance S.Sub
+    instance b
+    connections X { S.Sub.out -> b.p }
+  }
+|}
+
+let test_topology_instance () = expect_no_errors subtopology
+
+let test_flatten_topology_instance () =
+  let conns =
+    List.assoc "T" (Fpp.flatten (parse subtopology))
+    |> List.map (fun (c : Fpp.connection) ->
+        Fmt.str "%s %s.%s -> %s.%s" c.graph c.from.instance c.from.port
+          c.to_.instance c.to_.port)
+  in
+  Alcotest.(check (list string)) "connections" [ "X S.a.q -> b.p" ] conns
+
+(* ── Port numbering (expected numbers from fpp-to-layout) ─────────────── *)
+
+let numbered src =
+  List.concat_map
+    (fun (topo, conns) ->
+      List.map
+        (fun (c : Fpp.connection) ->
+          let e (x : Fpp.endpoint) =
+            Fmt.str "%s.%s[%s]" x.instance x.port
+              (match x.index with Some n -> string_of_int n | None -> "?")
+          in
+          Fmt.str "%s %s %s -> %s" topo c.graph (e c.from) (e c.to_))
+        conns)
+    (Fpp.flatten (parse src))
+  |> List.sort String.compare
+
+let check_numbered src expected =
+  Alcotest.(check (list string))
+    "numbered connections"
+    (List.sort String.compare expected)
+    (numbered src)
+
+let test_numbering_general () =
+  check_numbered
+    {|
+    port P
+    passive component Src {
+      output port p: [3] P
+    }
+    passive component Dst {
+      sync input port p: P
+    }
+    instance a: Src base id 0x100
+    instance b: Dst base id 0x200
+    instance c: Dst base id 0x300
+    topology T {
+      instance a
+      instance b
+      instance c
+      connections G {
+        a.p -> c.p
+        a.p -> b.p
+      }
+    }
+  |}
+    [ "T G a.p[0] -> b.p[0]"; "T G a.p[1] -> c.p[0]" ]
+
+let test_numbering_import () =
+  check_numbered
+    {|
+    port P
+    passive component Src {
+      output port p1: [2] P
+      output port p2: P
+      output port p3: P
+    }
+    passive component Dst {
+      sync input port p: [2] P
+    }
+    passive component Other {
+      output port p: P
+    }
+    instance a: Src base id 0x100
+    instance b: Other base id 0x200
+    instance c: Dst base id 0x300
+    instance d: Dst base id 0x400
+    instance e: Dst base id 0x500
+    instance f: Dst base id 0x600
+    topology A {
+      instance a
+      instance b
+      instance c
+      connections C1 {
+        a.p1 -> c.p
+      }
+      connections C2 {
+        b.p -> c.p
+      }
+    }
+    topology B {
+      import A
+      instance d
+      instance e
+      instance f
+      connections C1 {
+        a.p1 -> d.p
+      }
+      connections C2 {
+        a.p2 -> e.p
+      }
+      connections C3 {
+        a.p3 -> f.p
+      }
+    }
+  |}
+    [
+      "A C1 a.p1[0] -> c.p[0]";
+      "A C2 b.p[0] -> c.p[0]";
+      "B C1 a.p1[0] -> c.p[0]";
+      "B C1 a.p1[1] -> d.p[0]";
+      "B C2 a.p2[0] -> e.p[0]";
+      "B C2 b.p[0] -> c.p[0]";
+      "B C3 a.p3[0] -> f.p[0]";
+    ]
+
+let test_numbering_matched () =
+  check_numbered
+    {|
+    module Svc {
+      port Ping
+    }
+    enum Slot : U8 {
+      FIRST
+      SECOND
+    }
+    passive component Health {
+      output port pingOut: [3] Svc.Ping
+      sync input port pingIn: [3] Svc.Ping
+      match pingOut with pingIn
+    }
+    passive component C {
+      sync input port pingIn: Svc.Ping
+      output port pingOut: Svc.Ping
+    }
+    instance monitor: Health base id 0x100
+    instance t1: C base id 0x200
+    instance t2: C base id 0x300
+    instance t3: C base id 0x400
+    topology T {
+      instance monitor
+      instance t1
+      instance t2
+      instance t3
+      connections Ping {
+        monitor.pingOut[2] -> t2.pingIn
+        t2.pingOut -> monitor.pingIn
+        t3.pingOut -> monitor.pingIn[Slot.SECOND]
+        monitor.pingOut -> t3.pingIn
+        monitor.pingOut -> t1.pingIn
+        t1.pingOut -> monitor.pingIn
+      }
+    }
+  |}
+    [
+      "T Ping monitor.pingOut[0] -> t1.pingIn[0]";
+      "T Ping monitor.pingOut[1] -> t3.pingIn[0]";
+      "T Ping monitor.pingOut[2] -> t2.pingIn[0]";
+      "T Ping t1.pingOut[0] -> monitor.pingIn[0]";
+      "T Ping t2.pingOut[0] -> monitor.pingIn[2]";
+      "T Ping t3.pingOut[0] -> monitor.pingIn[1]";
+    ]
+
 let suite =
   ( "check_topo",
     [
@@ -123,4 +478,21 @@ let suite =
         test_duplicate_topology_import;
       Alcotest.test_case "undefined_topology_import" `Quick
         test_undefined_topology_import;
+      Alcotest.test_case "special_port_connection" `Quick
+        test_special_port_connection;
+      Alcotest.test_case "command_source_direction" `Quick
+        test_command_source_direction;
+      Alcotest.test_case "event_source_needs_input" `Quick
+        test_event_source_needs_input;
+      Alcotest.test_case "pattern_inputs_connected" `Quick
+        test_pattern_inputs_connected;
+      Alcotest.test_case "command_source_inputs_connected" `Quick
+        test_command_source_inputs_connected;
+      Alcotest.test_case "instance_full_names" `Quick test_instance_full_names;
+      Alcotest.test_case "topology_instance" `Quick test_topology_instance;
+      Alcotest.test_case "flatten_topology_instance" `Quick
+        test_flatten_topology_instance;
+      Alcotest.test_case "numbering_general" `Quick test_numbering_general;
+      Alcotest.test_case "numbering_import" `Quick test_numbering_import;
+      Alcotest.test_case "numbering_matched" `Quick test_numbering_matched;
     ] )

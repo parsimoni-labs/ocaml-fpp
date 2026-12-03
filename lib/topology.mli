@@ -1,0 +1,93 @@
+(** Topology expansion.
+
+    A topology can contain other topologies, with [import T] or [instance T],
+    and give names to ports of its instances, with [port p = i.q]. Expansion
+    replaces all that by instances and connections between their ports. All the
+    names in the result are qualified by their modules. This module is internal
+    to the [fpp] library. *)
+
+type t = {
+  topo : Ast.def_topology;  (** The definition. *)
+  full_name : string;  (** The name, qualified by its modules. *)
+  own : Ast.topology_member Ast.node Ast.annotated list;
+      (** The members written in the topology itself, without its parts. *)
+  members : Ast.topology_member Ast.node Ast.annotated list;
+      (** The members of the topology and of its parts, without what is private
+          in a part. Each instance occurs once. *)
+  parts : t list;  (** The topologies that it contains directly. *)
+  env : Check_tu_env.tu_env;
+      (** An environment where each instance of {!field-members} is found by its
+          full name. Its component has the ports of its interfaces, and port
+          types with full names. *)
+  errors : (Ast.loc * string) list;
+      (** Names that are not what they should be, duplicates and cycles. *)
+}
+
+type ctx
+(** The expansions done so far. *)
+
+val ctx : Check_tu_env.tu_env -> ctx
+(** [ctx root] is an empty context for the translation unit of [root]. *)
+
+val expand : ctx -> string -> Check_tu_env.tu_env -> Ast.def_topology -> t
+(** [expand ctx full_name env topo] expands [topo], which is defined in the
+    scope [env]. *)
+
+val instance :
+  ctx -> string -> (Ast.def_component_instance * Ast.def_component) option
+(** [instance ctx full_name] is a component instance and its component, whose
+    ports are resolved as in {!t.env}. *)
+
+val instance_names :
+  Ast.topology_member Ast.node Ast.annotated list ->
+  (string * Ast.spec_comp_instance) list
+(** [instance_names members] is the instances of [members], with their names. *)
+
+val interface_ports :
+  Check_tu_env.tu_env ->
+  Ast.qual_ident Ast.node ->
+  (Ast.loc * Ast.spec_port_instance) list
+(** [interface_ports env qi] is the ports of the interface [qi] and of those
+    that it imports, with full names for their types. *)
+
+val resolve_component :
+  Check_tu_env.tu_env -> Ast.def_component -> Ast.def_component
+(** [resolve_component env comp] is [comp], defined in the scope [env], with its
+    interface imports replaced by their ports, and full names for port types. *)
+
+val expand_all : Ast.translation_unit -> t list
+(** [expand_all tu] expands all the topologies of [tu]. *)
+
+(** {1:connections Connections} *)
+
+type endpoint = { instance : string; port : string; index : int option }
+(** A port of an instance, which has its full name, and its port number: [None]
+    when none is left for it. *)
+
+type connection = { graph : string; from : endpoint; to_ : endpoint }
+(** A connection, in the graph [graph]. *)
+
+val pattern_graphs : Ast.graph_pattern_kind -> string list
+(** [pattern_graphs k] is the names of the graphs that a pattern of kind [k]
+    makes, as [fpp-to-layout] names them: ["Command"], ["Events"], ... *)
+
+val connections :
+  Check_tu_env.tu_env ->
+  Ast.topology_member Ast.node Ast.annotated list ->
+  connection list
+(** [connections env members] is the connections of the expanded topology
+    [members] ({!t.members}, in {!t.env}), numbered: its direct connections, and
+    those that its pattern graphs make and that are not already there. A pattern
+    without targets takes every instance of [members] that has the ports. Port
+    numbers are assigned as in the FPP specification (§5.16.2): those written in
+    the source, then matched numbering for each [match p1 with p2], then the
+    lowest free number of each output and [0] for each input, the connections
+    taken in the order of §5.16.4. *)
+
+val numbering_errors :
+  Check_tu_env.tu_env ->
+  Ast.topology_member Ast.node Ast.annotated list ->
+  (Ast.loc * string) list
+(** [numbering_errors env members] is what prevents matched numbering in
+    [connections env members]: a connection with no match or several, numbers
+    that differ or are taken, no number left. *)

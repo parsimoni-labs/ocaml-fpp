@@ -38,9 +38,12 @@ val parse_string : ?filename:string -> string -> Ast.translation_unit
 (** [parse_string ?filename content] parses FPP content from a string.
     @raise Parse_error on syntax errors. *)
 
-val parse_file : string -> Ast.translation_unit
-(** [parse_file filename] parses an FPP file.
-    @raise Parse_error on syntax errors. *)
+val parse_file : ?includes:bool -> string -> Ast.translation_unit
+(** [parse_file filename] parses an FPP file. If [includes] is [true], each
+    [include] specifier is replaced by the contents of the file it names;
+    otherwise (the default) it is kept in the result.
+    @raise Parse_error
+      on syntax errors, or if an included file cannot be opened. *)
 
 (** {1 AST Queries} *)
 
@@ -75,6 +78,30 @@ val component : ?name:string -> Ast.translation_unit -> Ast.def_component
 
 val topologies : Ast.translation_unit -> Ast.def_topology list
 (** [topologies tu] is all topology definitions in [tu]. *)
+
+(** {2:flatten Flattened topologies} *)
+
+type endpoint = Topology.endpoint = {
+  instance : string;
+  port : string;
+  index : int option;
+}
+(** A port of a component instance, which has its full name, and its port
+    number, numbered as the FPP specification says ([None] if no number is left
+    for it). *)
+
+type connection = Topology.connection = {
+  graph : string;
+  from : endpoint;
+  to_ : endpoint;
+}
+(** A connection in the graph [graph]: a direct graph, or one that a pattern
+    makes (["Command"], ["Events"], ["Health"], ...). *)
+
+val flatten : Ast.translation_unit -> (string * connection list) list
+(** [flatten tu] is each topology of [tu], by full name, with its connections
+    once the topologies that it contains are expanded into it and its patterns
+    into connections, as [fpp-to-layout] lays them out. *)
 
 val instances : Ast.translation_unit -> Ast.def_component_instance list
 (** [instances tu] is all component instance definitions in [tu]. *)

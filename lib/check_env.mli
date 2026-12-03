@@ -86,6 +86,17 @@ val build_state_env : Ast.def_state -> env -> env
 (** [build_state_env state parent_env] extends [parent_env] with the states and
     choices defined directly inside [state]. *)
 
+(** {1:special Special ports} *)
+
+val special_port_type : Ast.special_port_kind -> string
+(** [special_port_type k] is the name of the [Fw] port type that a special port
+    of kind [k] has, such as ["Fw.Cmd"] for [command recv]. *)
+
+val general_of_special : Ast.port_instance_special -> Ast.port_instance_general
+(** [general_of_special s] is [s] as the general port it stands for: its type is
+    {!special_port_type}, and it is an input for [command recv] and
+    [product recv], an output otherwise. *)
+
 (** {1:targets Transition target helpers} *)
 
 val target_name : Ast.qual_ident Ast.node -> string
@@ -95,12 +106,25 @@ val target_name : Ast.qual_ident Ast.node -> string
 val is_qualified_target : Ast.qual_ident Ast.node -> bool
 (** [is_qualified_target qi] is [true] when [qi] is a dotted path. *)
 
-val build_choice_map :
-  Ast.state_machine_member Ast.node Ast.annotated list ->
-  (string, Ast.def_choice) Hashtbl.t
-(** [build_choice_map members] collects all choice definitions (including those
-    nested inside states) into a hashtable keyed by choice name. Used by scope
-    validation and liveness analysis. *)
+(** A state, or a choice with the name of the state that encloses it. *)
+type sm_node = State of Ast.def_state | Choice of string * Ast.def_choice
+
+type sm_names = (string, sm_node) Hashtbl.t
+(** The states and choices of a state machine. A name is qualified by the
+    enclosing states, since two states can each have a choice of the same name.
+*)
+
+val sm_names : Ast.state_machine_member Ast.node Ast.annotated list -> sm_names
+(** [sm_names members] is the names in the body of a state machine. *)
+
+val resolve_name :
+  sm_names -> scope:string -> string -> (string * sm_node) option
+(** [resolve_name names ~scope name] is what [name] means inside the state
+    [scope] ([""] for the state machine itself), with its qualified name. It is
+    looked up in [scope], then in the states around it. *)
+
+val choice_transitions : Ast.def_choice -> Ast.transition_expr Ast.node list
+(** [choice_transitions c] is the branches of [c]. *)
 
 (** {1:state_introspection State introspection} *)
 

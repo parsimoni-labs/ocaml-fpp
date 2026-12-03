@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 jobs:
   build:
@@ -16,13 +15,12 @@ jobs:
       - name: Set up OCaml
         uses: ocaml/setup-ocaml@v3
         with:
-          ocaml-compiler: '5.3'
+          ocaml-compiler: '5.4'
           opam-pin: false
           dune-cache: true
 
       - name: Pin local packages
         run: |
-          opam pin add tty.dev git+https://tangled.org/gazagnaire.org/ocaml-tty.git --no-action
           opam pin add fpp.dev . --no-action
 
       - name: Cache opam dependencies

@@ -335,6 +335,62 @@ let test_undef_signal_hint_state () =
 
 (* ── Suite ──────────────────────────────────────────────────────────── *)
 
+let test_typed_action () =
+  expect_no_errors
+    {|
+    module M {
+      type T
+      state machine S {
+        action a: T
+        guard g: T
+        signal s: T
+        initial enter A
+        state A { on s if g do { a } enter C }
+        state B { on s enter C }
+        choice C { if g enter A else enter B }
+      }
+    }
+  |}
+
+let test_component_state_machine () =
+  expect_error ~substr:"undefined action"
+    {|
+    module M { struct T { x: U32 } }
+    module M {
+      passive component C {
+        type U
+        state machine S {
+          signal s: T
+          signal u: U
+          initial enter A
+          state A { on s do { missing } }
+        }
+      }
+    }
+  |}
+
+let test_component_state_machine_types () =
+  expect_no_errors
+    {|
+    module M { struct T { x: U32 } }
+    module M {
+      passive component C {
+        type U
+        state machine S {
+          action a: T
+          action b: U
+          signal s: T
+          signal u: U
+          initial enter A
+          state A {
+            on s do { a }
+            on u do { b }
+          }
+        }
+      }
+    }
+  |}
+
 let suite =
   ( "check_core",
     [
@@ -373,4 +429,9 @@ let suite =
         test_undef_guard_hint_action;
       Alcotest.test_case "undef_signal_hint_state" `Quick
         test_undef_signal_hint_state;
+      Alcotest.test_case "typed_action" `Quick test_typed_action;
+      Alcotest.test_case "component_state_machine" `Quick
+        test_component_state_machine;
+      Alcotest.test_case "component_state_machine_types" `Quick
+        test_component_state_machine_types;
     ] )

@@ -28,7 +28,7 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "action", ACTION; "array", ARRAY; "block", BLOCK;
   "choice", CHOICE; "command", COMMAND; "component", COMPONENT;
   "connections", CONNECTIONS; "constant", CONSTANT; "container", CONTAINER;
-  "default", DEFAULT; "dictionary", DICTIONARY; "do", DO; "else", ELSE; "enter", ENTER; "entry", ENTRY;
+  "default", DEFAULT; "deployment", DEPLOYMENT; "dictionary", DICTIONARY; "do", DO; "else", ELSE; "enter", ENTER; "entry", ENTRY;
   "enum", ENUM; "event", EVENT; "exit", EXIT; "external", EXTERNAL;
   "guard", GUARD; "health", HEALTH; "hook", HOOK;
   "if", IF; "import", IMPORT; "include", INCLUDE; "initial", INITIAL;
@@ -41,7 +41,7 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "request", REQUEST; "resp", RESP; "save", SAVE; "send", SEND;
   "serial", SERIAL;
   "set", SET; "get", GET; "severity", SEVERITY; "signal", SIGNAL;
-  "size", SIZE; "state", STATE; "struct", STRUCT;
+  "size", SIZE; "sizeof", SIZEOF; "state", STATE; "struct", STRUCT; "system", SYSTEM;
   "telemetry", TELEMETRY; "text", TEXT; "throttle", THROTTLE;
   "time", TIME; "topology", TOPOLOGY;
   "type", TYPE; "unmatched", UNMATCHED; "update", UPDATE; "with", WITH;
@@ -84,7 +84,7 @@ let newline = '\r'? '\n'
 rule token = parse
   | white       { token lexbuf }
   | newline     { newline lexbuf; token lexbuf }
-  | '\\' newline { let saved = !_saw_newline in newline lexbuf; _saw_newline := saved; token lexbuf }
+  | '\\' ' '* newline { let saved = !_saw_newline in newline lexbuf; _saw_newline := saved; token lexbuf }
   | '#' [^ '\n']* { token lexbuf }
   | ';'         { token lexbuf } (* FPP allows optional semicolons *)
   | '@' white? '<' { annotation_post lexbuf }

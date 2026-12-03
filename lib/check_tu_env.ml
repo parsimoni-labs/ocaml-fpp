@@ -32,8 +32,10 @@ let string_of_symbol_kind = function
 
 (* ── TU environment ────────────────────────────────────────────────── *)
 
+type symbol = { kind : symbol_kind; loc : Ast.loc; full_name : string }
+
 type tu_env = {
-  symbols : (symbol_kind * Ast.loc) SMap.t;
+  symbols : symbol list SMap.t;
   modules : tu_env SMap.t;
   components : Ast.def_component SMap.t;
   port_defs : Ast.def_port SMap.t;
@@ -44,6 +46,7 @@ type tu_env = {
   constants : Ast.def_constant SMap.t;
   types : (symbol_kind * Ast.loc) SMap.t;
   alias_targets : Ast.type_name Ast.node SMap.t;
+  enums : Ast.def_enum SMap.t;
 }
 
 let empty_tu_env =
@@ -59,95 +62,104 @@ let empty_tu_env =
     constants = SMap.empty;
     types = SMap.empty;
     alias_targets = SMap.empty;
+    enums = SMap.empty;
   }
 
 (* ── Build TU environment ──────────────────────────────────────────── *)
 
-let add_symbol env name kind loc =
-  { env with symbols = SMap.add name (kind, loc) env.symbols }
+(** Merge the parts of each module, which can be opened several times. *)
+let rec merge_modules members =
+  let parts = Hashtbl.create 16 in
+  List.iter
+    (fun ann ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Mod_def_module m ->
+          Hashtbl.add parts m.module_name.data m.module_members
+      | _ -> ())
+    members;
+  List.filter_map
+    (fun ((pre, n, post) as member) ->
+      match n.Ast.data with
+      | Ast.Mod_def_module m -> (
+          let name = m.module_name.data in
+          match List.rev (Hashtbl.find_all parts name) with
+          | [] -> None (* merged into an earlier part *)
+          | all ->
+              while Hashtbl.mem parts name do
+                Hashtbl.remove parts name
+              done;
+              let module_members = merge_modules (List.concat all) in
+              let data = Ast.Mod_def_module { m with module_members } in
+              Some (pre, { n with data }, post))
+      | _ -> Some member)
+    members
 
-let rec build_tu_env members =
+let rec build_env ~path members =
   List.fold_left
     (fun env ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Mod_def_abs_type t ->
-          let name = t.abs_name.data in
-          let loc = t.abs_name.loc in
-          let env = add_symbol env name Sk_type loc in
-          { env with types = SMap.add name (Sk_type, loc) env.types }
+      let add kind (id : Ast.ident Ast.node) env =
+        let s = { kind; loc = id.loc; full_name = path ^ id.data } in
+        let prev =
+          Option.value ~default:[] (SMap.find_opt id.data env.symbols)
+        in
+        { env with symbols = SMap.add id.data (s :: prev) env.symbols }
+      in
+      let add_type (id : Ast.ident Ast.node) env =
+        let env = add Sk_type id env in
+        { env with types = SMap.add id.data (Sk_type, id.loc) env.types }
+      in
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Mod_def_abs_type t -> add_type t.abs_name env
       | Ast.Mod_def_alias_type t ->
-          let name = t.alias_name.data in
-          let loc = t.alias_name.loc in
-          let env = add_symbol env name Sk_type loc in
-          {
-            env with
-            types = SMap.add name (Sk_type, loc) env.types;
-            alias_targets = SMap.add name t.alias_type env.alias_targets;
-          }
-      | Ast.Mod_def_array a ->
-          let name = a.array_name.data in
-          let loc = a.array_name.loc in
-          let env = add_symbol env name Sk_type loc in
-          { env with types = SMap.add name (Sk_type, loc) env.types }
+          let env = add_type t.alias_name env in
+          let alias_targets =
+            SMap.add t.alias_name.data t.alias_type env.alias_targets
+          in
+          { env with alias_targets }
+      | Ast.Mod_def_array a -> add_type a.array_name env
       | Ast.Mod_def_enum e ->
-          let name = e.enum_name.data in
-          let loc = e.enum_name.loc in
-          let env = add_symbol env name Sk_type loc in
-          { env with types = SMap.add name (Sk_type, loc) env.types }
-      | Ast.Mod_def_struct s ->
-          let name = s.struct_name.data in
-          let loc = s.struct_name.loc in
-          let env = add_symbol env name Sk_type loc in
-          { env with types = SMap.add name (Sk_type, loc) env.types }
+          let env = add_type e.enum_name env in
+          { env with enums = SMap.add e.enum_name.data e env.enums }
+      | Ast.Mod_def_struct s -> add_type s.struct_name env
       | Ast.Mod_def_constant c ->
-          let name = c.const_name.data in
-          let loc = c.const_name.loc in
-          let env = add_symbol env name Sk_constant loc in
-          { env with constants = SMap.add name c env.constants }
+          let env = add Sk_constant c.const_name env in
+          { env with constants = SMap.add c.const_name.data c env.constants }
       | Ast.Mod_def_port p ->
-          let name = p.port_name.data in
-          let loc = p.port_name.loc in
-          let env = add_symbol env name Sk_port loc in
-          { env with port_defs = SMap.add name p env.port_defs }
+          let env = add Sk_port p.port_name env in
+          { env with port_defs = SMap.add p.port_name.data p env.port_defs }
       | Ast.Mod_def_component c ->
-          let name = c.comp_name.data in
-          let loc = c.comp_name.loc in
-          let env = add_symbol env name Sk_component loc in
-          { env with components = SMap.add name c env.components }
+          let env = add Sk_component c.comp_name env in
+          { env with components = SMap.add c.comp_name.data c env.components }
       | Ast.Mod_def_component_instance i ->
-          let name = i.inst_name.data in
-          let loc = i.inst_name.loc in
-          let env = add_symbol env name Sk_instance loc in
-          { env with instances = SMap.add name i env.instances }
+          let env = add Sk_instance i.inst_name env in
+          { env with instances = SMap.add i.inst_name.data i env.instances }
       | Ast.Mod_def_topology t ->
-          let name = t.topo_name.data in
-          let loc = t.topo_name.loc in
-          let env = add_symbol env name Sk_topology loc in
-          { env with topologies = SMap.add name t env.topologies }
+          let env = add Sk_topology t.topo_name env in
+          { env with topologies = SMap.add t.topo_name.data t env.topologies }
       | Ast.Mod_def_state_machine sm ->
-          let name = sm.sm_name.data in
-          let loc = sm.sm_name.loc in
-          let env = add_symbol env name Sk_state_machine loc in
-          { env with state_machines = SMap.add name sm env.state_machines }
+          let env = add Sk_state_machine sm.sm_name env in
+          let state_machines = SMap.add sm.sm_name.data sm env.state_machines in
+          { env with state_machines }
       | Ast.Mod_def_module m ->
+          let env = add Sk_module m.module_name env in
           let name = m.module_name.data in
-          let loc = m.module_name.loc in
-          let env = add_symbol env name Sk_module loc in
-          let sub = build_tu_env m.module_members in
+          let sub = build_env ~path:(path ^ name ^ ".") m.module_members in
           { env with modules = SMap.add name sub env.modules }
       | Ast.Mod_def_interface i ->
-          let name = i.intf_name.data in
-          let loc = i.intf_name.loc in
-          let env = add_symbol env name Sk_interface loc in
-          { env with interfaces = SMap.add name i env.interfaces }
-      | Ast.Mod_spec_loc _ | Ast.Mod_spec_include _ -> env)
+          let env = add Sk_interface i.intf_name env in
+          { env with interfaces = SMap.add i.intf_name.data i env.interfaces }
+      | Ast.Mod_def_system _ | Ast.Mod_spec_loc _ | Ast.Mod_spec_include _ ->
+          env)
     empty_tu_env members
+
+let build_tu_env members = build_env ~path:"" (merge_modules members)
 
 let overlay_env ~parent ~child =
   let u _ _ c = Some c in
   {
-    symbols = SMap.union u parent.symbols child.symbols;
+    (* the same name can be a type here and a port in the enclosing module *)
+    symbols =
+      SMap.union (fun _ p c -> Some (c @ p)) parent.symbols child.symbols;
     modules = SMap.union u parent.modules child.modules;
     components = SMap.union u parent.components child.components;
     port_defs = SMap.union u parent.port_defs child.port_defs;
@@ -158,25 +170,53 @@ let overlay_env ~parent ~child =
     constants = SMap.union u parent.constants child.constants;
     types = SMap.union u parent.types child.types;
     alias_targets = SMap.union u parent.alias_targets child.alias_targets;
+    enums = SMap.union u parent.enums child.enums;
   }
+
+let enter_module env name =
+  match SMap.find_opt name env.modules with
+  | Some child -> overlay_env ~parent:env ~child
+  | None -> env
 
 (* ── Symbol resolution ─────────────────────────────────────────────── *)
 
-let resolve_symbol tu_env (qi : Ast.qual_ident) =
-  let ids = Ast.qual_ident_to_list qi in
-  match ids with
-  | [] -> None
-  | [ id ] -> SMap.find_opt id.Ast.data tu_env.symbols
-  | _ ->
-      let rec walk env = function
-        | [] -> None
-        | [ id ] -> SMap.find_opt id.Ast.data env.symbols
-        | id :: rest -> (
-            match SMap.find_opt id.Ast.data env.modules with
-            | Some sub -> walk sub rest
-            | None -> None)
-      in
-      walk tu_env ids
+(** [find env field qi] looks [qi] up in the maps that [field] selects. The
+    first identifier is searched in all the enclosing modules, and each other
+    one only in the module before it. Returns the definition, and the
+    environment to resolve the names that it uses. *)
+let find env field (qi : Ast.qual_ident) =
+  let rec walk ~scope env = function
+    | [] -> None
+    | [ (id : Ast.ident Ast.node) ] ->
+        Option.map (fun x -> (scope, x)) (SMap.find_opt id.data (field env))
+    | id :: rest -> (
+        match SMap.find_opt id.Ast.data env.modules with
+        | Some sub ->
+            walk ~scope:(overlay_env ~parent:scope ~child:sub) sub rest
+        | None -> None)
+  in
+  walk ~scope:env env (Ast.qual_ident_to_list qi)
+
+(** Whether a definition of one kind hides those of another kind in the
+    enclosing modules, because they share a name space. *)
+let hides kind other =
+  match (kind, other) with
+  | Sk_module, _ -> true
+  | (Sk_component | Sk_state_machine), (Sk_type | Sk_constant) -> true
+  | Sk_topology, Sk_instance | Sk_instance, Sk_topology -> true
+  | _ -> false
+
+let find_symbol ?(want = []) env qi =
+  match find env (fun env -> env.symbols) qi with
+  | None | Some (_, []) -> None
+  | Some (_, (first :: _ as symbols)) -> (
+      let visible s = List.mem s.kind want || List.exists (hides s.kind) want in
+      match List.find_opt visible symbols with
+      | Some _ as s -> s
+      | None -> Some first)
+
+let resolve_symbol ?want env qi =
+  Option.map (fun s -> (s.kind, s.loc)) (find_symbol ?want env qi)
 
 let article kind =
   match (string_of_symbol_kind kind).[0] with
@@ -184,7 +224,7 @@ let article kind =
   | _ -> "a"
 
 let check_symbol_as_type ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol tu_env qi.data with
+  match resolve_symbol ~want:[ Sk_type ] tu_env qi.data with
   | Some (Sk_type, _) -> []
   | Some (Sk_module, _) ->
       [
@@ -209,7 +249,7 @@ let check_symbol_as_type ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   | None -> []
 
 let check_symbol_as_constant ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol tu_env qi.data with
+  match resolve_symbol ~want:[ Sk_constant ] tu_env qi.data with
   | Some (Sk_constant, _) -> []
   | Some (Sk_type, _) ->
       [
@@ -228,7 +268,7 @@ let check_symbol_as_constant ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   | None -> []
 
 let check_symbol_as_component ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol tu_env qi.data with
+  match resolve_symbol ~want:[ Sk_component ] tu_env qi.data with
   | Some (Sk_component, _) -> []
   | Some (Sk_module, _) ->
       [
@@ -252,7 +292,7 @@ let check_symbol_as_component ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       ]
 
 let check_symbol_as_topology ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol tu_env qi.data with
+  match resolve_symbol ~want:[ Sk_topology ] tu_env qi.data with
   | Some (Sk_topology, _) -> []
   | Some (kind, _) ->
       [
@@ -274,7 +314,7 @@ let is_builtin_port (qi : Ast.qual_ident) =
 let check_symbol_as_port ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   if is_builtin_port qi.data then []
   else
-    match resolve_symbol tu_env qi.data with
+    match resolve_symbol ~want:[ Sk_port ] tu_env qi.data with
     | Some (Sk_port, _) -> []
     | Some (Sk_module, _) ->
         [
@@ -297,7 +337,7 @@ let check_symbol_as_port ~scope tu_env (qi : Ast.qual_ident Ast.node) =
         ]
 
 let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol tu_env qi.data with
+  match resolve_symbol ~want:[ Sk_state_machine ] tu_env qi.data with
   | Some (Sk_state_machine, _) -> []
   | Some (Sk_module, _) ->
       [
@@ -321,8 +361,8 @@ let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       ]
 
 let check_symbol_as_instance ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol tu_env qi.data with
-  | Some (Sk_instance, _) -> []
+  match resolve_symbol ~want:[ Sk_instance; Sk_topology ] tu_env qi.data with
+  | Some ((Sk_instance | Sk_topology), _) -> []
   | Some (Sk_module, _) ->
       [
         error ~sm_name:scope qi.loc
@@ -433,6 +473,13 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
   | Ast.Expr_literal (Ast.Lit_string s) -> (Val_string s, [])
   | Ast.Expr_literal (Ast.Lit_bool b) -> (Val_bool b, [])
   | Ast.Expr_paren inner -> eval_expr ~scope tu_env inner
+  | Ast.Expr_sizeof t -> (
+      match t.data with
+      | Type_bool | Type_int (I8 | U8) -> (Val_int 1, [])
+      | Type_int (I16 | U16) -> (Val_int 2, [])
+      | Type_int (I32 | U32) | Type_float F32 -> (Val_int 4, [])
+      | Type_int (I64 | U64) | Type_float F64 -> (Val_int 8, [])
+      | Type_string _ | Type_qual _ -> (Val_unknown, []))
   | Ast.Expr_unop (Ast.Minus, inner) -> (
       let v, diags = eval_expr ~scope tu_env inner in
       match v with
@@ -453,13 +500,7 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
       eval_binop ~scope e.loc op lv rv diags
   | Ast.Expr_ident id -> (
       match SMap.find_opt id.data tu_env.constants with
-      | Some c ->
-          if Hashtbl.mem eval_visiting id.data then (Val_unknown, [])
-          else (
-            Hashtbl.replace eval_visiting id.data true;
-            let v, _ = eval_expr ~scope tu_env c.const_value in
-            Hashtbl.remove eval_visiting id.data;
-            (v, []))
+      | Some c -> (fst (eval_constant ~scope tu_env c), [])
       | None -> (Val_unknown, []))
   | Ast.Expr_array es ->
       let vals =
@@ -486,6 +527,15 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
       let iv, id = eval_expr ~scope tu_env idx in
       eval_subscript_access ~scope av iv arr.loc idx.loc (ad @ id)
 
+and eval_constant ~scope tu_env (c : Ast.def_constant) =
+  let key = c.const_name.loc in
+  if Hashtbl.mem eval_visiting key then (Val_unknown, [])
+  else (
+    Hashtbl.replace eval_visiting key ();
+    let r = eval_expr ~scope tu_env c.const_value in
+    Hashtbl.remove eval_visiting key;
+    r)
+
 and eval_qual_or_dot ~scope tu_env loc inner field =
   (* Try qualified constant resolution first (e.g. M.a) *)
   let rec expr_ids (e : Ast.expr Ast.node) =
@@ -497,34 +547,45 @@ and eval_qual_or_dot ~scope tu_env loc inner field =
         | None -> None)
     | _ -> None
   in
-  let rec walk_mods env = function
-    | [] -> None
-    | [ last ] -> (
-        match SMap.find_opt last.Ast.data env.constants with
-        | Some c ->
-            let key = last.data in
-            if Hashtbl.mem eval_visiting key then Some (Val_unknown, [])
-            else (
-              Hashtbl.replace eval_visiting key true;
-              let v, d = eval_expr ~scope env c.const_value in
-              Hashtbl.remove eval_visiting key;
-              Some (v, d))
-        | None -> None)
-    | id :: rest -> (
-        match SMap.find_opt id.Ast.data env.modules with
-        | Some sub -> walk_mods sub rest
-        | None -> None)
-  in
   let qual_result =
-    match expr_ids inner with
-    | Some ids -> walk_mods tu_env (ids @ [ field ])
-    | None -> None
+    Option.bind (expr_ids inner) (fun ids ->
+        let qi = Ast.qual_ident_of_list (ids @ [ field ]) in
+        Option.map
+          (fun (env, c) -> eval_constant ~scope env c)
+          (find tu_env (fun env -> env.constants) qi))
+  in
+  (* [E.c], a constant of the enum [E]: its value, or the one before plus one *)
+  let enum_result () =
+    Option.bind (expr_ids inner) (fun ids ->
+        Option.bind
+          (find tu_env (fun env -> env.enums) (Ast.qual_ident_of_list ids))
+          (fun (env, (e : Ast.def_enum)) ->
+            let rec go prev = function
+              | [] -> None
+              | ann :: rest -> (
+                  let c = (Ast.unannotate ann).Ast.data in
+                  let v =
+                    match c.Ast.enum_const_value with
+                    | Some x -> (
+                        match eval_expr ~scope env x with
+                        | Val_int n, _ -> Some n
+                        | _ -> None)
+                    | None -> Option.map succ prev
+                  in
+                  if c.enum_const_name.data = field.Ast.data then
+                    Option.map (fun n -> (Val_int n, [])) v
+                  else match v with None -> None | v -> go v rest)
+            in
+            go (Some (-1)) e.enum_constants))
   in
   match qual_result with
   | Some r -> r
-  | None ->
-      let v, diags = eval_expr ~scope tu_env inner in
-      eval_dot_access ~scope loc v field diags
+  | None -> (
+      match enum_result () with
+      | Some r -> r
+      | None ->
+          let v, diags = eval_expr ~scope tu_env inner in
+          eval_dot_access ~scope loc v field diags)
 
 and eval_binop ~scope loc op lv rv diags =
   match (lv, rv) with
@@ -665,6 +726,19 @@ let is_numeric_type = function
   | Ast.Type_int _ | Ast.Type_float _ -> true
   | _ -> false
 
+(** Follow type aliases. *)
+let resolve_alias env (tn : Ast.type_name) =
+  let rec go visited env (tn : Ast.type_name) =
+    match tn with
+    | Ast.Type_qual qi -> (
+        match find env (fun env -> env.alias_targets) qi.data with
+        | Some (_, target) when List.memq target visited -> tn
+        | Some (env, target) -> go (target :: visited) env target.data
+        | None -> tn)
+    | _ -> tn
+  in
+  go [] env tn
+
 let is_numeric_resolved_tu _tu_env (tn : Ast.type_name Ast.node) =
   match tn.data with
   | Ast.Type_int _ | Ast.Type_float _ -> true
@@ -677,48 +751,14 @@ let is_numeric_resolved_tu _tu_env (tn : Ast.type_name Ast.node) =
 let is_integer_type (tn : Ast.type_name) =
   match tn with Ast.Type_int _ -> true | _ -> false
 
-let is_integer_type_resolved tu_env (tn : Ast.type_name Ast.node) =
-  let rec resolve visited (t : Ast.type_name) =
-    match t with
-    | Ast.Type_int _ -> true
-    | Ast.Type_qual qi -> (
-        let name =
-          match qi.data with
-          | Ast.Unqualified id -> id.data
-          | _ -> Ast.qual_ident_to_string qi.data
-        in
-        if SSet.mem name visited then false
-        else
-          let visited = SSet.add name visited in
-          match SMap.find_opt name tu_env.alias_targets with
-          | Some target -> resolve visited target.data
-          | None -> false)
-    | _ -> false
-  in
-  resolve SSet.empty tn.data
+let is_integer_type_resolved env (tn : Ast.type_name Ast.node) =
+  match resolve_alias env tn.data with Ast.Type_int _ -> true | _ -> false
 
 let is_float_type (tn : Ast.type_name) =
   match tn with Ast.Type_float _ -> true | _ -> false
 
-let is_float_type_resolved tu_env (tn : Ast.type_name Ast.node) =
-  let rec resolve visited (t : Ast.type_name) =
-    match t with
-    | Ast.Type_float _ -> true
-    | Ast.Type_qual qi -> (
-        let name =
-          match qi.data with
-          | Ast.Unqualified id -> id.data
-          | _ -> Ast.qual_ident_to_string qi.data
-        in
-        if SSet.mem name visited then false
-        else
-          let visited = SSet.add name visited in
-          match SMap.find_opt name tu_env.alias_targets with
-          | Some target -> resolve visited target.data
-          | None -> false)
-    | _ -> false
-  in
-  resolve SSet.empty tn.data
+let is_float_type_resolved env (tn : Ast.type_name Ast.node) =
+  match resolve_alias env tn.data with Ast.Type_float _ -> true | _ -> false
 
 let count_format_repls s =
   let n = ref 0 in
@@ -802,30 +842,7 @@ let check_format_string ~scope loc (fmt : string) n_expected =
 
 (* ── Component lookup ──────────────────────────────────────────────── *)
 
-let resolve_in_env tu_env qi field =
-  let name =
-    match qi with
-    | Ast.Unqualified id -> id.data
-    | Ast.Qualified _ -> (
-        let ids = Ast.qual_ident_to_list qi in
-        match List.rev ids with last :: _ -> last.data | [] -> "")
-  in
-  match SMap.find_opt name (field tu_env) with
-  | Some x -> Some x
-  | None ->
-      let ids = Ast.qual_ident_to_list qi in
-      let rec walk env = function
-        | [] -> None
-        | [ id ] -> SMap.find_opt id.Ast.data (field env)
-        | id :: rest -> (
-            match SMap.find_opt id.Ast.data env.modules with
-            | Some sub -> walk sub rest
-            | None -> None)
-      in
-      walk tu_env ids
+let component env (qi : Ast.qual_ident Ast.node) =
+  Option.map snd (find env (fun env -> env.components) qi.data)
 
-let component tu_env (qi : Ast.qual_ident Ast.node) =
-  resolve_in_env tu_env qi.data (fun env -> env.components)
-
-let interface tu_env (qi : Ast.qual_ident) =
-  resolve_in_env tu_env qi (fun env -> env.interfaces)
+let interface env qi = Option.map snd (find env (fun env -> env.interfaces) qi)

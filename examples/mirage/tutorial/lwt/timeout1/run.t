@@ -1,4 +1,5 @@
-  $ strip() { sed 's/^[^ ]*: //'; }
+Run the timeout1 unikernel (race between 0-3s random delay and 2s timeout).
 
-  $ ./unix/main.exe 2>&1 | strip
-  [INFO] [application] Returned "Heads"
+  $ strip() { sed 's/^[^ ]*: //'; }
+  $ ./unix/main.exe 2>&1 | strip | grep -cE "(Cancelled|Returned)"
+  1
