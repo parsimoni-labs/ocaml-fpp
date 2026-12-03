@@ -1,1 +1,5 @@
 examples/mirage/mirage.ml
+examples/mirage/**/unix/main.ml
+examples/mirage/**/unix/main.mli
+examples/mirage/**/hvt/main.ml
+examples/mirage/**/hvt/main.mli
