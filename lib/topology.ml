@@ -137,6 +137,12 @@ let instance_names members =
       | _ -> None)
     members
 
+let pp ppf t =
+  let instance ppf (name, _) = Fmt.pf ppf "@,instance %s" name in
+  Fmt.pf ppf "@[<v>@[<v 2>topology %s {%a@]@,}@]" t.full_name
+    Fmt.(list ~sep:nop instance)
+    (instance_names t.members)
+
 let connected_instances members =
   let name (p : Ast.port_instance_id Ast.node) =
     Ast.string_of_qual_ident p.data.component.data

@@ -23,6 +23,10 @@ type t = {
       (** Names that are not what they should be, duplicates and cycles. *)
 }
 
+val pp : t Fmt.t
+(** [pp] formats an expanded topology as its full name and the full names of its
+    instances, one per line. *)
+
 type ctx
 (** The expansions done so far. *)
 
