@@ -251,66 +251,70 @@ let liveness ~sm_name members =
 
 (* ── Unused declarations ────────────────────────────────────────────── *)
 
+(* The names of each namespace that are referenced. *)
+type used = {
+  actions : (string, bool) Hashtbl.t;
+  guards : (string, bool) Hashtbl.t;
+  signals : (string, bool) Hashtbl.t;
+}
+
+let mark tbl (id : Ast.ident Ast.node) = Hashtbl.replace tbl id.data true
+
+let use_trans_expr used (te : Ast.transition_expr) =
+  List.iter (mark used.actions) te.actions
+
+let use_choice used (c : Ast.def_choice) =
+  List.iter
+    (fun cm ->
+      match cm with
+      | Ast.If (guard_opt, te) ->
+          Option.iter (mark used.guards) guard_opt;
+          use_trans_expr used te.data
+      | Ast.Else te -> use_trans_expr used te.data)
+    c.members
+
+let use_transition used (tr : Ast.spec_state_transition) =
+  mark used.signals tr.signal;
+  Option.iter (mark used.guards) tr.guard;
+  match tr.action with
+  | Ast.Transition te -> use_trans_expr used te.data
+  | Ast.Do actions -> List.iter (mark used.actions) actions
+
+let rec use_state used (st : Ast.def_state) =
+  List.iter
+    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Initial te -> use_trans_expr used te.data
+      | Ast.Transition tr -> use_transition used tr
+      | Ast.Entry actions -> List.iter (mark used.actions) actions
+      | Ast.Exit actions -> List.iter (mark used.actions) actions
+      | Ast.Def_choice c -> use_choice used c
+      | Ast.Def_state sub -> use_state used sub
+      | _ -> ())
+    st.members
+
 (** Collect all action/guard/signal names actually referenced in transitions,
     choices, entry/exit actions, and initial transitions. *)
 let collect_used_names members =
-  let used_actions = Hashtbl.create 16 in
-  let used_guards = Hashtbl.create 16 in
-  let used_signals = Hashtbl.create 16 in
-  let use_action (id : Ast.ident Ast.node) =
-    Hashtbl.replace used_actions id.data true
+  let used =
+    {
+      actions = Hashtbl.create 16;
+      guards = Hashtbl.create 16;
+      signals = Hashtbl.create 16;
+    }
   in
-  let use_guard (id : Ast.ident Ast.node) =
-    Hashtbl.replace used_guards id.data true
-  in
-  let use_signal (id : Ast.ident Ast.node) =
-    Hashtbl.replace used_signals id.data true
-  in
-  let visit_trans_expr (te : Ast.transition_expr) =
-    List.iter use_action te.actions
-  in
-  let visit_choice (c : Ast.def_choice) =
-    List.iter
-      (fun cm ->
-        match cm with
-        | Ast.If (guard_opt, te) ->
-            Option.iter use_guard guard_opt;
-            visit_trans_expr te.data
-        | Ast.Else te -> visit_trans_expr te.data)
-      c.members
-  in
-  let rec visit_sm_members ms =
-    List.iter
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Initial te -> visit_trans_expr te.data
-        | Ast.Def_choice c -> visit_choice c
-        | Ast.Def_state st -> visit_state st
-        | _ -> ())
-      ms
-  and visit_state (st : Ast.def_state) =
-    List.iter
-      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Initial te -> visit_trans_expr te.data
-        | Ast.Transition tr -> (
-            use_signal tr.signal;
-            Option.iter use_guard tr.guard;
-            match tr.action with
-            | Ast.Transition te -> visit_trans_expr te.data
-            | Ast.Do actions -> List.iter use_action actions)
-        | Ast.Entry actions -> List.iter use_action actions
-        | Ast.Exit actions -> List.iter use_action actions
-        | Ast.Def_choice c -> visit_choice c
-        | Ast.Def_state sub -> visit_state sub
-        | _ -> ())
-      st.members
-  in
-  visit_sm_members members;
-  (used_actions, used_guards, used_signals)
+  List.iter
+    (fun ann ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Initial te -> use_trans_expr used te.data
+      | Ast.Def_choice c -> use_choice used c
+      | Ast.Def_state st -> use_state used st
+      | _ -> ())
+    members;
+  used
 
-let unused_declarations ~sm_name env members =
-  let used_actions, used_guards, used_signals = collect_used_names members in
+let unused_declarations ~sm_name (env : env) members =
+  let used = collect_used_names members in
   let check_unused kind used declared =
     SMap.fold
       (fun name loc acc ->
@@ -318,9 +322,9 @@ let unused_declarations ~sm_name env members =
         else warning ~sm_name loc (Fmt.str "unused %s '%s'" kind name) :: acc)
       declared []
   in
-  check_unused "action" used_actions env.actions
-  @ check_unused "guard" used_guards env.guards
-  @ check_unused "signal" used_signals env.signals
+  check_unused "action" used.actions env.actions
+  @ check_unused "guard" used.guards env.guards
+  @ check_unused "signal" used.signals env.signals
 
 (* ── Transition shadowing ───────────────────────────────────────────── *)
 
@@ -367,6 +371,15 @@ let choice_has_else (c : Ast.def_choice) =
     silently fail to transition if no guard evaluates to true. The UML
     specification considers such models "ill-formed". *)
 let guard_completeness ~sm_name members =
+  let check_choice (c : Ast.def_choice) =
+    if choice_has_else c then []
+    else
+      [
+        warning ~sm_name c.name.loc
+          (Fmt.str "choice '%s' has no else branch (may fail to transition)"
+             c.name.data);
+      ]
+  in
   let rec from_state (st : Ast.def_state) =
     List.concat_map
       (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
@@ -375,14 +388,6 @@ let guard_completeness ~sm_name members =
         | Ast.Def_state sub -> from_state sub
         | _ -> [])
       st.members
-  and check_choice (c : Ast.def_choice) =
-    if choice_has_else c then []
-    else
-      [
-        warning ~sm_name c.name.loc
-          (Fmt.str "choice '%s' has no else branch (may fail to transition)"
-             c.name.data);
-      ]
   in
   List.concat_map
     (fun ann ->
@@ -398,7 +403,7 @@ let guard_completeness ~sm_name members =
     inherited from ancestors) when the state machine has signals defined. A
     state with no transitions and no ancestor handlers can never react to any
     event -- it is a potential deadlock. *)
-let deadlock_states ~sm_name env members =
+let deadlock_states ~sm_name (env : env) members =
   if SMap.is_empty env.signals then []
   else
     let state_has_transitions (st : Ast.def_state) =

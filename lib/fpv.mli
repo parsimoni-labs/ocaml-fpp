@@ -9,9 +9,29 @@
     {2 Example}
 
     {[
-      let tu = Fpp.parse_file "model.fpp" in
-      let topo = List.hd (Fpp.topologies tu) in
-      Fpp.Fpv.pp_topology tu Format.std_formatter topo
+    let tu =
+      Fpp.parse_string
+        {|port P
+            passive component C {
+              output port out: P
+              sync input port in: P
+            }
+            instance a: C base id 0x100
+            instance b: C base id 0x200
+            topology T {
+              instance a
+              instance b
+              connections Direct { a.out -> b.in }
+            }|}
+
+    let json =
+      Fmt.str "%a" (Fpp.Fpv.pp_topology tu) (List.hd (Fpp.topologies tu))
+
+    let lines = List.map String.trim (String.split_on_char '\n' json)
+    let () = assert (List.mem {|"instanceName": "b",|} lines)
+
+    let () =
+      assert (List.mem {|"connections": [[[0, 0, 0, 0], [1, 0, 0, 0]]]|} lines)
     ]} *)
 
 val pp_topology : Ast.translation_unit -> Ast.def_topology Fmt.t

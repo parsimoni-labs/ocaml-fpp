@@ -62,7 +62,7 @@ let analyses =
 
 (* ── Error helpers ──────────────────────────────────────────────────── *)
 
-let err_unknown_analysis name = Error (Fmt.str "unknown analysis '%s'" name)
+let err_unknown_analysis name = Fmt.error "unknown analysis '%s'" name
 
 (* ── Severity levels ──────────────────────────────────────────────── *)
 

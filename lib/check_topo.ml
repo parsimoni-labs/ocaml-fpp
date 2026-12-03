@@ -148,6 +148,43 @@ let instance_id_count tu_env (i : Ast.def_component_instance) =
           | _ -> n)
         0 comp.members
 
+(** [id_range_conflicts ~scope prev (i, bi, n_ids)] is an error for each
+    instance of [prev] whose ID range contains the base ID [bi] of [i] or, when
+    there is none, whose base ID is in the [n_ids] IDs of [i]. *)
+let id_range_conflicts ~scope prev ((i : Ast.def_component_instance), bi, n_ids)
+    =
+  let base_in_range =
+    List.filter_map
+      (fun ((jj : Ast.def_component_instance), bj, n_j) ->
+        if n_j > 0 && bi >= bj && bi < bj + n_j then
+          Some
+            (errorf ~sm_name:scope i.name.loc
+               "component instance '%s' base ID 0x%X conflicts with '%s' (at \
+                %s:%d:%d)"
+               i.name.data bi jj.name.data jj.name.loc.Ast.file jj.name.loc.line
+               jj.name.loc.col)
+        else None)
+      prev
+  in
+  let range_has_base =
+    if n_ids > 0 && base_in_range = [] then
+      List.filter_map
+        (fun ((jj : Ast.def_component_instance), bj, _) ->
+          if bj >= bi && bj < bi + n_ids then
+            Some
+              (errorf ~sm_name:scope i.name.loc
+                 "component instance '%s' ID range [0x%X, 0x%X] conflicts with \
+                  '%s' (at %s:%d:%d)"
+                 i.name.data bi
+                 (bi + n_ids - 1)
+                 jj.name.data jj.name.loc.Ast.file jj.name.loc.line
+                 jj.name.loc.col)
+          else None)
+        prev
+    else []
+  in
+  base_in_range @ range_has_base
+
 let check_instance_id_conflicts ~scope tu_env members =
   let instances =
     List.filter_map
@@ -165,49 +202,13 @@ let check_instance_id_conflicts ~scope tu_env members =
   in
   let prev = ref [] in
   List.concat_map
-    (fun ((i : Ast.def_component_instance), base_opt, n_ids) ->
-      let diags =
-        match base_opt with
-        | Some bi ->
-            (* Check if i's base falls in any previous instance's range *)
-            let d1 =
-              List.filter_map
-                (fun ((jj : Ast.def_component_instance), bj, n_j) ->
-                  if n_j > 0 && bi >= bj && bi < bj + n_j then
-                    Some
-                      (errorf ~sm_name:scope i.name.loc
-                         "component instance '%s' base ID 0x%X conflicts with \
-                          '%s' (at %s:%d:%d)"
-                         i.name.data bi jj.name.data jj.name.loc.Ast.file
-                         jj.name.loc.line jj.name.loc.col)
-                  else None)
-                !prev
-            in
-            (* Check if any previous instance's base falls in i's range *)
-            let d2 =
-              if n_ids > 0 && d1 = [] then
-                List.filter_map
-                  (fun ((jj : Ast.def_component_instance), bj, _) ->
-                    if bj >= bi && bj < bi + n_ids then
-                      Some
-                        (errorf ~sm_name:scope i.name.loc
-                           "component instance '%s' ID range [0x%X, 0x%X] \
-                            conflicts with '%s' (at %s:%d:%d)"
-                           i.name.data bi
-                           (bi + n_ids - 1)
-                           jj.name.data jj.name.loc.Ast.file jj.name.loc.line
-                           jj.name.loc.col)
-                    else None)
-                  !prev
-              else []
-            in
-            d1 @ d2
-        | None -> []
-      in
-      (match base_opt with
-      | Some bi -> prev := (i, bi, n_ids) :: !prev
-      | None -> ());
-      diags)
+    (fun (i, base_opt, n_ids) ->
+      match base_opt with
+      | Some bi ->
+          let diags = id_range_conflicts ~scope !prev (i, bi, n_ids) in
+          prev := (i, bi, n_ids) :: !prev;
+          diags
+      | None -> [])
     instances
 
 (* ── Topology checks ──────────────────────────────────────────────── *)
@@ -829,54 +830,26 @@ let collect_topo_instances members =
     (Topology.instance_names members);
   tbl
 
+(* The instance [qi] is one of [topo_instances]. *)
+let check_in_topology ~scope topo_instances (qi : Ast.qual_ident Ast.node) =
+  let name = Ast.string_of_qual_ident qi.data in
+  if not (Hashtbl.mem topo_instances name) then
+    [ errorf ~sm_name:scope qi.loc "instance '%s' not in topology" name ]
+  else []
+
 let check_connection_instance_refs ~scope topo_instances members =
+  let check = check_in_topology ~scope topo_instances in
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Connection_graph (Pattern p) ->
-          let src = Ast.string_of_qual_ident p.pattern_source.data in
-          let src_diag =
-            if not (Hashtbl.mem topo_instances src) then
-              [
-                errorf ~sm_name:scope p.pattern_source.loc
-                  "instance '%s' not in topology" src;
-              ]
-            else []
-          in
-          let tgt_diags =
-            List.concat_map
-              (fun (qi : Ast.qual_ident Ast.node) ->
-                let name = Ast.string_of_qual_ident qi.data in
-                if not (Hashtbl.mem topo_instances name) then
-                  [
-                    errorf ~sm_name:scope qi.loc "instance '%s' not in topology"
-                      name;
-                  ]
-                else [])
-              p.pattern_targets
-          in
-          src_diag @ tgt_diags
+          check p.pattern_source @ List.concat_map check p.pattern_targets
       | Ast.Connection_graph (Direct d) ->
           List.concat_map
             (fun ann ->
               let conn : Ast.connection = (Ast.unannotate ann).Ast.data in
-              let from_inst = conn.from_port.data.component in
-              let to_inst = conn.to_port.data.component in
-              let from_name = Ast.string_of_qual_ident from_inst.data in
-              let to_name = Ast.string_of_qual_ident to_inst.data in
-              (if not (Hashtbl.mem topo_instances from_name) then
-                 [
-                   errorf ~sm_name:scope from_inst.loc
-                     "instance '%s' not in topology" from_name;
-                 ]
-               else [])
-              @
-              if not (Hashtbl.mem topo_instances to_name) then
-                [
-                  errorf ~sm_name:scope to_inst.loc
-                    "instance '%s' not in topology" to_name;
-                ]
-              else [])
+              check conn.from_port.data.component
+              @ check conn.to_port.data.component)
             d.graph_connections
       | _ -> [])
     members

@@ -167,18 +167,17 @@ let state_annotations (st : Ast.def_state) =
 (** Build an HTML table label for a state with entry/exit actions. *)
 let html_state_label name extras =
   let buf = Buffer.create 128 in
-  Buffer.add_string buf
+  let ppf = Fmt.with_buffer buf in
+  Fmt.pf ppf
     {|<<table border="0" cellborder="0" cellspacing="0" cellpadding="4">|};
-  Buffer.add_string buf (Fmt.str {|<tr><td>%s</td></tr>|} (escape_html name));
-  Buffer.add_string buf {|<tr><td height="2"></td></tr><HR/>|};
+  Fmt.pf ppf {|<tr><td>%s</td></tr>|} (escape_html name);
+  Fmt.pf ppf {|<tr><td height="2"></td></tr><HR/>|};
   List.iter
-    (fun line ->
-      Buffer.add_string buf
-        (Fmt.str
-           {|<tr><td align="left"><font point-size="9">%s</font></td></tr>|}
-           line))
+    (Fmt.pf ppf
+       {|<tr><td align="left"><font point-size="9">%s</font></td></tr>|})
     extras;
-  Buffer.add_string buf {|</table>>|};
+  Fmt.pf ppf {|</table>>|};
+  Fmt.flush ppf ();
   Buffer.contents buf
 
 let emit_leaf ppf ~ind ~prefix (st : Ast.def_state) =

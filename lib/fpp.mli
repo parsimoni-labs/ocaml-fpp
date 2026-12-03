@@ -11,9 +11,15 @@
     {2 Example}
 
     {[
-    let tu = Fpp.parse_file "Led.fpp" in
-    let comp = Fpp.component tu in
-    Printf.printf "Component: %s\n" (Ast.unnode comp.name)
+    let tu =
+      Fpp.parse_string
+        {|port Toggle
+            passive component Led {
+              sync input port toggle: Toggle
+            }|}
+
+    let comp = Fpp.component tu
+    let () = assert (Fpp.Ast.unnode comp.name = "Led")
     ]} *)
 
 module Ast = Ast
@@ -64,8 +70,8 @@ val component_namespace : Ast.translation_unit -> Ast.def_component -> string
     i.e., the "::" separated parent module path. Returns "" if at top level. *)
 
 val require_components : Ast.translation_unit -> Ast.def_component list
-(** [require_components tu] is all components in [tu], raising [Parse_error] if
-    none. *)
+(** [require_components tu] is all components in [tu].
+    @raise Parse_error if there is none. *)
 
 val component : ?name:string -> Ast.translation_unit -> Ast.def_component
 (** [component ?name tu] is the component named [name] in [tu], or the only one.

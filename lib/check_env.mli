@@ -54,8 +54,9 @@ type level =
   | Error  (** Analysis reports errors; warnings promoted to errors. *)
 
 val run_analysis : level -> (unit -> diagnostic list) -> diagnostic list
-(** [run_analysis level f] runs [f ()] if [level] is not [Off]. When [level] is
-    [Error], all diagnostics returned by [f] are promoted to errors. *)
+(** [run_analysis level f] runs [f ()] if [level] is not {!constructor-Off}.
+    When [level] is {!constructor-Error}, all diagnostics returned by [f] are
+    promoted to errors. *)
 
 (** {1:env Name environment}
 

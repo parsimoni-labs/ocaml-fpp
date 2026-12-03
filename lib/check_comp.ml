@@ -236,16 +236,17 @@ let check_telemetry_port_reqs ~scope (comp : Ast.def_component) =
     ]
   else []
 
+(* [comp_errors ~scope comp fmt] is the error [fmt] about [comp]. *)
+let comp_errors ~scope (comp : Ast.def_component) fmt =
+  Fmt.kstr (fun msg -> [ error ~sm_name:scope comp.name.loc msg ]) fmt
+
 (* As fpp-check: a component with containers or records sends its products and
    gets their buffers, synchronously (get) or not (request, answered on recv). *)
-let check_product_port_reqs ~scope (comp : Ast.def_component) =
-  let err fmt =
-    Fmt.kstr (fun msg -> [ error ~sm_name:scope comp.name.loc msg ]) fmt
-  in
+let check_product_ports ~scope (comp : Ast.def_component) =
+  let err fmt = comp_errors ~scope comp fmt in
   let name = comp.name.data in
   let has kind = has_special_port kind comp in
-  let containers = has_containers comp and records = has_records comp in
-  let dp = containers || records in
+  let dp = has_containers comp || has_records comp in
   (if dp && not (has Product_get || has Product_request) then
      err "component '%s' has data products but no product get or request port"
        name
@@ -253,17 +254,27 @@ let check_product_port_reqs ~scope (comp : Ast.def_component) =
   @ (if dp && not (has Product_send) then
        err "component '%s' has data products but no product send port" name
      else [])
-  @ (if has Product_request && not (has Product_recv) then
-       err "component '%s' has a product request port but no product recv port"
-         name
-     else [])
-  @ (if containers && not records then
-       err "component '%s' has containers but no records" name
-     else [])
+  @
+  if has Product_request && not (has Product_recv) then
+    err "component '%s' has a product request port but no product recv port"
+      name
+  else []
+
+(* A component with containers has records, and the converse. *)
+let check_containers_and_records ~scope (comp : Ast.def_component) =
+  let err fmt = comp_errors ~scope comp fmt in
+  let name = comp.name.data in
+  let containers = has_containers comp and records = has_records comp in
+  (if containers && not records then
+     err "component '%s' has containers but no records" name
+   else [])
   @
   if records && not containers then
     err "component '%s' has records but no containers" name
   else []
+
+let check_product_port_reqs ~scope comp =
+  check_product_ports ~scope comp @ check_containers_and_records ~scope comp
 
 let check_port_requirements ~scope (comp : Ast.def_component) =
   let async_diags =
@@ -372,47 +383,45 @@ let check_event_spec ~scope tu_env (ev : Ast.spec_event) =
   | None -> ());
   List.rev !diags
 
+(* Priority and queue full are for async input ports only. *)
+let check_non_async_general ~scope (g : Ast.port_instance_general) =
+  (match g.priority with
+    | Some e ->
+        [ error ~sm_name:scope e.loc "priority not allowed on non-async port" ]
+    | None -> [])
+  @
+  match g.queue_full with
+  | Some qf ->
+      [ error ~sm_name:scope qf.loc "queue full not allowed on non-async port" ]
+  | None -> []
+
+let check_general_port_type ~scope tu_env (g : Ast.port_instance_general) =
+  match g.port with
+  | Some qi ->
+      check_symbol_as_port ~scope tu_env qi
+      @
+      if g.kind = Async_input then
+        check_async_port_type ~scope tu_env qi g.name.data
+      else []
+  | None -> []
+
 let check_general_port_spec ~scope tu_env (comp : Ast.def_component)
     (g : Ast.port_instance_general) =
-  let diags = ref [] in
-  let add_all ds = diags := List.rev_append ds !diags in
-  if g.kind = Async_input && comp.kind = Passive then
-    add_all
-      [
-        error ~sm_name:scope g.name.loc
-          (Fmt.str "async input port '%s' not allowed in passive component"
-             g.name.data);
-      ];
-  (match g.priority with
-  | Some e -> add_all (check_numeric_expr ~scope tu_env e "port priority")
-  | None -> ());
-  (if g.kind <> Async_input then
-     match g.priority with
-     | Some e ->
-         add_all
-           [
-             error ~sm_name:scope e.loc "priority not allowed on non-async port";
-           ]
-     | None -> ());
-  (if g.kind <> Async_input then
-     match g.queue_full with
-     | Some qf ->
-         add_all
-           [
-             error ~sm_name:scope qf.loc
-               "queue full not allowed on non-async port";
-           ]
-     | None -> ());
-  (match g.size with
-  | Some e -> add_all (check_numeric_expr ~scope tu_env e "port array size")
-  | None -> ());
-  (match g.port with
-  | Some qi ->
-      add_all (check_symbol_as_port ~scope tu_env qi);
-      if g.kind = Async_input then
-        add_all (check_async_port_type ~scope tu_env qi g.name.data)
-  | None -> ());
-  List.rev !diags
+  (if g.kind = Async_input && comp.kind = Passive then
+     [
+       error ~sm_name:scope g.name.loc
+         (Fmt.str "async input port '%s' not allowed in passive component"
+            g.name.data);
+     ]
+   else [])
+  @ (match g.priority with
+    | Some e -> check_numeric_expr ~scope tu_env e "port priority"
+    | None -> [])
+  @ (if g.kind <> Async_input then check_non_async_general ~scope g else [])
+  @ (match g.size with
+    | Some e -> check_numeric_expr ~scope tu_env e "port array size"
+    | None -> [])
+  @ check_general_port_type ~scope tu_env g
 
 (* ── Component type definition checks ─────────────────────────────── *)
 
@@ -652,6 +661,36 @@ let check_non_async_special ~scope (s : Ast.port_instance_special) =
       ]
   | None -> []
 
+(* Only a product recv port has an input kind, and it must. *)
+let check_special_input_kind ~scope (s : Ast.port_instance_special) =
+  (if Option.is_some s.input_kind && not (special_port_allows_input_kind s.kind)
+   then
+     [
+       error ~sm_name:scope s.name.loc
+         (Fmt.str "input kind not allowed on %s port"
+            (string_of_special_port_kind s.kind));
+     ]
+   else [])
+  @
+  if Option.is_none s.input_kind && special_port_allows_input_kind s.kind then
+    [
+      error ~sm_name:scope s.name.loc
+        (Fmt.str "%s port requires an input kind (sync, async, or guarded)"
+           (string_of_special_port_kind s.kind));
+    ]
+  else []
+
+(* The framework port type of a special port is defined. *)
+let check_special_port_type ~scope tu_env (s : Ast.port_instance_special) =
+  let fw_name = special_port_type s.kind in
+  if not (resolve_fw_port tu_env fw_name) then
+    [
+      error ~sm_name:scope s.name.loc
+        (Fmt.str "undefined port %s (required for %s port)" fw_name
+           (string_of_special_port_kind s.kind));
+    ]
+  else []
+
 let check_special_port_spec ~scope tu_env (comp : Ast.def_component)
     (s : Ast.port_instance_special) =
   let is_async = match s.input_kind with Some Async -> true | _ -> false in
@@ -666,33 +705,8 @@ let check_special_port_spec ~scope tu_env (comp : Ast.def_component)
               s.name.data);
        ]
      else [])
-  @ (if
-       Option.is_some s.input_kind
-       && not (special_port_allows_input_kind s.kind)
-     then
-       [
-         error ~sm_name:scope s.name.loc
-           (Fmt.str "input kind not allowed on %s port"
-              (string_of_special_port_kind s.kind));
-       ]
-     else [])
-  @ (if Option.is_none s.input_kind && special_port_allows_input_kind s.kind
-     then
-       [
-         error ~sm_name:scope s.name.loc
-           (Fmt.str "%s port requires an input kind (sync, async, or guarded)"
-              (string_of_special_port_kind s.kind));
-       ]
-     else [])
-  @
-  let fw_name = special_port_type s.kind in
-  if not (resolve_fw_port tu_env fw_name) then
-    [
-      error ~sm_name:scope s.name.loc
-        (Fmt.str "undefined port %s (required for %s port)" fw_name
-           (string_of_special_port_kind s.kind));
-    ]
-  else []
+  @ check_special_input_kind ~scope s
+  @ check_special_port_type ~scope tu_env s
 
 let check_constant_def ~scope tu_env comp_types comp_constants
     (c : Ast.def_constant) =

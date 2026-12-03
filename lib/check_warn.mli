@@ -18,6 +18,9 @@ val signal_coverage :
   Check_env.env ->
   Ast.state_machine_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
+(** [signal_coverage ~sm_name env members] is a warning at each leaf state of
+    [members] for each signal of [env] that neither the state nor one of its
+    ancestors handles. It is empty when [env] has no signal. *)
 
 (** {1 Liveness}
 
@@ -30,6 +33,11 @@ val liveness :
   sm_name:string ->
   Ast.state_machine_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
+(** [liveness ~sm_name members] is a warning for each set of two or more leaf
+    states of [members] that is a strongly connected component of the transition
+    graph and from which no leaf state without a successor in that graph can be
+    reached. It is located at the first state of the set by name, and is empty
+    when [members] has at most one leaf state. *)
 
 (** {1 Unused declarations}
 
@@ -41,6 +49,9 @@ val unused_declarations :
   Check_env.env ->
   Ast.state_machine_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
+(** [unused_declarations ~sm_name env members] is a warning for each action,
+    guard and signal of [env] that no transition, choice, initial transition,
+    entry or exit action of [members] references. *)
 
 (** {1 Transition shadowing}
 
@@ -53,6 +64,9 @@ val transition_shadowing :
   sm_name:string ->
   Ast.state_machine_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
+(** [transition_shadowing ~sm_name members] is a warning at each state of
+    [members] for each signal that it handles and that one of its ancestors also
+    handles. *)
 
 (** {1 Guard completeness}
 
@@ -66,6 +80,8 @@ val guard_completeness :
   sm_name:string ->
   Ast.state_machine_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
+(** [guard_completeness ~sm_name members] is a warning for each choice of
+    [members], at any depth, that has no [else] branch. *)
 
 (** {1 Deadlock detection}
 
@@ -79,3 +95,6 @@ val deadlock_states :
   Check_env.env ->
   Ast.state_machine_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
+(** [deadlock_states ~sm_name env members] is a warning for each leaf state of
+    [members] that has no transition and no ancestor with one. It is empty when
+    [env] has no signal. *)

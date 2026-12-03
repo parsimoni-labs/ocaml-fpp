@@ -73,6 +73,19 @@ let check_type_name_with_root ~scope tu_env root_env
   | Ast.Qual qi -> check_as_type_with_root ~scope tu_env root_env qi
   | _ -> []
 
+let rec check_expr_symbol_kinds ~scope ~root_env tu_env (e : Ast.expr Ast.node)
+    =
+  match e.data with
+  | Ast.Ident id ->
+      let qi = Ast.node id.loc (Ast.Unqualified id) in
+      check_as_constant_with_root ~scope tu_env root_env qi
+  | Ast.Paren inner -> check_expr_symbol_kinds ~scope ~root_env tu_env inner
+  | Ast.Unop (_, inner) -> check_expr_symbol_kinds ~scope ~root_env tu_env inner
+  | Ast.Binop (l, _, r) ->
+      check_expr_symbol_kinds ~scope ~root_env tu_env l
+      @ check_expr_symbol_kinds ~scope ~root_env tu_env r
+  | _ -> []
+
 let rec check_symbol_kinds ~scope ~root_env tu_env members =
   List.concat_map
     (fun ann ->
@@ -113,18 +126,6 @@ let rec check_symbol_kinds ~scope ~root_env tu_env members =
             ~root_env sub_env m.members
       | _ -> [])
     members
-
-and check_expr_symbol_kinds ~scope ~root_env tu_env (e : Ast.expr Ast.node) =
-  match e.data with
-  | Ast.Ident id ->
-      let qi = Ast.node id.loc (Ast.Unqualified id) in
-      check_as_constant_with_root ~scope tu_env root_env qi
-  | Ast.Paren inner -> check_expr_symbol_kinds ~scope ~root_env tu_env inner
-  | Ast.Unop (_, inner) -> check_expr_symbol_kinds ~scope ~root_env tu_env inner
-  | Ast.Binop (l, _, r) ->
-      check_expr_symbol_kinds ~scope ~root_env tu_env l
-      @ check_expr_symbol_kinds ~scope ~root_env tu_env r
-  | _ -> []
 
 (* ── Dependency cycle detection ────────────────────────────────────── *)
 

@@ -2,6 +2,8 @@
 
 (using menhir 2.1)
 
+(using mdx 0.4)
+
 (name fpp)
 
 (generate_opam_files true)
@@ -33,6 +35,7 @@
   console
   conf-graphviz
   (alcotest :with-test)
+  (mdx :with-test)
   (memtrace :with-test)
   (logs :with-test)
   (lwt :with-test)

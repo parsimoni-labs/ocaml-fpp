@@ -6,6 +6,7 @@
 
     {1:kinds Symbol kinds} *)
 
+(** The kind of a symbol in the TU namespace. *)
 type symbol_kind =
   | Type
   | Constant
@@ -15,7 +16,7 @@ type symbol_kind =
   | Topology
   | State_machine
   | Module
-  | Interface  (** The kind of a symbol in the TU namespace. *)
+  | Interface
 
 val string_of_symbol_kind : symbol_kind -> string
 (** [string_of_symbol_kind k] is the human-readable name of [k]. *)
@@ -123,6 +124,7 @@ val check_type_name :
 
 (** {1:eval Expression evaluation} *)
 
+(** The value of a constant expression. *)
 type eval_result =
   | Int of int
   | Float of float
@@ -130,7 +132,7 @@ type eval_result =
   | Bool of bool
   | Array of eval_result list
   | Struct of (string * eval_result) list
-  | Unknown  (** Result of constant expression evaluation. *)
+  | Unknown  (** A value that cannot be computed. *)
 
 val eval_expr :
   scope:string ->
@@ -201,13 +203,11 @@ val is_float_type_resolved : tu_env -> Ast.type_name Ast.node -> bool
 val count_format_repls : string -> int
 (** [count_format_repls s] counts the number of replacement fields in [s]. *)
 
+(** The kind of a format specifier. *)
 type format_spec_kind =
-  | Default
-  | Integer
-  | Float of int option
-      (** Format specifier kind: default (['{}'] — any numeric), integer (['d'],
-          ['x'], ['o']), or float (['e'], ['f'], ['g'], optionally with
-          precision). *)
+  | Default  (** [{}], for any numeric type. *)
+  | Integer  (** [d], [x] or [o]. *)
+  | Float of int option  (** [e], [f] or [g], with an optional precision. *)
 
 val extract_format_spec : string -> format_spec_kind
 (** [extract_format_spec fmt] returns the kind of the first format specifier

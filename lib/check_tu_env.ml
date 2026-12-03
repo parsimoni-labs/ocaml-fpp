@@ -93,20 +93,21 @@ let rec merge_modules members =
       | _ -> Some member)
     members
 
+(** [add_symbol ~path kind id env] is [env] where [id], defined in the module
+    [path], is also a symbol of kind [kind]. *)
+let add_symbol ~path kind (id : Ast.ident Ast.node) env =
+  let s = { kind; loc = id.loc; full_name = path ^ id.data } in
+  let prev = Option.value ~default:[] (SMap.find_opt id.data env.symbols) in
+  { env with symbols = SMap.add id.data (s :: prev) env.symbols }
+
+let add_type_symbol ~path (id : Ast.ident Ast.node) env =
+  let env = add_symbol ~path Type id env in
+  { env with types = SMap.add id.data (Type, id.loc) env.types }
+
 let rec build_env ~path members =
   List.fold_left
     (fun env ann ->
-      let add kind (id : Ast.ident Ast.node) env =
-        let s = { kind; loc = id.loc; full_name = path ^ id.data } in
-        let prev =
-          Option.value ~default:[] (SMap.find_opt id.data env.symbols)
-        in
-        { env with symbols = SMap.add id.data (s :: prev) env.symbols }
-      in
-      let add_type (id : Ast.ident Ast.node) env =
-        let env = add Type id env in
-        { env with types = SMap.add id.data (Type, id.loc) env.types }
-      in
+      let add = add_symbol ~path and add_type = add_type_symbol ~path in
       match (Ast.unannotate ann).Ast.data with
       | Ast.Def_abs_type t -> add_type t.name env
       | Ast.Def_alias_type t ->
@@ -451,6 +452,51 @@ let eval_subscript_access ~scope arr_val idx_val arr_loc idx_loc diags =
 
 let eval_visiting = Hashtbl.create 16
 
+let eval_binop ~scope loc op lv rv diags =
+  match (lv, rv) with
+  | Int a, Int b -> (
+      match op with
+      | Ast.Add -> (Int (a + b), diags)
+      | Ast.Sub -> (Int (a - b), diags)
+      | Ast.Mul -> (Int (a * b), diags)
+      | Ast.Div ->
+          if b = 0 then
+            ( Unknown,
+              diags
+              @ [ error ~sm_name:scope loc "division by zero in constant" ] )
+          else (Int (a / b), diags))
+  | Float a, Float b -> (
+      match op with
+      | Ast.Add -> (Float (a +. b), diags)
+      | Ast.Sub -> (Float (a -. b), diags)
+      | Ast.Mul -> (Float (a *. b), diags)
+      | Ast.Div -> (Float (a /. b), diags))
+  | Int a, Float b -> (
+      match op with
+      | Ast.Add -> (Float (Float.of_int a +. b), diags)
+      | Ast.Sub -> (Float (Float.of_int a -. b), diags)
+      | Ast.Mul -> (Float (Float.of_int a *. b), diags)
+      | Ast.Div -> (Float (Float.of_int a /. b), diags))
+  | Float a, Int b -> (
+      match op with
+      | Ast.Add -> (Float (a +. Float.of_int b), diags)
+      | Ast.Sub -> (Float (a -. Float.of_int b), diags)
+      | Ast.Mul -> (Float (a *. Float.of_int b), diags)
+      | Ast.Div ->
+          if b = 0 then
+            ( Unknown,
+              diags
+              @ [ error ~sm_name:scope loc "division by zero in constant" ] )
+          else (Float (a /. Float.of_int b), diags))
+  | String _, _ | _, String _ ->
+      ( Unknown,
+        diags
+        @ [
+            error ~sm_name:scope loc
+              "invalid arithmetic operation on string type";
+          ] )
+  | _ -> (Unknown, diags)
+
 let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
   match e.data with
   | Ast.Literal (Ast.Int s) -> (
@@ -583,51 +629,6 @@ and eval_qual_or_dot ~scope tu_env loc inner field =
       | None ->
           let v, diags = eval_expr ~scope tu_env inner in
           eval_dot_access ~scope loc v field diags)
-
-and eval_binop ~scope loc op lv rv diags =
-  match (lv, rv) with
-  | Int a, Int b -> (
-      match op with
-      | Ast.Add -> (Int (a + b), diags)
-      | Ast.Sub -> (Int (a - b), diags)
-      | Ast.Mul -> (Int (a * b), diags)
-      | Ast.Div ->
-          if b = 0 then
-            ( Unknown,
-              diags
-              @ [ error ~sm_name:scope loc "division by zero in constant" ] )
-          else (Int (a / b), diags))
-  | Float a, Float b -> (
-      match op with
-      | Ast.Add -> (Float (a +. b), diags)
-      | Ast.Sub -> (Float (a -. b), diags)
-      | Ast.Mul -> (Float (a *. b), diags)
-      | Ast.Div -> (Float (a /. b), diags))
-  | Int a, Float b -> (
-      match op with
-      | Ast.Add -> (Float (Float.of_int a +. b), diags)
-      | Ast.Sub -> (Float (Float.of_int a -. b), diags)
-      | Ast.Mul -> (Float (Float.of_int a *. b), diags)
-      | Ast.Div -> (Float (Float.of_int a /. b), diags))
-  | Float a, Int b -> (
-      match op with
-      | Ast.Add -> (Float (a +. Float.of_int b), diags)
-      | Ast.Sub -> (Float (a -. Float.of_int b), diags)
-      | Ast.Mul -> (Float (a *. Float.of_int b), diags)
-      | Ast.Div ->
-          if b = 0 then
-            ( Unknown,
-              diags
-              @ [ error ~sm_name:scope loc "division by zero in constant" ] )
-          else (Float (a /. Float.of_int b), diags))
-  | String _, _ | _, String _ ->
-      ( Unknown,
-        diags
-        @ [
-            error ~sm_name:scope loc
-              "invalid arithmetic operation on string type";
-          ] )
-  | _ -> (Unknown, diags)
 
 let check_expr ~scope tu_env (e : Ast.expr Ast.node) =
   let _, diags = eval_expr ~scope tu_env e in

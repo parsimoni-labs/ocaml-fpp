@@ -209,6 +209,160 @@ let dedup_instances members =
 let rec part_names t =
   List.concat_map (fun p -> p.full_name :: part_names p) t.parts
 
+(** [errorf error loc fmt] reports the message [fmt] at [loc] to [error]. *)
+let errorf error loc fmt = Fmt.kstr (error loc) fmt
+
+let interface_instance env (qi : Ast.qual_ident Ast.node) =
+  symbol ~want:[ Instance; Topology ] env qi.data
+
+(** [port_of_topology ctx error ~inner loc name port] is the instance port that
+    the port [port] of the topology [name] stands for. [inner] is the names of
+    the topologies and instances in scope. *)
+let port_of_topology ctx error ~inner loc name port =
+  match Hashtbl.find_opt ctx.expanded name with
+  | _ when not (List.mem name inner) ->
+      errorf error loc "instance '%s' not in topology" name;
+      None
+  | None -> None
+  | Some t -> (
+      let alias =
+        List.find_map
+          (fun (ann : Ast.topology_member Ast.node Ast.annotated) ->
+            match (Ast.unannotate ann).Ast.data with
+            | Ast.Port p when p.name.data = port -> Some p.port.data
+            | _ -> None)
+          t.own
+      in
+      match alias with
+      | Some _ -> alias
+      | None ->
+          errorf error loc "'%s' is not a port of topology '%s'" port name;
+          None)
+
+(** [resolve_port_id ctx env error ~inner p] is [p], [instance.port] or
+    [topology.port], as a port of an instance named by its full name. *)
+let resolve_port_id ctx env error ~inner (p : Ast.port_instance_id Ast.node) =
+  let qi = p.data.component in
+  match interface_instance env qi with
+  | Some { kind = Instance; full_name; _ } ->
+      let pid_component =
+        { qi with data = qual_ident_of_name qi.loc full_name }
+      in
+      Some { p with data = { p.data with component = pid_component } }
+  | Some { kind = Topology; full_name; _ } ->
+      Option.map
+        (fun (target : Ast.port_instance_id) ->
+          let at_use (n : _ Ast.node) = { n with Ast.loc = qi.loc } in
+          let data =
+            {
+              Ast.component = at_use target.component;
+              port = at_use target.port;
+            }
+          in
+          { p with data })
+        (port_of_topology ctx error ~inner p.loc full_name p.data.port.data)
+  | _ -> Some p
+
+let resolve_connection env ~port
+    ((pre, n, post) : Ast.connection Ast.node Ast.annotated) =
+  let c = n.Ast.data in
+  match (port c.from_port, port c.to_port) with
+  | Some conn_from_port, Some conn_to_port ->
+      let data =
+        {
+          c with
+          from_port = conn_from_port;
+          to_port = conn_to_port;
+          from_index = Option.map (reduce env) c.from_index;
+          to_index = Option.map (reduce env) c.to_index;
+        }
+      in
+      Some (pre, { n with data }, post)
+  | _ -> None
+
+let channel env (qi : Ast.qual_ident Ast.node) =
+  match qi.data with
+  | Ast.Qualified (inst, name) ->
+      { qi with data = Ast.Qualified (qualify env Instance inst, name) }
+  | Ast.Unqualified _ -> qi
+
+let qualify_packet_set env (ps : Ast.spec_tlm_packet_set) =
+  let packet_member ((pre, n, post) as member) =
+    match n.Ast.data with
+    | Ast.Packet p ->
+        let packet_channels = List.map (channel env) p.channels in
+        let data = Ast.Packet { p with channels = packet_channels } in
+        (pre, { n with data }, post)
+    | Ast.Include _ -> member
+  in
+  let packet_set_members = List.map packet_member ps.members in
+  let packet_set_omit = List.map (channel env) ps.omit in
+  { ps with members = packet_set_members; omit = packet_set_omit }
+
+(** [own_member env error ~port seen_ports member] is [member] with full names
+    for its instances and ports, or [None] when it is an import, names no
+    instance, or is a duplicate of a port in [seen_ports]. *)
+let own_member env error ~port seen_ports
+    ((pre, (n : Ast.topology_member Ast.node), post) as member) =
+  let some (data : Ast.topology_member) =
+    Some (pre, { n with Ast.data }, post)
+  in
+  let qualify_instance = qualify env Instance in
+  match n.Ast.data with
+  | Ast.Top_import _ -> None
+  | Ast.Comp_instance ci -> (
+      match interface_instance env ci.instance with
+      | Some { kind = Instance; _ } ->
+          let ci_instance = qualify_instance ci.instance in
+          some (Ast.Comp_instance { ci with instance = ci_instance })
+      | _ -> None)
+  | Ast.Connection_graph (Direct g) ->
+      let graph_connections =
+        List.filter_map (resolve_connection env ~port) g.graph_connections
+      in
+      some (Ast.Connection_graph (Direct { g with graph_connections }))
+  | Ast.Connection_graph (Pattern p) ->
+      let pattern_source = qualify_instance p.pattern_source in
+      let pattern_targets = List.map qualify_instance p.pattern_targets in
+      some
+        (Ast.Connection_graph
+           (Pattern { p with pattern_source; pattern_targets }))
+  | Ast.Tlm_packet_set ps ->
+      some (Ast.Tlm_packet_set (qualify_packet_set env ps))
+  | Ast.Port p ->
+      let name = p.name.data in
+      if Hashtbl.mem seen_ports name then (
+        errorf error p.name.loc "duplicate topology port '%s'" name;
+        None)
+      else (
+        Hashtbl.replace seen_ports name ();
+        Option.bind (port p.port) (fun tp_port ->
+            some (Ast.Port { p with port = tp_port })))
+  | Ast.Include _ -> Some member
+
+(** [instance_env ctx members own] is the root environment of [ctx] where each
+    instance of [members], or connected in [own], is found by its full name, and
+    its component by the same name. *)
+let instance_env ctx members own =
+  List.fold_left
+    (fun env full ->
+      match instance ctx full with
+      | None -> env
+      | Some (i, comp) ->
+          let inst_component =
+            Ast.node i.component.loc
+              (Ast.Unqualified (Ast.node i.component.loc full))
+          in
+          {
+            env with
+            instances =
+              SMap.add full { i with component = inst_component } env.instances;
+            components = SMap.add full comp env.components;
+          })
+    { ctx.root with instances = SMap.empty }
+    (instance_names members |> List.map fst
+    |> List.append (connected_instances own))
+
 let rec expand ctx full env (topo : Ast.def_topology) =
   match Hashtbl.find_opt ctx.expanded full with
   | Some t -> t
@@ -221,17 +375,30 @@ let rec expand ctx full env (topo : Ast.def_topology) =
 
 and expand_members ctx full env topo =
   let errors = ref [] in
-  let errorf loc fmt =
-    Fmt.kstr (fun msg -> errors := (loc, msg) :: !errors) fmt
+  let error loc msg = errors := (loc, msg) :: !errors in
+  let parts = expand_parts ctx env error topo in
+  let inner = List.concat_map (fun p -> p.full_name :: part_names p) parts in
+  let port = resolve_port_id ctx env error ~inner in
+  let seen_ports = Hashtbl.create 8 in
+  let own =
+    List.filter_map (own_member env error ~port seen_ports) topo.Ast.members
   in
-  let interface_instance (qi : Ast.qual_ident Ast.node) =
-    symbol ~want:[ Instance; Topology ] env qi.data
+  let members =
+    dedup_instances
+      (List.concat_map (fun p -> public_members p.members) parts @ own)
   in
+  let env = instance_env ctx members own in
+  let errors = List.rev !errors in
+  { topo; full_name = full; own; members; parts; env; errors }
+
+(** [expand_parts ctx env error topo] is the expansions of the topologies that
+    [topo] contains directly, each once. *)
+and expand_parts ctx env error topo =
   let part (qi : Ast.qual_ident Ast.node) =
-    match interface_instance qi with
+    match interface_instance env qi with
     | Some { kind = Topology; full_name; _ } ->
         if List.mem full_name ctx.expanding then (
-          errorf qi.loc "topology '%s' contains itself" full_name;
+          errorf error qi.loc "topology '%s' contains itself" full_name;
           None)
         else
           Option.map
@@ -240,176 +407,20 @@ and expand_members ctx full env topo =
     | _ -> None
   in
   let seen = Hashtbl.create 8 in
-  let parts =
-    List.filter_map
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Comp_instance { instance = qi; _ } | Ast.Top_import qi -> (
-            match part qi with
-            | Some (loc, t) when Hashtbl.mem seen t.full_name ->
-                errorf loc "duplicate instance '%s' in topology" t.full_name;
-                None
-            | Some (_, t) ->
-                Hashtbl.replace seen t.full_name ();
-                Some t
-            | None -> None)
-        | _ -> None)
-      topo.Ast.members
-  in
-  let inner = List.concat_map (fun p -> p.full_name :: part_names p) parts in
-  (* [instance.port], or [topology.port] for a port of one of the parts *)
-  let port_of_topology loc name port =
-    match Hashtbl.find_opt ctx.expanded name with
-    | _ when not (List.mem name inner) ->
-        errorf loc "instance '%s' not in topology" name;
-        None
-    | None -> None
-    | Some t -> (
-        let alias =
-          List.find_map
-            (fun (ann : Ast.topology_member Ast.node Ast.annotated) ->
-              match (Ast.unannotate ann).Ast.data with
-              | Ast.Port p when p.name.data = port -> Some p.port.data
-              | _ -> None)
-            t.own
-        in
-        match alias with
-        | Some _ -> alias
-        | None ->
-            errorf loc "'%s' is not a port of topology '%s'" port name;
-            None)
-  in
-  let port (p : Ast.port_instance_id Ast.node) =
-    let qi = p.data.component in
-    match interface_instance qi with
-    | Some { kind = Instance; full_name; _ } ->
-        let pid_component =
-          { qi with data = qual_ident_of_name qi.loc full_name }
-        in
-        Some { p with data = { p.data with component = pid_component } }
-    | Some { kind = Topology; full_name; _ } ->
-        Option.map
-          (fun (target : Ast.port_instance_id) ->
-            let at_use (n : _ Ast.node) = { n with Ast.loc = qi.loc } in
-            let data =
-              {
-                Ast.component = at_use target.component;
-                port = at_use target.port;
-              }
-            in
-            { p with data })
-          (port_of_topology p.loc full_name p.data.port.data)
-    | _ -> Some p
-  in
-  let connection ((pre, n, post) : Ast.connection Ast.node Ast.annotated) =
-    let c = n.Ast.data in
-    match (port c.from_port, port c.to_port) with
-    | Some conn_from_port, Some conn_to_port ->
-        let data =
-          {
-            c with
-            from_port = conn_from_port;
-            to_port = conn_to_port;
-            from_index = Option.map (reduce env) c.from_index;
-            to_index = Option.map (reduce env) c.to_index;
-          }
-        in
-        Some (pre, { n with data }, post)
-    | _ -> None
-  in
-  let qualify_instance = qualify env Instance in
-  let channel (qi : Ast.qual_ident Ast.node) =
-    match qi.data with
-    | Ast.Qualified (inst, name) ->
-        { qi with data = Ast.Qualified (qualify_instance inst, name) }
-    | Ast.Unqualified _ -> qi
-  in
-  let packet_member ((pre, n, post) as member) =
-    match n.Ast.data with
-    | Ast.Packet p ->
-        let packet_channels = List.map channel p.channels in
-        let data = Ast.Packet { p with channels = packet_channels } in
-        (pre, { n with data }, post)
-    | Ast.Include _ -> member
-  in
-  let seen_ports = Hashtbl.create 8 in
-  let own =
-    List.filter_map
-      (fun ((pre, (n : Ast.topology_member Ast.node), post) as member) ->
-        let some (data : Ast.topology_member) =
-          Some (pre, { n with Ast.data }, post)
-        in
-        match n.Ast.data with
-        | Ast.Top_import _ -> None
-        | Ast.Comp_instance ci -> (
-            match interface_instance ci.instance with
-            | Some { kind = Instance; _ } ->
-                let ci_instance = qualify_instance ci.instance in
-                some (Ast.Comp_instance { ci with instance = ci_instance })
-            | _ -> None)
-        | Ast.Connection_graph (Direct g) ->
-            let graph_connections =
-              List.filter_map connection g.graph_connections
-            in
-            some (Ast.Connection_graph (Direct { g with graph_connections }))
-        | Ast.Connection_graph (Pattern p) ->
-            let pattern_source = qualify_instance p.pattern_source in
-            let pattern_targets = List.map qualify_instance p.pattern_targets in
-            some
-              (Ast.Connection_graph
-                 (Pattern { p with pattern_source; pattern_targets }))
-        | Ast.Tlm_packet_set ps ->
-            let packet_set_members = List.map packet_member ps.members in
-            let packet_set_omit = List.map channel ps.omit in
-            some
-              (Ast.Tlm_packet_set
-                 {
-                   ps with
-                   members = packet_set_members;
-                   omit = packet_set_omit;
-                 })
-        | Ast.Port p ->
-            let name = p.name.data in
-            if Hashtbl.mem seen_ports name then (
-              errorf p.name.loc "duplicate topology port '%s'" name;
-              None)
-            else (
-              Hashtbl.replace seen_ports name ();
-              Option.bind (port p.port) (fun tp_port ->
-                  some (Ast.Port { p with port = tp_port })))
-        | Ast.Include _ -> Some member)
-      topo.Ast.members
-  in
-  let members =
-    dedup_instances
-      (List.concat_map (fun p -> public_members p.members) parts @ own)
-  in
-  (* An instance is found by its full name in [env], and its component by the
-     same name. *)
-  let env =
-    List.fold_left
-      (fun env full ->
-        match instance ctx full with
-        | None -> env
-        | Some (i, comp) ->
-            let inst_component =
-              Ast.node i.component.loc
-                (Ast.Unqualified (Ast.node i.component.loc full))
-            in
-            {
-              env with
-              instances =
-                SMap.add full
-                  { i with component = inst_component }
-                  env.instances;
-              components = SMap.add full comp env.components;
-            })
-      { ctx.root with instances = SMap.empty }
-      (instance_names members |> List.map fst
-      |> List.append (connected_instances own))
-  in
-  let errors = List.rev !errors in
-  { topo; full_name = full; own; members; parts; env; errors }
+  List.filter_map
+    (fun ann ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Comp_instance { instance = qi; _ } | Ast.Top_import qi -> (
+          match part qi with
+          | Some (loc, t) when Hashtbl.mem seen t.full_name ->
+              errorf error loc "duplicate instance '%s' in topology" t.full_name;
+              None
+          | Some (_, t) ->
+              Hashtbl.replace seen t.full_name ();
+              Some t
+          | None -> None)
+      | _ -> None)
+    topo.Ast.members
 
 (* ── Entry points ──────────────────────────────────────────────────── *)
 
@@ -669,8 +680,106 @@ let lowest ~size used =
   in
   go 0
 
+(* Reports each number used more than once by the connections [at] at port
+   [p]. *)
+let check_duplicate_numbers error (p, at) =
+  let ns = used at p in
+  List.iter
+    (fun n ->
+      if List.length (List.filter (( = ) n) ns) > 1 then
+        errorf error (List.hd at).loc "duplicate port number %d at %s.%s" n
+          (fst p) (snd p))
+    (List.sort_uniq Int.compare ns)
+
+(** [match_pairs error (p1, m1) (p2, m2)] pairs each connection of [m1], at port
+    [p1], with the connection of [m2], at port [p2], that goes to the same
+    instance. It reports the connections with no match or several. *)
+let match_pairs error (p1, m1) (p2, m2) =
+  let inst = fst p1 in
+  let pairs =
+    List.filter_map
+      (fun c1 ->
+        let other = other_instance p1 c1 in
+        match List.filter (fun c2 -> other_instance p2 c2 = other) m2 with
+        | [ c2 ] -> Some (c1, c2)
+        | [] ->
+            errorf error c1.loc "no match for this connection at port %s.%s"
+              inst (snd p2);
+            None
+        | _ ->
+            errorf error c1.loc
+              "several connections at port %s.%s match this one" inst (snd p2);
+            None)
+      m1
+  in
+  List.iter
+    (fun c2 ->
+      if not (List.exists (fun (_, c) -> c == c2) pairs) then
+        errorf error c2.loc "no match for this connection at port %s.%s" inst
+          (snd p1))
+    m2;
+  pairs
+
+(** [copy_numbers error items p1 p2 pairs] gives each pair of [pairs] numbered
+    at one end only the same number at the other, and is the pairs numbered at
+    neither end. *)
+let copy_numbers error items p1 p2 pairs =
+  let inst = fst p1 in
+  List.filter
+    (fun (c1, c2) ->
+      match (at_end p1 c1, at_end p2 c2) with
+      | Some (Some n1, _), Some (Some n2, _) ->
+          if n1 <> n2 then
+            errorf error c1.loc
+              "port numbers %d at %s.%s and %d at %s.%s do not match" n1 inst
+              (snd p1) n2 inst (snd p2);
+          false
+      | Some (Some n, _), Some (None, set) ->
+          if List.mem n (used items p2) then
+            errorf error c2.loc "port number %d is already used at %s.%s" n inst
+              (snd p2)
+          else set n;
+          false
+      | Some (None, set), Some (Some n, _) ->
+          if List.mem n (used items p1) then
+            errorf error c1.loc "port number %d is already used at %s.%s" n inst
+              (snd p1)
+          else set n;
+          false
+      | _ -> true)
+    pairs
+
+(** [number_lowest env error items p1 p2 pairs] gives both ends of each pair of
+    [pairs], in the order of {!compare_items}, the lowest number free at [p1]
+    and [p2]. *)
+let number_lowest env error items p1 p2 pairs =
+  let inst = fst p1 in
+  let size = min (port_size env p1) (port_size env p2) in
+  List.iter
+    (fun (c1, c2) ->
+      match lowest ~size (used items p1 @ used items p2) with
+      | Some n -> (
+          match (at_end p1 c1, at_end p2 c2) with
+          | Some (_, s1), Some (_, s2) ->
+              s1 n;
+              s2 n
+          | _ -> ())
+      | None ->
+          errorf error c1.loc "no port number available at %s.%s and %s.%s" inst
+            (snd p1) inst (snd p2))
+    (List.stable_sort (fun (a, _) (b, _) -> compare_items a b) pairs)
+
+(** [number_matching env error items p1 p2] numbers the connections of [items]
+    at the ports [p1] and [p2] of [match p1 with p2]. *)
+let number_matching env error items p1 p2 =
+  let at p = List.filter (fun i -> at_end p i <> None) items in
+  let at1 = at p1 and at2 = at p2 in
+  List.iter (check_duplicate_numbers error) [ (p1, at1); (p2, at2) ];
+  let matched = List.filter (fun i -> not i.unmatched) in
+  let pairs = match_pairs error (p1, matched at1) (p2, matched at2) in
+  number_lowest env error items p1 p2 (copy_numbers error items p1 p2 pairs)
+
 let matched_numbering env members items error =
-  let errorf loc fmt = Fmt.kstr (error loc) fmt in
   List.iter
     (fun (inst, _) ->
       match SMap.find_opt inst env.components with
@@ -680,96 +789,8 @@ let matched_numbering env members items error =
             (fun ann ->
               match (Ast.unannotate ann).Ast.data with
               | Ast.Spec_port_matching m ->
-                  let p1 = (inst, m.port1.data) and p2 = (inst, m.port2.data) in
-                  let at p = List.filter (fun i -> at_end p i <> None) items in
-                  let at1 = at p1 and at2 = at p2 in
-                  List.iter
-                    (fun (p, at) ->
-                      let ns = used at p in
-                      List.iter
-                        (fun n ->
-                          if List.length (List.filter (( = ) n) ns) > 1 then
-                            errorf (List.hd at).loc
-                              "duplicate port number %d at %s.%s" n (fst p)
-                              (snd p))
-                        (List.sort_uniq Int.compare ns))
-                    [ (p1, at1); (p2, at2) ];
-                  let m1 = List.filter (fun i -> not i.unmatched) at1 in
-                  let m2 = List.filter (fun i -> not i.unmatched) at2 in
-                  let pairs =
-                    List.filter_map
-                      (fun c1 ->
-                        let other = other_instance p1 c1 in
-                        match
-                          List.filter
-                            (fun c2 -> other_instance p2 c2 = other)
-                            m2
-                        with
-                        | [ c2 ] -> Some (c1, c2)
-                        | [] ->
-                            errorf c1.loc
-                              "no match for this connection at port %s.%s" inst
-                              (snd p2);
-                            None
-                        | _ ->
-                            errorf c1.loc
-                              "several connections at port %s.%s match this one"
-                              inst (snd p2);
-                            None)
-                      m1
-                  in
-                  List.iter
-                    (fun c2 ->
-                      if not (List.exists (fun (_, c) -> c == c2) pairs) then
-                        errorf c2.loc
-                          "no match for this connection at port %s.%s" inst
-                          (snd p1))
-                    m2;
-                  let size = min (port_size env p1) (port_size env p2) in
-                  let unnumbered =
-                    List.filter
-                      (fun (c1, c2) ->
-                        match (at_end p1 c1, at_end p2 c2) with
-                        | Some (Some n1, _), Some (Some n2, _) ->
-                            if n1 <> n2 then
-                              errorf c1.loc
-                                "port numbers %d at %s.%s and %d at %s.%s do \
-                                 not match"
-                                n1 inst (snd p1) n2 inst (snd p2);
-                            false
-                        | Some (Some n, _), Some (None, set) ->
-                            if List.mem n (used items p2) then
-                              errorf c2.loc
-                                "port number %d is already used at %s.%s" n inst
-                                (snd p2)
-                            else set n;
-                            false
-                        | Some (None, set), Some (Some n, _) ->
-                            if List.mem n (used items p1) then
-                              errorf c1.loc
-                                "port number %d is already used at %s.%s" n inst
-                                (snd p1)
-                            else set n;
-                            false
-                        | _ -> true)
-                      pairs
-                  in
-                  List.iter
-                    (fun (c1, c2) ->
-                      match lowest ~size (used items p1 @ used items p2) with
-                      | Some n -> (
-                          match (at_end p1 c1, at_end p2 c2) with
-                          | Some (_, s1), Some (_, s2) ->
-                              s1 n;
-                              s2 n
-                          | _ -> ())
-                      | None ->
-                          errorf c1.loc
-                            "no port number available at %s.%s and %s.%s" inst
-                            (snd p1) inst (snd p2))
-                    (List.stable_sort
-                       (fun (a, _) (b, _) -> compare_items a b)
-                       unnumbered)
+                  number_matching env error items (inst, m.port1.data)
+                    (inst, m.port2.data)
               | _ -> ())
             comp.members)
     (instance_names members)
