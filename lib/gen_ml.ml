@@ -48,13 +48,13 @@ let constructor_name s = String.capitalize_ascii s
 
 let ocaml_type_of_fpp_type ?(type_env = []) (tn : Ast.type_name) =
   match tn with
-  | Type_bool -> "bool"
-  | Type_int (I8 | I16 | U8 | U16) -> "int"
-  | Type_int (I32 | U32) -> "int32"
-  | Type_int (I64 | U64) -> "int64"
-  | Type_float (F32 | F64) -> "float"
-  | Type_string _ -> "string"
-  | Type_qual qi -> (
+  | Bool -> "bool"
+  | Int (I8 | I16 | U8 | U16) -> "int"
+  | Int (I32 | U32) -> "int32"
+  | Int (I64 | U64) -> "int64"
+  | Float (F32 | F64) -> "float"
+  | String _ -> "string"
+  | Qual qi -> (
       let name = Ast.qual_ident_to_string qi.data in
       match List.assoc_opt name type_env with
       | Some t -> t
@@ -144,7 +144,7 @@ let collect_actions members =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_action a -> Some a
+      | Ast.Def_action a -> Some a
       | _ -> None)
     members
 
@@ -152,7 +152,7 @@ let collect_guards members =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_guard g -> Some g
+      | Ast.Def_guard g -> Some g
       | _ -> None)
     members
 
@@ -160,7 +160,7 @@ let collect_signals members =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_signal s -> Some s
+      | Ast.Def_signal s -> Some s
       | _ -> None)
     members
 
@@ -168,7 +168,7 @@ let collect_choices members =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_choice c -> Some c
+      | Ast.Def_choice c -> Some c
       | _ -> None)
     members
 
@@ -176,49 +176,47 @@ let collect_initial members =
   List.find_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_initial i -> Some i
+      | Ast.Initial i -> Some i
       | _ -> None)
     members
 
 let state_initial (st : Ast.def_state) =
   List.find_map
-    (fun ann ->
+    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_initial te -> Some te
+      | Ast.Initial te -> Some te
       | _ -> None)
-    st.state_members
+    st.members
 
 let state_entry_actions (st : Ast.def_state) =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_entry acts -> acts
+      | Ast.Entry acts -> acts
       | _ -> [])
-    st.state_members
+    st.members
 
 let state_exit_actions (st : Ast.def_state) =
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.State_exit acts -> acts
-      | _ -> [])
-    st.state_members
+      match (Ast.unannotate ann).Ast.data with Ast.Exit acts -> acts | _ -> [])
+    st.members
 
 let state_transitions (st : Ast.def_state) =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_transition tr -> Some tr
+      | Ast.Transition tr -> Some tr
       | _ -> None)
-    st.state_members
+    st.members
 
 let state_choices (st : Ast.def_state) =
   List.filter_map
-    (fun ann ->
+    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_def_choice c -> Some c
+      | Ast.Def_choice c -> Some c
       | _ -> None)
-    st.state_members
+    st.members
 
 let target_name (qi : Ast.qual_ident Ast.node) =
   match qi.data with
@@ -247,9 +245,7 @@ let rec collect_all_choices_from_states states =
     states
 
 let is_choice all_choices name =
-  List.exists
-    (fun (c : Ast.def_choice) -> c.choice_name.data = name)
-    all_choices
+  List.exists (fun (c : Ast.def_choice) -> c.name.data = name) all_choices
 
 type resolved = Leaf of string | Choice of string
 
@@ -259,9 +255,7 @@ let rec resolve_target all_states all_choices tgt =
   if is_choice all_choices tgt then Choice tgt
   else
     match
-      List.find_opt
-        (fun (st : Ast.def_state) -> st.state_name.data = tgt)
-        all_states
+      List.find_opt (fun (st : Ast.def_state) -> st.name.data = tgt) all_states
     with
     | None -> Leaf tgt
     | Some st -> (
@@ -270,14 +264,14 @@ let rec resolve_target all_states all_choices tgt =
         else
           match state_initial st with
           | Some te ->
-              let sub = target_name te.data.trans_target in
+              let sub = target_name te.data.target in
               (* Scope to children to avoid infinite loops when parent and
                  child share the same name (state shadowing). *)
               let child_states = List.concat_map collect_all_states children in
               resolve_target child_states all_choices sub
           | None -> (
               match children with
-              | child :: _ -> Leaf child.state_name.data
+              | child :: _ -> Leaf child.name.data
               | [] -> Leaf tgt))
 
 (** Like {!resolve_target} but also collects the initial-transition actions
@@ -286,9 +280,7 @@ let rec resolve_target_with_actions all_states all_choices tgt =
   if is_choice all_choices tgt then (Choice tgt, [])
   else
     match
-      List.find_opt
-        (fun (st : Ast.def_state) -> st.state_name.data = tgt)
-        all_states
+      List.find_opt (fun (st : Ast.def_state) -> st.name.data = tgt) all_states
     with
     | None -> (Leaf tgt, [])
     | Some st -> (
@@ -297,15 +289,15 @@ let rec resolve_target_with_actions all_states all_choices tgt =
         else
           match state_initial st with
           | Some te ->
-              let sub = target_name te.data.trans_target in
+              let sub = target_name te.data.target in
               let child_states = List.concat_map collect_all_states children in
               let resolved, deeper_acts =
                 resolve_target_with_actions child_states all_choices sub
               in
-              (resolved, te.data.trans_actions @ deeper_acts)
+              (resolved, te.data.actions @ deeper_acts)
           | None -> (
               match children with
-              | child :: _ -> (Leaf child.state_name.data, [])
+              | child :: _ -> (Leaf child.name.data, [])
               | [] -> (Leaf tgt, [])))
 
 (** Compute the effective transitions for a leaf state: its own transitions plus
@@ -314,7 +306,7 @@ let rec resolve_target_with_actions all_states all_choices tgt =
 let effective_transitions leaf_st all_states =
   let own = state_transitions leaf_st in
   let own_signals =
-    List.map (fun (tr : Ast.spec_state_transition) -> tr.st_signal.data) own
+    List.map (fun (tr : Ast.spec_state_transition) -> tr.signal.data) own
   in
   (* Walk up ancestor chain *)
   let rec find_parent_transitions (st : Ast.def_state) =
@@ -326,8 +318,7 @@ let effective_transitions leaf_st all_states =
         (fun (p : Ast.def_state) ->
           p != st
           && List.exists
-               (fun (s : Ast.def_state) ->
-                 s.state_name.data = st.state_name.data)
+               (fun (s : Ast.def_state) -> s.name.data = st.name.data)
                (Check_env.collect_substates p))
         all_states
     in
@@ -338,7 +329,7 @@ let effective_transitions leaf_st all_states =
         let inherited =
           List.filter
             (fun (tr : Ast.spec_state_transition) ->
-              not (List.mem tr.st_signal.data own_signals))
+              not (List.mem tr.signal.data own_signals))
             parent_trs
         in
         inherited @ find_parent_transitions p
@@ -354,8 +345,7 @@ let entry_actions_for_leaf leaf_st all_states =
         (fun (p : Ast.def_state) ->
           p != st
           && List.exists
-               (fun (s : Ast.def_state) ->
-                 s.state_name.data = st.state_name.data)
+               (fun (s : Ast.def_state) -> s.name.data = st.name.data)
                (Check_env.collect_substates p))
         all_states
     in
@@ -374,46 +364,44 @@ let pf = Fmt.pf
 (* ── Type definitions ─────────────────────────────────────────────── *)
 
 let pp_enum ppf (e : Ast.def_enum) =
-  let name = sanitize_ident e.enum_name.data in
+  let name = sanitize_ident e.name.data in
   pf ppf "@,@,type %s =" name;
   List.iter
     (fun ann ->
       let (c : Ast.def_enum_constant) = (Ast.unannotate ann).Ast.data in
-      pf ppf "@,  | %s" (ocaml_variant_of_const c.enum_const_name.data))
-    e.enum_constants
+      pf ppf "@,  | %s" (ocaml_variant_of_const c.name.data))
+    e.constants
 
 let pp_struct_def ppf (s : Ast.def_struct) =
-  let name = sanitize_ident s.struct_name.data in
+  let name = sanitize_ident s.name.data in
   pf ppf "@,@,type %s = {" name;
   List.iter
     (fun ann ->
       let (m : Ast.struct_type_member) = (Ast.unannotate ann).Ast.data in
-      let t = ocaml_type_of_fpp_type m.struct_mem_type.data in
-      let t =
-        match m.struct_mem_size with None -> t | Some _ -> t ^ " array"
-      in
-      pf ppf "@,  %s : %s;" (sanitize_ident m.struct_mem_name.data) t)
-    s.struct_members;
+      let t = ocaml_type_of_fpp_type m.type_.data in
+      let t = match m.size with None -> t | Some _ -> t ^ " array" in
+      pf ppf "@,  %s : %s;" (sanitize_ident m.name.data) t)
+    s.members;
   pf ppf "@,}"
 
 let pp_array_def ppf (a : Ast.def_array) =
-  let name = sanitize_ident a.array_name.data in
-  let t = ocaml_type_of_fpp_type a.array_elt_type.data in
+  let name = sanitize_ident a.name.data in
+  let t = ocaml_type_of_fpp_type a.elt_type.data in
   pf ppf "@,@,type %s = %s array" name t
 
 let pp_alias_type_def ppf (a : Ast.def_alias_type) =
-  let name = sanitize_ident a.alias_name.data in
-  let t = ocaml_type_of_fpp_type a.alias_type.data in
+  let name = sanitize_ident a.name.data in
+  let t = ocaml_type_of_fpp_type a.type_.data in
   pf ppf "@,@,type %s = %s" name t
 
 let pp_type_defs ppf members =
   List.iter
-    (fun ann ->
+    (fun (ann : Ast.state_machine_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_enum e -> pp_enum ppf e
-      | Ast.Sm_def_struct s -> pp_struct_def ppf s
-      | Ast.Sm_def_array a -> pp_array_def ppf a
-      | Ast.Sm_def_alias_type a -> pp_alias_type_def ppf a
+      | Ast.Def_enum e -> pp_enum ppf e
+      | Ast.Def_struct s -> pp_struct_def ppf s
+      | Ast.Def_array a -> pp_array_def ppf a
+      | Ast.Def_alias_type a -> pp_alias_type_def ppf a
       | _ -> ())
     members
 
@@ -422,7 +410,7 @@ let pp_type_defs ppf members =
 let pp_phantom_types ppf leaves =
   List.iter
     (fun (st : Ast.def_state) ->
-      pf ppf "@,type %s" (camel_to_snake st.state_name.data))
+      pf ppf "@,type %s" (camel_to_snake st.name.data))
     leaves
 
 let pp_state_gadt ppf leaves =
@@ -430,8 +418,8 @@ let pp_state_gadt ppf leaves =
   List.iter
     (fun (st : Ast.def_state) ->
       pf ppf "@,  | %s : %s state"
-        (constructor_name st.state_name.data)
-        (camel_to_snake st.state_name.data))
+        (constructor_name st.name.data)
+        (camel_to_snake st.name.data))
     leaves;
   pf ppf "@,@,type any = State : _ state -> any"
 
@@ -440,11 +428,11 @@ let pp_signal_type ppf signals =
     pf ppf "@,@,type signal =";
     List.iter
       (fun (s : Ast.def_signal) ->
-        match s.signal_type with
-        | None -> pf ppf "@,  | %s" (constructor_name s.signal_name.data)
+        match s.type_ with
+        | None -> pf ppf "@,  | %s" (constructor_name s.name.data)
         | Some tn ->
             pf ppf "@,  | %s of %s"
-              (constructor_name s.signal_name.data)
+              (constructor_name s.name.data)
               (ocaml_type_of_fpp_type tn.data))
       signals)
 
@@ -455,13 +443,11 @@ let pp_actions_sig ppf actions =
     List.iter
       (fun (a : Ast.def_action) ->
         let extra =
-          match a.action_type with
+          match a.type_ with
           | None -> ""
           | Some tn -> " -> " ^ ocaml_type_of_fpp_type tn.data
         in
-        pf ppf "@,  val %s : ctx%s -> unit"
-          (camel_to_snake a.action_name.data)
-          extra)
+        pf ppf "@,  val %s : ctx%s -> unit" (camel_to_snake a.name.data) extra)
       actions;
     pf ppf "@,end")
 
@@ -472,13 +458,11 @@ let pp_guards_sig ppf guards =
     List.iter
       (fun (g : Ast.def_guard) ->
         let extra =
-          match g.guard_type with
+          match g.type_ with
           | None -> ""
           | Some tn -> " -> " ^ ocaml_type_of_fpp_type tn.data
         in
-        pf ppf "@,  val %s : ctx%s -> bool"
-          (camel_to_snake g.guard_name.data)
-          extra)
+        pf ppf "@,  val %s : ctx%s -> bool" (camel_to_snake g.name.data) extra)
       guards;
     pf ppf "@,end")
 
@@ -492,11 +476,11 @@ let choices_need_rec all_choices =
         (fun cm ->
           let tgt =
             match cm with
-            | Ast.Choice_if (_, te) -> target_name te.data.trans_target
-            | Ast.Choice_else te -> target_name te.data.trans_target
+            | Ast.If (_, te) -> target_name te.data.target
+            | Ast.Else te -> target_name te.data.target
           in
           is_choice all_choices tgt)
-        c.choice_members)
+        c.members)
     all_choices
 
 (** Whether a choice references any typed action or guard (needs a value
@@ -506,7 +490,7 @@ let choice_needs_value ~action_types ~guard_types (c : Ast.def_choice) =
     (fun cm ->
       let guard_typed =
         match cm with
-        | Ast.Choice_if (Some g, _) -> (
+        | Ast.If (Some g, _) -> (
             match List.assoc_opt g.data guard_types with
             | Some true -> true
             | _ -> false)
@@ -514,8 +498,8 @@ let choice_needs_value ~action_types ~guard_types (c : Ast.def_choice) =
       in
       let acts =
         match cm with
-        | Ast.Choice_if (_, te) -> te.data.trans_actions
-        | Ast.Choice_else te -> te.data.trans_actions
+        | Ast.If (_, te) -> te.data.actions
+        | Ast.Else te -> te.data.actions
       in
       let act_typed =
         List.exists
@@ -526,11 +510,11 @@ let choice_needs_value ~action_types ~guard_types (c : Ast.def_choice) =
           acts
       in
       guard_typed || act_typed)
-    c.choice_members
+    c.members
 
 let rec pp_choice_fn ppf all_states all_choices ~action_types ~guard_types
     ~has_ctx ~needs_rec ~first (c : Ast.def_choice) =
-  let name = camel_to_snake c.choice_name.data in
+  let name = camel_to_snake c.name.data in
   let keyword =
     if !first then (
       first := false;
@@ -544,9 +528,9 @@ let rec pp_choice_fn ppf all_states all_choices ~action_types ~guard_types
   List.iter
     (fun cm ->
       match cm with
-      | Ast.Choice_if (guard_opt, te) ->
-          let tgt = target_name te.data.trans_target in
-          let acts = te.data.trans_actions in
+      | Ast.If (guard_opt, te) ->
+          let tgt = target_name te.data.target in
+          let acts = te.data.actions in
           (match guard_opt with
           | Some g ->
               let has_type =
@@ -561,14 +545,14 @@ let rec pp_choice_fn ppf all_states all_choices ~action_types ~guard_types
           pp_choice_body ppf all_states all_choices ~action_types ~guard_types
             ~has_ctx ~sig_var acts tgt;
           pf ppf ")"
-      | Ast.Choice_else te ->
-          let tgt = target_name te.data.trans_target in
-          let acts = te.data.trans_actions in
+      | Ast.Else te ->
+          let tgt = target_name te.data.target in
+          let acts = te.data.actions in
           pf ppf "@,    else (";
           pp_choice_body ppf all_states all_choices ~action_types ~guard_types
             ~has_ctx ~sig_var acts tgt;
           pf ppf ")")
-    c.choice_members
+    c.members
 
 and pp_enter_target ppf all_states all_choices ~action_types ~guard_types
     ~has_ctx ~sig_var ~indent tgt =
@@ -577,7 +561,7 @@ and pp_enter_target ppf all_states all_choices ~action_types ~guard_types
       let needs_val =
         match
           List.find_opt
-            (fun (ch : Ast.def_choice) -> ch.choice_name.data = c)
+            (fun (ch : Ast.def_choice) -> ch.name.data = c)
             all_choices
         with
         | Some ch -> choice_needs_value ~action_types ~guard_types ch
@@ -591,7 +575,7 @@ and pp_enter_target ppf all_states all_choices ~action_types ~guard_types
       let entry_acts =
         match
           List.find_opt
-            (fun (st : Ast.def_state) -> st.state_name.data = leaf)
+            (fun (st : Ast.def_state) -> st.name.data = leaf)
             all_states
         with
         | Some st -> entry_actions_for_leaf st all_states
@@ -669,7 +653,7 @@ let rec pp_step ppf leaves all_states all_choices signals ~action_types
              (fun (s : Ast.def_signal) ->
                List.exists
                  (fun (tr : Ast.spec_state_transition) ->
-                   tr.st_signal.data = s.signal_name.data)
+                   tr.signal.data = s.name.data)
                  trs)
              signals))
       leaves
@@ -679,22 +663,21 @@ let rec pp_step ppf leaves all_states all_choices signals ~action_types
 and pp_step_leaf ppf all_states all_choices signals ~action_types ~guard_types
     ~has_ctx (leaf : Ast.def_state) =
   let transitions = effective_transitions leaf all_states in
-  let leaf_ctor = constructor_name leaf.state_name.data in
+  let leaf_ctor = constructor_name leaf.name.data in
   let exit_acts = state_exit_actions leaf in
   List.iter
     (fun (s : Ast.def_signal) ->
       let matching =
         List.filter
-          (fun (tr : Ast.spec_state_transition) ->
-            tr.st_signal.data = s.signal_name.data)
+          (fun (tr : Ast.spec_state_transition) -> tr.signal.data = s.name.data)
           transitions
       in
       if matching <> [] then (
-        let sig_ctor = constructor_name s.signal_name.data in
+        let sig_ctor = constructor_name s.name.data in
         let sig_var =
-          match s.signal_type with
+          match s.type_ with
           | None -> None
-          | Some _ -> Some (sanitize_ident s.signal_name.data)
+          | Some _ -> Some (sanitize_ident s.name.data)
         in
         let sig_pat =
           match sig_var with
@@ -704,10 +687,10 @@ and pp_step_leaf ppf all_states all_choices signals ~action_types ~guard_types
         pf ppf "@,    | State %s, %s ->" leaf_ctor sig_pat;
         pp_action_list ppf ~action_types ~sig_var ~indent:"        " exit_acts;
         let guarded =
-          List.filter (fun tr -> Option.is_some tr.Ast.st_guard) matching
+          List.filter (fun tr -> Option.is_some tr.Ast.guard) matching
         in
         let unguarded =
-          List.filter (fun tr -> Option.is_none tr.Ast.st_guard) matching
+          List.filter (fun tr -> Option.is_none tr.Ast.guard) matching
         in
         if guarded <> [] then
           pp_guarded ppf all_states all_choices ~action_types ~guard_types
@@ -725,7 +708,7 @@ and pp_step_leaf ppf all_states all_choices signals ~action_types ~guard_types
          (fun (s : Ast.def_signal) ->
            List.exists
              (fun (tr : Ast.spec_state_transition) ->
-               tr.st_signal.data = s.signal_name.data)
+               tr.signal.data = s.name.data)
              transitions)
          signals)
   in
@@ -736,7 +719,7 @@ and pp_guarded ppf all_states all_choices ~action_types ~guard_types ~has_ctx
     ~sig_var guarded unguarded =
   List.iteri
     (fun i (tr : Ast.spec_state_transition) ->
-      let g = Option.get tr.st_guard in
+      let g = Option.get tr.guard in
       let has_type =
         match List.assoc_opt g.data guard_types with
         | Some true -> true
@@ -765,11 +748,11 @@ and pp_guarded ppf all_states all_choices ~action_types ~guard_types ~has_ctx
 
 and pp_transition ppf all_states all_choices ~action_types ~guard_types ~has_ctx
     ~sig_var (tr : Ast.spec_state_transition) =
-  match tr.st_action with
+  match tr.action with
   | Ast.Transition te ->
-      let tgt = target_name te.data.trans_target in
+      let tgt = target_name te.data.target in
       pp_action_list ppf ~action_types ~sig_var ~indent:"        "
-        te.data.trans_actions;
+        te.data.actions;
       pp_enter_target ppf all_states all_choices ~action_types ~guard_types
         ~has_ctx ~sig_var ~indent:"        " tgt
   | Ast.Do acts ->
@@ -787,8 +770,8 @@ let pp_init_actions ppf ~action_types init_acts =
       | _ -> pf ppf "@,    A.%s ctx;" n)
     init_acts
 
-let pp_create_init ppf leaves all_states all_choices ~action_types ~mk_record
-    init_acts tgt =
+let pp_create_init ppf (leaves : Ast.def_state list) all_states all_choices
+    ~action_types ~mk_record init_acts tgt =
   let resolved, deeper_acts =
     resolve_target_with_actions all_states all_choices tgt
   in
@@ -798,7 +781,7 @@ let pp_create_init ppf leaves all_states all_choices ~action_types ~mk_record
       let entry_acts =
         match
           List.find_opt
-            (fun (st : Ast.def_state) -> st.state_name.data = leaf)
+            (fun (st : Ast.def_state) -> st.name.data = leaf)
             all_states
         with
         | Some st -> entry_actions_for_leaf st all_states
@@ -809,14 +792,15 @@ let pp_create_init ppf leaves all_states all_choices ~action_types ~mk_record
   | Choice c ->
       let dummy =
         match leaves with
-        | leaf :: _ -> constructor_name leaf.Ast.state_name.data
+        | leaf :: _ -> constructor_name leaf.Ast.name.data
         | [] -> "assert false"
       in
       pp_init_actions ppf ~action_types all_acts;
       pf ppf "@,    let t = %s in" (mk_record dummy);
       pf ppf "@,    enter_%s t" (camel_to_snake c)
 
-let pp_create ppf leaves all_states all_choices ~has_ctx ~action_types initial =
+let pp_create ppf (leaves : Ast.def_state list) all_states all_choices ~has_ctx
+    ~action_types initial =
   let ctx_param = if has_ctx then "ctx" else "()" in
   pf ppf "@,@,  let create %s =" ctx_param;
   let mk_record leaf =
@@ -825,12 +809,12 @@ let pp_create ppf leaves all_states all_choices ~has_ctx ~action_types initial =
   in
   match initial with
   | Some (init : Ast.spec_initial_transition) ->
-      let tgt = target_name init.data.trans_target in
+      let tgt = target_name init.data.target in
       pp_create_init ppf leaves all_states all_choices ~action_types ~mk_record
-        init.data.trans_actions tgt
+        init.data.actions tgt
   | None -> (
       match leaves with
-      | leaf :: _ -> pf ppf "@,    %s" (mk_record leaf.state_name.data)
+      | leaf :: _ -> pf ppf "@,    %s" (mk_record leaf.name.data)
       | [] -> pf ppf "@,    assert false")
 
 (* ── Functor ──────────────────────────────────────────────────────── *)
@@ -878,10 +862,10 @@ let pp_functor ppf leaves all_states all_choices signals ~action_types
 (* ── Top-level entry point (state machines) ──────────────────────── *)
 
 let pp ppf (sm : Ast.def_state_machine) =
-  match sm.sm_members with
+  match sm.members with
   | None -> ()
   | Some members ->
-      let name = sm.sm_name.data in
+      let name = sm.name.data in
       let actions = collect_actions members in
       let guards = collect_guards members in
       let signals = collect_signals members in
@@ -895,14 +879,12 @@ let pp ppf (sm : Ast.def_state_machine) =
       let initial = collect_initial members in
       let action_types =
         List.map
-          (fun (a : Ast.def_action) ->
-            (a.action_name.data, Option.is_some a.action_type))
+          (fun (a : Ast.def_action) -> (a.name.data, Option.is_some a.type_))
           actions
       in
       let guard_types =
         List.map
-          (fun (g : Ast.def_guard) ->
-            (g.guard_name.data, Option.is_some g.guard_type))
+          (fun (g : Ast.def_guard) -> (g.name.data, Option.is_some g.type_))
           guards
       in
       let has_actions = actions <> [] in
@@ -944,21 +926,21 @@ let import_sig_path (comp : Ast.def_component) =
     (fun ann ->
       let pre, node, _post = ann in
       match node.Ast.data with
-      | Ast.Comp_spec_import_interface qi ->
+      | Ast.Spec_import_interface qi ->
           let default = Ast.qual_ident_to_string qi.data in
           Some (Option.value ~default (extract_ocaml_sig pre))
       | _ -> None)
-    comp.comp_members
+    comp.members
 
 (** Render an FPP default expression as an OCaml literal. *)
 let rec ocaml_literal_of_expr (e : Ast.expr) =
   match e with
-  | Expr_literal (Lit_string s) -> Fmt.str "%S" s
-  | Expr_literal (Lit_int s) -> s
-  | Expr_literal (Lit_float s) -> s
-  | Expr_literal (Lit_bool b) -> string_of_bool b
-  | Expr_ident id -> id.data
-  | Expr_paren e -> ocaml_literal_of_expr e.data
+  | Literal (String s) -> Fmt.str "%S" s
+  | Literal (Int s) -> s
+  | Literal (Float s) -> s
+  | Literal (Bool b) -> string_of_bool b
+  | Ident id -> id.data
+  | Paren e -> ocaml_literal_of_expr e.data
   | _ -> "()"
 
 (** Extract (instance_name, pre_annotations, ci_params) triples from a topology.
@@ -968,15 +950,15 @@ let instance_annotations (topo : Ast.def_topology) =
   List.filter_map
     (fun ((pre, node, _) : Ast.topology_member Ast.node Ast.annotated) ->
       match node.Ast.data with
-      | Ast.Topo_spec_comp_instance ci ->
+      | Ast.Comp_instance ci ->
           let inst_name =
-            match ci.ci_instance.data with
+            match ci.instance.data with
             | Ast.Unqualified id -> id.data
-            | Ast.Qualified _ -> Ast.qual_ident_to_string ci.ci_instance.data
+            | Ast.Qualified _ -> Ast.qual_ident_to_string ci.instance.data
           in
-          Some (inst_name, pre, ci.ci_params)
+          Some (inst_name, pre, ci.params)
       | _ -> None)
-    topo.topo_members
+    topo.members
 
 (** Find param overrides on an instance. Returns a mapping from param name to
     the OCaml literal string, from native FPP [instance name(param = expr)]
@@ -996,9 +978,9 @@ let instance_param_annotations inst_annots inst_name =
 
 (** Extract instance name from a port instance identifier. *)
 let pid_inst_name (pid : Ast.port_instance_id) =
-  match pid.pid_component.data with
+  match pid.component.data with
   | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ -> Ast.qual_ident_to_string pid.pid_component.data
+  | Ast.Qualified _ -> Ast.qual_ident_to_string pid.component.data
 
 (* ── Runtime component convention ─────────────────────────────────── *)
 
@@ -1007,19 +989,18 @@ let pid_inst_name (pid : Ast.port_instance_id) =
     labeled keyword arguments injected into the [connect] call of target
     instances. Runtime instances produce no module alias, no functor
     application, and no lazy binding. *)
-let is_runtime_component (comp : Ast.def_component) =
-  comp.comp_name.data = "Runtime"
+let is_runtime_component (comp : Ast.def_component) = comp.name.data = "Runtime"
 
 (** Whether a port on a Runtime component is annotated [@ ocaml.optional]. *)
 let is_optional_runtime_port (comp : Ast.def_component) port_name =
   List.exists
     (fun ((pre, node, _) : Ast.component_member Ast.node Ast.annotated) ->
       match node.Ast.data with
-      | Ast.Comp_spec_port_instance (Ast.Port_general p) ->
-          camel_to_snake p.gen_name.data = port_name
+      | Ast.Spec_port_instance (Ast.General p) ->
+          camel_to_snake p.name.data = port_name
           && List.exists (fun s -> String.trim s = "ocaml.optional") pre
       | _ -> false)
-    comp.comp_members
+    comp.members
 
 (** Return the first explicit constructor port on a component: the first
     [sync input port] or [async input port]. Returns [(name, is_sync)]. *)
@@ -1027,14 +1008,12 @@ let constructor_port (comp : Ast.def_component) =
   List.find_map
     (fun ((_pre, node, _post) : Ast.component_member Ast.node Ast.annotated) ->
       match node.Ast.data with
-      | Ast.Comp_spec_port_instance (Ast.Port_general p)
-        when p.gen_kind = Sync_input ->
-          Some (camel_to_snake p.gen_name.data, true)
-      | Ast.Comp_spec_port_instance (Ast.Port_general p)
-        when p.gen_kind = Async_input ->
-          Some (camel_to_snake p.gen_name.data, false)
+      | Ast.Spec_port_instance (Ast.General p) when p.kind = Sync_input ->
+          Some (camel_to_snake p.name.data, true)
+      | Ast.Spec_port_instance (Ast.General p) when p.kind = Async_input ->
+          Some (camel_to_snake p.name.data, false)
       | _ -> None)
-    comp.comp_members
+    comp.members
 
 (** Return the name of the first constructor port on a component, if any. *)
 let sync_input_port_name (comp : Ast.def_component) =
@@ -1058,7 +1037,7 @@ let component_params (comp : Ast.def_component) =
   List.filter_map
     (fun ((pre, node, _post) : Ast.component_member Ast.node Ast.annotated) ->
       match node.Ast.data with
-      | Ast.Comp_spec_param p ->
+      | Ast.Spec_param p ->
           let positional =
             List.exists (fun a -> String.trim a = "ocaml.positional") pre
           in
@@ -1067,7 +1046,7 @@ let component_params (comp : Ast.def_component) =
           in
           Some (p, positional, optional)
       | _ -> None)
-    comp.comp_members
+    comp.members
 
 (** Look up init spec overrides on a component instance. Phase [n] overrides
     param [n] (0-indexed). Returns a mapping from param index to the raw OCaml
@@ -1077,25 +1056,25 @@ let init_spec_overrides (ci : Ast.def_component_instance) =
   List.iter
     (fun ann ->
       let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
-      match si.init_phase.data with
-      | Ast.Expr_literal (Lit_int s) -> (
+      match si.phase.data with
+      | Ast.Literal (Int s) -> (
           match int_of_string_opt s with
-          | Some n -> Hashtbl.replace tbl n si.init_code.data
+          | Some n -> Hashtbl.replace tbl n si.code.data
           | None -> ())
       | _ -> ())
-    ci.inst_init;
+    ci.init;
   tbl
 
 (** Map an FPP type to its Cmdliner converter name. *)
 let cmdliner_conv_of_fpp_type (tn : Ast.type_name) =
   match tn with
-  | Type_bool -> "bool"
-  | Type_int (I8 | I16 | U8 | U16) -> "int"
-  | Type_int (I32 | U32) -> "int"
-  | Type_int (I64 | U64) -> "int64"
-  | Type_float (F32 | F64) -> "float"
-  | Type_string _ -> "string"
-  | Type_qual _ -> "string"
+  | Bool -> "bool"
+  | Int (I8 | I16 | U8 | U16) -> "int"
+  | Int (I32 | U32) -> "int"
+  | Int (I64 | U64) -> "int64"
+  | Float (F32 | F64) -> "float"
+  | String _ -> "string"
+  | Qual _ -> "string"
 
 (** Collect runtime labelled arguments for a target instance: for each
     connection FROM a runtime instance TO [inst_name], return
@@ -1105,14 +1084,12 @@ let runtime_labelled_args inst_name sorted connections =
   let raw =
     List.filter_map
       (fun (conn : Ast.connection) ->
-        let to_inst = pid_inst_name conn.conn_to_port.data in
+        let to_inst = pid_inst_name conn.to_port.data in
         if to_inst = inst_name then
-          let from_inst = pid_inst_name conn.conn_from_port.data in
+          let from_inst = pid_inst_name conn.from_port.data in
           match List.find_opt (fun (n, _, _) -> n = from_inst) sorted with
           | Some (_, _, comp) when is_runtime_component comp ->
-              let port =
-                camel_to_snake conn.conn_from_port.data.pid_port.data
-              in
+              let port = camel_to_snake conn.from_port.data.port.data in
               let optional = is_optional_runtime_port comp port in
               Some (from_inst, (port, optional))
           | _ -> None
@@ -1134,19 +1111,19 @@ let resolve_comp_instance tu inst_qi =
     List.filter_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Mod_def_component_instance ci -> Some ci
-        | Ast.Mod_def_module m ->
+        | Ast.Def_component_instance ci -> Some ci
+        | Ast.Def_module m ->
             List.find_map
               (fun ann2 ->
                 match (Ast.unannotate ann2).Ast.data with
-                | Ast.Mod_def_component_instance ci -> Some ci
+                | Ast.Def_component_instance ci -> Some ci
                 | _ -> None)
-              m.Ast.module_members
+              m.Ast.members
         | _ -> None)
       tu.Ast.tu_members
   in
   List.find_opt
-    (fun (ci : Ast.def_component_instance) -> ci.inst_name.data = inst_name)
+    (fun (ci : Ast.def_component_instance) -> ci.name.data = inst_name)
     instances
 
 (** Resolve a component qualified identifier to its definition. For qualified
@@ -1167,16 +1144,15 @@ let resolve_component tu comp_qi =
             List.find_map
               (fun ann ->
                 match (Ast.unannotate ann).Ast.data with
-                | Ast.Mod_def_component c when c.comp_name.data = comp_name ->
-                    Some c
+                | Ast.Def_component c when c.name.data = comp_name -> Some c
                 | _ -> None)
               members
         | m :: rest ->
             List.find_map
               (fun ann ->
                 match (Ast.unannotate ann).Ast.data with
-                | Ast.Mod_def_module md when md.Ast.module_name.data = m ->
-                    search_in md.Ast.module_members rest
+                | Ast.Def_module md when md.Ast.name.data = m ->
+                    search_in md.Ast.members rest
                 | _ -> None)
               members
       in
@@ -1187,7 +1163,7 @@ let resolve_component tu comp_qi =
         List.find_map
           (fun ann ->
             match (Ast.unannotate ann).Ast.data with
-            | Ast.Mod_def_component c when c.comp_name.data = name -> Some c
+            | Ast.Def_component c when c.name.data = name -> Some c
             | _ -> None)
           tu.Ast.tu_members
       in
@@ -1196,14 +1172,13 @@ let resolve_component tu comp_qi =
         List.find_map
           (fun ann ->
             match (Ast.unannotate ann).Ast.data with
-            | Ast.Mod_def_module m ->
+            | Ast.Def_module m ->
                 List.find_map
                   (fun ann2 ->
                     match (Ast.unannotate ann2).Ast.data with
-                    | Ast.Mod_def_component c when c.comp_name.data = name ->
-                        Some c
+                    | Ast.Def_component c when c.name.data = name -> Some c
                     | _ -> None)
-                  m.Ast.module_members
+                  m.Ast.members
             | _ -> None)
           tu.Ast.tu_members
 
@@ -1212,18 +1187,18 @@ let collect_general_ports (comp : Ast.def_component) =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Comp_spec_port_instance (Ast.Port_general p) -> Some p
+      | Ast.Spec_port_instance (Ast.General p) -> Some p
       | _ -> None)
-    comp.comp_members
+    comp.members
 
 (** Collect general ports with their pre-annotations preserved. *)
 let collect_general_ports_annotated (comp : Ast.def_component) =
   List.filter_map
     (fun ((pre, node, _) : Ast.component_member Ast.node Ast.annotated) ->
       match node.Ast.data with
-      | Ast.Comp_spec_port_instance (Ast.Port_general p) -> Some (pre, p)
+      | Ast.Spec_port_instance (Ast.General p) -> Some (pre, p)
       | _ -> None)
-    comp.comp_members
+    comp.members
 
 (* ── Topology resolution ─────────────────────────────────────────── *)
 
@@ -1232,36 +1207,36 @@ let collect_topologies tu =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Mod_def_topology t -> Some t
-      | Ast.Mod_def_module m ->
+      | Ast.Def_topology t -> Some t
+      | Ast.Def_module m ->
           List.find_map
             (fun ann2 ->
               match (Ast.unannotate ann2).Ast.data with
-              | Ast.Mod_def_topology t -> Some t
+              | Ast.Def_topology t -> Some t
               | _ -> None)
-            m.Ast.module_members
+            m.Ast.members
       | _ -> None)
     tu.Ast.tu_members
 
 (** Instance name for a topology member, or [None] for non-instance members. *)
 let topo_member_inst_name ann =
   match (Ast.unannotate ann).Ast.data with
-  | Ast.Topo_spec_comp_instance ci -> (
-      match ci.ci_instance.data with
+  | Ast.Comp_instance ci -> (
+      match ci.instance.data with
       | Ast.Unqualified id -> Some id.data
-      | Ast.Qualified _ -> Some (Ast.qual_ident_to_string ci.ci_instance.data))
+      | Ast.Qualified _ -> Some (Ast.qual_ident_to_string ci.instance.data))
   | _ -> None
 
 (** Flatten a topology by resolving [import] directives recursively. Public
     instances and connections from imported topologies are merged into the
     result. When a parent redeclares an imported instance (e.g. to override
     annotations), the imported entry is dropped. *)
-let rec flatten_topology tu (topo : Ast.def_topology) =
+let rec flatten_topology tu (topo : Ast.def_topology) : Ast.def_topology =
   let members =
     List.concat_map
-      (fun ann ->
+      (fun (ann : Ast.topology_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Topo_spec_top_import qi -> (
+        | Ast.Top_import qi -> (
             let name =
               match qi.data with
               | Ast.Unqualified id -> id.data
@@ -1269,20 +1244,21 @@ let rec flatten_topology tu (topo : Ast.def_topology) =
             in
             let topos = collect_topologies tu in
             match
-              List.find_opt (fun t -> t.Ast.topo_name.data = name) topos
+              List.find_opt
+                (fun (t : Ast.def_topology) -> t.Ast.name.data = name)
+                topos
             with
             | Some imported ->
                 let flat = flatten_topology tu imported in
                 List.filter
                   (fun ann2 ->
                     match (Ast.unannotate ann2).Ast.data with
-                    | Ast.Topo_spec_comp_instance ci ->
-                        ci.ci_visibility = `Public
+                    | Ast.Comp_instance ci -> ci.visibility = `Public
                     | _ -> true)
-                  flat.Ast.topo_members
+                  flat.Ast.members
             | None -> [])
         | _ -> [ ann ])
-      topo.Ast.topo_members
+      topo.Ast.members
   in
   (* Deduplicate: when an instance appears more than once, keep the last
      occurrence so parent redeclarations override imported entries. *)
@@ -1301,7 +1277,7 @@ let rec flatten_topology tu (topo : Ast.def_topology) =
       members
   in
   let members = List.rev members in
-  { topo with Ast.topo_members = members }
+  { topo with Ast.members }
 
 (** Resolve topology instances to (instance_name, component_instance, component)
     triples. *)
@@ -1309,20 +1285,20 @@ let resolve_topology_instances tu (topo : Ast.def_topology) =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_comp_instance ci -> (
+      | Ast.Comp_instance ci -> (
           let inst_name =
-            match ci.ci_instance.data with
+            match ci.instance.data with
             | Ast.Unqualified id -> id.data
-            | Ast.Qualified _ -> Ast.qual_ident_to_string ci.ci_instance.data
+            | Ast.Qualified _ -> Ast.qual_ident_to_string ci.instance.data
           in
-          match resolve_comp_instance tu ci.ci_instance.data with
+          match resolve_comp_instance tu ci.instance.data with
           | None -> None
           | Some comp_inst -> (
-              match resolve_component tu comp_inst.inst_component.data with
+              match resolve_component tu comp_inst.component.data with
               | None -> None
               | Some comp -> Some (inst_name, comp_inst, comp)))
       | _ -> None)
-    topo.topo_members
+    topo.members
 
 (** Collect direct construction connections from a topology, grouped by graph
     name. Groups with the same name (e.g. from imported sub-topologies) are
@@ -1333,8 +1309,7 @@ let collect_direct_connections (topo : Ast.def_topology) =
     List.filter_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Topo_spec_connection_graph
-            (Ast.Graph_direct { graph_name; graph_connections }) ->
+        | Ast.Connection_graph (Ast.Direct { graph_name; graph_connections }) ->
             let name = camel_to_snake graph_name.data in
             if name = "dataflow" then None
             else
@@ -1345,7 +1320,7 @@ let collect_direct_connections (topo : Ast.def_topology) =
               in
               Some (name, conns)
         | _ -> None)
-      topo.topo_members
+      topo.members
   in
   (* Merge groups with the same name, preserving first-seen order *)
   let merged = ref [] in
@@ -1368,8 +1343,8 @@ let all_connections groups = List.concat_map snd groups
 let connection_targets inst_name connections =
   List.filter_map
     (fun (conn : Ast.connection) ->
-      if pid_inst_name conn.conn_from_port.data = inst_name then
-        Some (pid_inst_name conn.conn_to_port.data)
+      if pid_inst_name conn.from_port.data = inst_name then
+        Some (pid_inst_name conn.to_port.data)
       else None)
     connections
 
@@ -1412,8 +1387,8 @@ let topo_sort_instances resolved connections =
 let conns_from inst_name port_name connections =
   List.filter
     (fun (conn : Ast.connection) ->
-      let from_port = conn.conn_from_port.data.pid_port.data in
-      pid_inst_name conn.conn_from_port.data = inst_name
+      let from_port = conn.from_port.data.port.data in
+      pid_inst_name conn.from_port.data = inst_name
       && camel_to_snake from_port = port_name)
     connections
 
@@ -1428,19 +1403,19 @@ let target_instances ?(runtime_only = false) inst_name
     (comp : Ast.def_component) connections sorted =
   let ports = collect_general_ports comp in
   let is_underscore_port (p : Ast.port_instance_general) =
-    let n = p.gen_name.data in
+    let n = p.name.data in
     String.length n > 0 && n.[0] = '_'
   in
   let outputs =
     List.filter
       (fun (p : Ast.port_instance_general) ->
-        p.gen_kind = Output && not (runtime_only && is_underscore_port p))
+        p.kind = Output && not (runtime_only && is_underscore_port p))
       ports
   in
   let seen = Hashtbl.create 4 in
   let targets = ref [] in
   let add_target (conn : Ast.connection) =
-    let to_inst = pid_inst_name conn.conn_to_port.data in
+    let to_inst = pid_inst_name conn.to_port.data in
     if not (Hashtbl.mem seen to_inst) then (
       Hashtbl.add seen to_inst ();
       match List.find_opt (fun (n, _, _) -> n = to_inst) sorted with
@@ -1450,7 +1425,7 @@ let target_instances ?(runtime_only = false) inst_name
   in
   List.iter
     (fun (outp : Ast.port_instance_general) ->
-      let port_name = camel_to_snake outp.gen_name.data in
+      let port_name = camel_to_snake outp.name.data in
       List.iter add_target (conns_from inst_name port_name connections))
     outputs;
   List.rev !targets
@@ -1471,8 +1446,8 @@ let assign_instances_to_groups non_rt groups =
             let appears =
               List.exists
                 (fun (conn : Ast.connection) ->
-                  pid_inst_name conn.conn_from_port.data = inst_name
-                  || pid_inst_name conn.conn_to_port.data = inst_name)
+                  pid_inst_name conn.from_port.data = inst_name
+                  || pid_inst_name conn.to_port.data = inst_name)
                 conns
             in
             if appears then Some gname else None)
@@ -1587,7 +1562,7 @@ let cross_group_exports partitioned all_conns =
     functor arguments in the connection graph but should not surface as labeled
     connect parameters. *)
 let is_dep_port (p : Ast.port_instance_general) =
-  match p.gen_port with
+  match p.port with
   | Some qi -> (
       match qi.data with Ast.Unqualified id -> id.data = "Dep" | _ -> false)
   | None -> true (* typeless ports are dependency-only *)
@@ -1602,7 +1577,7 @@ let resolve_port_def tu port_qi =
   List.find_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Mod_def_port p when p.port_name.data = port_name -> Some p
+      | Ast.Def_port p when p.name.data = port_name -> Some p
       | _ -> None)
     tu.Ast.tu_members
 
@@ -1623,18 +1598,12 @@ let build_type_env tu =
     List.filter_map
       (fun ((pre, node, _) : Ast.module_member Ast.node Ast.annotated) ->
         match node.Ast.data with
-        | Ast.Mod_def_abs_type t ->
-            Option.map
-              (fun ty -> (t.abs_name.data, ty))
-              (extract_ocaml_type pre)
-        | Ast.Mod_def_enum e ->
-            Option.map
-              (fun ty -> (e.enum_name.data, ty))
-              (extract_ocaml_type pre)
-        | Ast.Mod_def_struct s ->
-            Option.map
-              (fun ty -> (s.struct_name.data, ty))
-              (extract_ocaml_type pre)
+        | Ast.Def_abs_type t ->
+            Option.map (fun ty -> (t.name.data, ty)) (extract_ocaml_type pre)
+        | Ast.Def_enum e ->
+            Option.map (fun ty -> (e.name.data, ty)) (extract_ocaml_type pre)
+        | Ast.Def_struct s ->
+            Option.map (fun ty -> (s.name.data, ty)) (extract_ocaml_type pre)
         | _ -> None)
       members
   in
@@ -1667,7 +1636,7 @@ let resolve_interface tu intf_qi =
     List.find_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Mod_def_interface i when i.intf_name.data = name -> Some i
+        | Ast.Def_interface i when i.name.data = name -> Some i
         | _ -> None)
       members
   in
@@ -1683,9 +1652,8 @@ let resolve_interface tu intf_qi =
               List.find_map
                 (fun ann ->
                   match (Ast.unannotate ann).Ast.data with
-                  | Ast.Mod_def_module m when m.module_name.data = id.Ast.data
-                    ->
-                      Some m.module_members
+                  | Ast.Def_module m when m.name.data = id.Ast.data ->
+                      Some m.members
                   | _ -> None)
                 members
             in
@@ -1699,24 +1667,23 @@ let rec collect_interface_ports tu method_name (intf : Ast.def_interface) =
   List.concat_map
     (fun ((pre, node, _) : Ast.interface_member Ast.node Ast.annotated) ->
       match node.Ast.data with
-      | Ast.Intf_spec_port_instance (Ast.Port_general p)
-        when p.gen_kind = Sync_input ->
-          let fpp_name = camel_to_snake p.gen_name.data in
+      | Ast.Port_instance (Ast.General p) when p.kind = Sync_input ->
+          let fpp_name = camel_to_snake p.name.data in
           if fpp_name = method_name || fpp_name = "connect" then []
           else
             let ot = port_ocaml_type pre in
-            if p.gen_port <> None || ot <> None then
+            if p.port <> None || ot <> None then
               let name =
                 match port_ocaml_name pre with Some n -> n | None -> fpp_name
               in
-              [ (name, p.gen_port, ot) ]
+              [ (name, p.port, ot) ]
             else []
-      | Ast.Intf_spec_import qi -> (
+      | Ast.Import qi -> (
           match resolve_interface tu qi.data with
           | Some imported -> collect_interface_ports tu method_name imported
           | None -> [])
       | _ -> [])
-    intf.intf_members
+    intf.members
 
 (** Collect interface sync input ports from a component, excluding [connect] and
     [start] (which are structural, not interface ports). A port is an interface
@@ -1731,33 +1698,32 @@ let interface_ports tu (comp : Ast.def_component) =
     List.filter_map
       (fun ((pre, node, _) : Ast.component_member Ast.node Ast.annotated) ->
         match node.Ast.data with
-        | Ast.Comp_spec_port_instance (Ast.Port_general p)
-          when p.gen_kind = Sync_input ->
-            let fpp_name = camel_to_snake p.gen_name.data in
+        | Ast.Spec_port_instance (Ast.General p) when p.kind = Sync_input ->
+            let fpp_name = camel_to_snake p.name.data in
             if fpp_name = method_name || fpp_name = "connect" then None
             else
               let ot = port_ocaml_type pre in
-              if p.gen_port <> None || ot <> None then
+              if p.port <> None || ot <> None then
                 let name =
                   match port_ocaml_name pre with
                   | Some n -> n
                   | None -> fpp_name
                 in
-                Some (name, p.gen_port, ot)
+                Some (name, p.port, ot)
               else None
         | _ -> None)
-      comp.comp_members
+      comp.members
   in
   let imported =
     List.concat_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Comp_spec_import_interface qi -> (
+        | Ast.Spec_import_interface qi -> (
             match resolve_interface tu qi.data with
             | Some intf -> collect_interface_ports tu method_name intf
             | None -> [])
         | _ -> [])
-      comp.comp_members
+      comp.members
   in
   imported @ direct
 
@@ -1768,11 +1734,11 @@ let interface_ports tu (comp : Ast.def_component) =
 let is_interface_port tu (pre : string list) (p : Ast.port_instance_general) =
   port_ocaml_type pre <> None
   ||
-  match p.gen_port with
+  match p.port with
   | None -> false
   | Some qi -> (
       match resolve_port_def tu qi.Ast.data with
-      | Some pd -> pd.port_return <> None || pd.port_params <> []
+      | Some pd -> pd.return <> None || pd.params <> []
       | None -> false)
 
 (** Look up a struct definition by qualified identifier in the translation unit.
@@ -1786,15 +1752,15 @@ let resolve_struct_def tu struct_qi =
   List.find_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Mod_def_struct s when s.struct_name.data = struct_name -> Some s
+      | Ast.Def_struct s when s.name.data = struct_name -> Some s
       | _ -> None)
     tu.Ast.tu_members
 
 type effective_param = {
-  ep_name : string;  (** FPP name (raw, before camel_to_snake) *)
-  ep_type : Ast.type_name Ast.node;  (** FPP type *)
-  ep_optional : bool;  (** Has a default value in the struct *)
-  ep_labeled : bool;  (** From struct expansion → labeled; flat → positional *)
+  name : string;  (** FPP name (raw, before camel_to_snake) *)
+  type_ : Ast.type_name Ast.node;  (** FPP type *)
+  optional : bool;  (** Has a default value in the struct *)
+  labeled : bool;  (** From struct expansion → labeled; flat → positional *)
 }
 (** An effective connect parameter — either a direct port param or an expanded
     struct field. Struct-expanded params are labeled ([~name:value]); direct
@@ -1803,13 +1769,13 @@ type effective_param = {
 (** Extract the list of field names with defaults from a struct's default
     expression. *)
 let struct_default_fields (s : Ast.def_struct) =
-  match s.struct_default with
+  match s.default with
   | None -> []
   | Some e -> (
       match e.data with
-      | Ast.Expr_struct members ->
+      | Ast.Struct members ->
           List.map
-            (fun (m : Ast.struct_member Ast.node) -> m.data.sm_name.data)
+            (fun (m : Ast.struct_member Ast.node) -> m.data.name.data)
             members
       | _ -> [])
 
@@ -1820,8 +1786,8 @@ let expand_port_params tu (params : Ast.formal_param_list) =
   List.concat_map
     (fun ann ->
       let (fp : Ast.formal_param) = (Ast.unannotate ann).Ast.data in
-      match fp.fp_type.data with
-      | Ast.Type_qual qi -> (
+      match fp.type_.data with
+      | Ast.Qual qi -> (
           match resolve_struct_def tu qi.data with
           | Some s ->
               let defaults = struct_default_fields s in
@@ -1829,32 +1795,32 @@ let expand_port_params tu (params : Ast.formal_param_list) =
                 (fun (m_ann : Ast.struct_type_member Ast.node Ast.annotated) ->
                   let m = (Ast.unannotate m_ann).Ast.data in
                   {
-                    ep_name = m.struct_mem_name.data;
-                    ep_type = m.struct_mem_type;
-                    ep_optional = List.mem m.struct_mem_name.data defaults;
-                    ep_labeled = true;
+                    name = m.name.data;
+                    type_ = m.type_;
+                    optional = List.mem m.name.data defaults;
+                    labeled = true;
                   })
-                s.struct_members
+                s.members
           | None ->
-              let name = fp.fp_name.data in
+              let name = fp.name.data in
               let positional = String.length name > 0 && name.[0] = '_' in
               [
                 {
-                  ep_name = name;
-                  ep_type = fp.fp_type;
-                  ep_optional = false;
-                  ep_labeled = not positional;
+                  name;
+                  type_ = fp.type_;
+                  optional = false;
+                  labeled = not positional;
                 };
               ])
       | _ ->
-          let name = fp.fp_name.data in
+          let name = fp.name.data in
           let positional = String.length name > 0 && name.[0] = '_' in
           [
             {
-              ep_name = name;
-              ep_type = fp.fp_type;
-              ep_optional = false;
-              ep_labeled = not positional;
+              name;
+              type_ = fp.type_;
+              optional = false;
+              labeled = not positional;
             };
           ])
     params
@@ -1870,17 +1836,17 @@ let connect_port_params tu (comp : Ast.def_component) =
   List.find_map
     (fun ((_pre, node, _post) : Ast.component_member Ast.node Ast.annotated) ->
       match node.Ast.data with
-      | Ast.Comp_spec_port_instance (Ast.Port_general p)
-        when (p.gen_kind = Sync_input || p.gen_kind = Async_input)
-             && camel_to_snake p.gen_name.data = method_name -> (
-          match p.gen_port with
+      | Ast.Spec_port_instance (Ast.General p)
+        when (p.kind = Sync_input || p.kind = Async_input)
+             && camel_to_snake p.name.data = method_name -> (
+          match p.port with
           | Some qi -> (
               match resolve_port_def tu qi.Ast.data with
-              | Some pd when pd.port_params <> [] -> Some pd.port_params
+              | Some pd when pd.params <> [] -> Some pd.params
               | _ -> None)
           | None -> None)
       | _ -> None)
-    comp.comp_members
+    comp.members
   |> Option.value ~default:[]
 
 (** Resolve the value for a port param on an instance from the native FPP
@@ -1899,7 +1865,7 @@ let unconnected_input_ports tu inst_name (comp : Ast.def_component) connections
     List.filter_map
       (fun (pre, (p : Ast.port_instance_general)) ->
         if
-          p.gen_kind <> Output
+          p.kind <> Output
           && (not (is_dep_port p))
           && not (is_interface_port tu pre p)
         then Some p
@@ -1908,12 +1874,12 @@ let unconnected_input_ports tu inst_name (comp : Ast.def_component) connections
   in
   List.filter
     (fun (p : Ast.port_instance_general) ->
-      let port_name = camel_to_snake p.gen_name.data in
+      let port_name = camel_to_snake p.name.data in
       not
         (List.exists
            (fun (conn : Ast.connection) ->
-             pid_inst_name conn.conn_to_port.data = inst_name
-             && camel_to_snake conn.conn_to_port.data.pid_port.data = port_name)
+             pid_inst_name conn.to_port.data = inst_name
+             && camel_to_snake conn.to_port.data.port.data = port_name)
            connections))
     input_ports
 
@@ -1927,7 +1893,7 @@ let unconnected_input_ports tu inst_name (comp : Ast.def_component) connections
    3. [None] — runtime Cmdliner term using the param default *)
 let resolve_param_value inst_annots inst_name (ci : Ast.def_component_instance)
     idx (p : Ast.spec_param) =
-  let param_name = camel_to_snake p.param_name.data in
+  let param_name = camel_to_snake p.name.data in
   let annot_overrides = instance_param_annotations inst_annots inst_name in
   match Hashtbl.find_opt annot_overrides param_name with
   | Some v -> Some v
@@ -1941,11 +1907,11 @@ let resolve_param_value inst_annots inst_name (ci : Ast.def_component_instance)
 let resolve_runtime_arg_source inst_name arg connections =
   List.find_map
     (fun (conn : Ast.connection) ->
-      let to_inst = pid_inst_name conn.conn_to_port.data in
+      let to_inst = pid_inst_name conn.to_port.data in
       if
         to_inst = inst_name
-        && camel_to_snake conn.conn_from_port.data.pid_port.data = arg
-      then Some (sanitize_ident (pid_inst_name conn.conn_from_port.data))
+        && camel_to_snake conn.from_port.data.port.data = arg
+      then Some (sanitize_ident (pid_inst_name conn.from_port.data))
       else None)
     connections
 
@@ -1956,8 +1922,8 @@ let resolve_runtime_arg_source inst_name arg connections =
     for primitive types or non-string values. Works for both direct port params
     and struct-expanded effective params. *)
 let wrap_typed_value tu (ep : effective_param) code =
-  match ep.ep_type.data with
-  | Ast.Type_qual qi ->
+  match ep.type_.data with
+  | Ast.Qual qi ->
       if String.length code > 0 && code.[0] = '"' then
         let type_env = build_type_env tu in
         let type_name = Ast.qual_ident_to_string qi.data in
@@ -1991,9 +1957,9 @@ let pp_runtime_labelled_args ppf _inst_annots inst_name args connections =
 
 (** Extract the base ID string from a component instance. *)
 let instance_base_id (ci : Ast.def_component_instance) =
-  ocaml_literal_of_expr ci.inst_base_id.data
+  ocaml_literal_of_expr ci.base_id.data
 
-(** Binding name for a param: [{param_name}_{base_id}]. *)
+(** Binding name for a param: [{name = param_name}_{base_id}]. *)
 let param_binding_name ~base_id param_name = param_name ^ "_" ^ base_id
 
 (** Emit component params as labelled or positional arguments. *)
@@ -2001,7 +1967,7 @@ let pp_component_params ppf has_any_arg positional_params ~base_id inst_annots
     inst_name ci params =
   List.iteri
     (fun i ((p : Ast.spec_param), positional, optional) ->
-      let param_name = camel_to_snake p.param_name.data in
+      let param_name = camel_to_snake p.name.data in
       let binding = param_binding_name ~base_id param_name in
       let prefix = if optional then "?" else "~" in
       match resolve_param_value inst_annots inst_name ci i p with
@@ -2026,12 +1992,9 @@ let pp_port_params ppf tu has_any_arg inst_annots inst_name port_params =
   let expanded_params = expand_port_params tu port_params in
   List.iter
     (fun (ep : effective_param) ->
-      let raw_name = ep.ep_name in
+      let raw_name = ep.name in
       let base_name =
-        if
-          (not ep.ep_labeled)
-          && String.length raw_name > 0
-          && raw_name.[0] = '_'
+        if (not ep.labeled) && String.length raw_name > 0 && raw_name.[0] = '_'
         then String.sub raw_name 1 (String.length raw_name - 1)
         else raw_name
       in
@@ -2041,7 +2004,7 @@ let pp_port_params ppf tu has_any_arg inst_annots inst_name port_params =
       | Some code ->
           has_any_arg := true;
           let code = wrap_typed_value tu ep code in
-          if ep.ep_labeled then pf ppf " ~%s:%s" param_name code
+          if ep.labeled then pf ppf " ~%s:%s" param_name code
           else pf ppf " %s" code
       | None -> ())
     expanded_params
@@ -2067,7 +2030,7 @@ let pp_instance_expr ppf tu inst_name (ci : Ast.def_component_instance)
   let config_ports =
     List.filter
       (fun (p : Ast.port_instance_general) ->
-        camel_to_snake p.gen_name.data <> method_name)
+        camel_to_snake p.name.data <> method_name)
       config_ports
   in
   pf ppf "%s.%s" mod_name method_name;
@@ -2081,7 +2044,7 @@ let pp_instance_expr ppf tu inst_name (ci : Ast.def_component_instance)
   List.iter
     (fun (p : Ast.port_instance_general) ->
       has_any_arg := true;
-      pf ppf " ~%s" (sanitize_ident p.gen_name.data))
+      pf ppf " ~%s" (sanitize_ident p.name.data))
     config_ports;
   List.iter
     (fun (target_inst, _) ->
@@ -2182,18 +2145,18 @@ let pp_group_function ppf tu ~prev_group group_name insts all_conns sorted
 
 (** Emit a single Cmdliner term registration for one unresolved param. *)
 let pp_one_cmdliner_term ppf ~base_id (p : Ast.spec_param) =
-  let param_name = camel_to_snake p.param_name.data in
+  let param_name = camel_to_snake p.name.data in
   let binding = param_binding_name ~base_id param_name in
   let is_bool_flag =
-    p.param_type.data = Type_bool
+    p.type_.data = Bool
     &&
-    match p.param_default with
-    | Some { data = Expr_literal (Lit_bool false); _ } -> true
+    match p.default with
+    | Some { data = Literal (Bool false); _ } -> true
     | None -> true
     | _ -> false
   in
   let is_int64 =
-    match p.param_type.data with Type_int (I64 | U64) -> true | _ -> false
+    match p.type_.data with Int (I64 | U64) -> true | _ -> false
   in
   pf ppf "@,let %s =" binding;
   let flag_name = String.map (fun c -> if c = '_' then '-' else c) param_name in
@@ -2201,9 +2164,9 @@ let pp_one_cmdliner_term ppf ~base_id (p : Ast.spec_param) =
   if is_bool_flag then
     pf ppf "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & flag doc)"
   else
-    let conv = cmdliner_conv_of_fpp_type p.param_type.data in
+    let conv = cmdliner_conv_of_fpp_type p.type_.data in
     let default =
-      match p.param_default with
+      match p.default with
       | Some e ->
           let lit = ocaml_literal_of_expr e.data in
           if is_int64 then lit ^ "L" else lit
@@ -2217,7 +2180,7 @@ let pp_one_cmdliner_term ppf ~base_id (p : Ast.spec_param) =
     own Cmdliner term via [Mirage_runtime.register_arg @@ Module.param]. *)
 let pp_one_external_param ppf ~base_id ~inst_name ~comp_path
     (p : Ast.spec_param) =
-  let param_name = camel_to_snake p.param_name.data in
+  let param_name = camel_to_snake p.name.data in
   let binding = param_binding_name ~base_id param_name in
   let mod_prefix =
     match String.rindex_opt comp_path '.' with
@@ -2231,16 +2194,18 @@ let pp_one_external_param ppf ~base_id ~inst_name ~comp_path
     aliases/functor applications to avoid name shadowing). *)
 let pp_external_param_terms ppf inst_annots sorted =
   List.iter
-    (fun (inst_name, ci, (comp : Ast.def_component)) ->
+    (fun ( inst_name,
+           (ci : Ast.def_component_instance),
+           (comp : Ast.def_component) ) ->
       if is_runtime_component comp then ()
       else begin
         let params = component_params comp in
         let base_id = instance_base_id ci in
-        let comp_path = Ast.qual_ident_to_string ci.Ast.inst_component.data in
+        let comp_path = Ast.qual_ident_to_string ci.Ast.component.data in
         List.iteri
           (fun i ((p : Ast.spec_param), _positional, optional) ->
             if
-              p.param_external
+              p.external_
               && resolve_param_value inst_annots inst_name ci i p = None
               && not optional
             then pp_one_external_param ppf ~base_id ~inst_name ~comp_path p)
@@ -2260,7 +2225,7 @@ let pp_param_cmdliner_terms ppf _tu inst_annots sorted =
         List.iteri
           (fun i ((p : Ast.spec_param), _positional, optional) ->
             if
-              (not p.param_external)
+              (not p.external_)
               && resolve_param_value inst_annots inst_name ci i p = None
               && not optional
             then pp_one_cmdliner_term ppf ~base_id p)
@@ -2270,13 +2235,15 @@ let pp_param_cmdliner_terms ppf _tu inst_annots sorted =
 
 let pp_module_aliases ppf all_conns module_break sorted =
   List.iter
-    (fun (inst_name, ci, (comp : Ast.def_component)) ->
+    (fun ( inst_name,
+           (ci : Ast.def_component_instance),
+           (comp : Ast.def_component) ) ->
       if is_runtime_component comp then ()
       else
         let targets = target_instances inst_name comp all_conns sorted in
         if targets = [] then
           let mod_name = constructor_name inst_name in
-          let comp_path = Ast.qual_ident_to_string ci.Ast.inst_component.data in
+          let comp_path = Ast.qual_ident_to_string ci.Ast.component.data in
           if String.contains comp_path '.' && comp_path <> mod_name then (
             module_break ();
             pf ppf "module %s = %s" mod_name comp_path))
@@ -2284,8 +2251,8 @@ let pp_module_aliases ppf all_conns module_break sorted =
 
 (** Resolve the functor path for a non-leaf instance. Uses the component's
     qualified FPP path for qualified names, default [Instance_name.Make]. *)
-let resolve_functor_path inst_name ci =
-  let comp_path = Ast.qual_ident_to_string ci.Ast.inst_component.data in
+let resolve_functor_path inst_name (ci : Ast.def_component_instance) =
+  let comp_path = Ast.qual_ident_to_string ci.Ast.component.data in
   if String.contains comp_path '.' then comp_path
   else constructor_name inst_name ^ ".Make"
 
@@ -2421,8 +2388,7 @@ let pp_topology tu ppf (topo : Ast.def_topology) =
   let non_rt = filter_non_runtime sorted in
   if non_rt = [] then ()
   else (
-    pf ppf "@[<v>(* Generated by ofpp to-ml from topology %s *)"
-      topo.topo_name.data;
+    pf ppf "@[<v>(* Generated by ofpp to-ml from topology %s *)" topo.name.data;
     pp_topology_body ppf tu topo sorted groups;
     pf ppf "@]@.")
 
@@ -2481,11 +2447,11 @@ let pp_mli_derived_sig tu ppf (comp : Ast.def_component) =
                             let (fp : Ast.formal_param) =
                               (Ast.unannotate ann).Ast.data
                             in
-                            ocaml_type_of_fpp_type ~type_env fp.fp_type.data)
-                          port_def.port_params
+                            ocaml_type_of_fpp_type ~type_env fp.type_.data)
+                          port_def.params
                       in
                       let ret =
-                        match port_def.port_return with
+                        match port_def.return with
                         | Some tn -> ocaml_type_of_fpp_type ~type_env tn.data
                         | None -> "unit"
                       in
@@ -2534,7 +2500,7 @@ let pp_mli_module_decls ppf tu module_break non_rt all_conns sorted =
         sig_path <> None && interface_ports tu comp <> []
       in
       let targets = target_instances inst_name comp all_conns sorted in
-      let comp_path = Ast.qual_ident_to_string ci.inst_component.data in
+      let comp_path = Ast.qual_ident_to_string ci.component.data in
       let has_qualified_leaf =
         targets = [] && String.contains comp_path '.' && comp_path <> mod_name
       in
@@ -2599,8 +2565,7 @@ let pp_topology_mli tu ppf (topo : Ast.def_topology) =
   let non_rt = filter_non_runtime sorted in
   if non_rt = [] then ()
   else begin
-    pf ppf "@[<v>(* Generated by ofpp to-ml from topology %s. *)"
-      topo.topo_name.data;
+    pf ppf "@[<v>(* Generated by ofpp to-ml from topology %s. *)" topo.name.data;
     let first_module = ref true in
     let module_break () =
       if !first_module then (

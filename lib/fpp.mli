@@ -13,7 +13,7 @@
     {[
       let tu = Fpp.parse_file "Led.fpp" in
       let comp = Fpp.component tu in
-      Printf.printf "Component: %s\n" (Ast.unnode comp.comp_name)
+      Printf.printf "Component: %s\n" (Ast.unnode comp.name)
     ]} *)
 
 module Ast = Ast

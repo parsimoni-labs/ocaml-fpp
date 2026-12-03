@@ -60,22 +60,22 @@ let qualify env kind (qi : Ast.qual_ident Ast.node) =
 *)
 let reduce env (e : Ast.expr Ast.node) =
   match eval_expr ~scope:"" env e with
-  | Val_int n, [] when n >= 0 ->
-      { e with data = Ast.Expr_literal (Ast.Lit_int (string_of_int n)) }
+  | Int n, [] when n >= 0 ->
+      { e with data = Ast.Literal (Ast.Int (string_of_int n)) }
   | _ -> e
 
 (* ── Components ────────────────────────────────────────────────────── *)
 
 let resolve_port env (p : Ast.spec_port_instance) : Ast.spec_port_instance =
   match p with
-  | Port_general g ->
-      Port_general
+  | General g ->
+      General
         {
           g with
-          gen_size = Option.map (reduce env) g.gen_size;
-          gen_port = Option.map (qualify env Sk_port) g.gen_port;
+          size = Option.map (reduce env) g.size;
+          port = Option.map (qualify env Port) g.port;
         }
-  | Port_special _ -> p
+  | Special _ -> p
 
 let interface_ports env qi =
   let rec go visited env (qi : Ast.qual_ident Ast.node) =
@@ -87,9 +87,9 @@ let interface_ports env qi =
           (fun ann ->
             let n = Ast.unannotate ann in
             match n.Ast.data with
-            | Ast.Intf_spec_port_instance p -> [ (n.loc, resolve_port env p) ]
-            | Ast.Intf_spec_import qi -> go (i :: visited) env qi)
-          i.Ast.intf_members
+            | Ast.Port_instance p -> [ (n.loc, resolve_port env p) ]
+            | Ast.Import qi -> go (i :: visited) env qi)
+          i.Ast.members
   in
   go [] env qi
 
@@ -98,18 +98,18 @@ let resolve_component env (comp : Ast.def_component) =
     List.concat_map
       (fun ((pre, n, post) as member) ->
         match n.Ast.data with
-        | Ast.Comp_spec_port_instance p ->
-            let data = Ast.Comp_spec_port_instance (resolve_port env p) in
+        | Ast.Spec_port_instance p ->
+            let data = Ast.Spec_port_instance (resolve_port env p) in
             [ (pre, { n with data }, post) ]
-        | Ast.Comp_spec_import_interface qi ->
+        | Ast.Spec_import_interface qi ->
             List.map
               (fun (loc, p) ->
-                ([], Ast.node loc (Ast.Comp_spec_port_instance p), []))
+                ([], Ast.node loc (Ast.Spec_port_instance p), []))
               (interface_ports env qi)
         | _ -> [ member ])
-      comp.comp_members
+      comp.members
   in
-  { comp with comp_members }
+  { comp with members = comp_members }
 
 let instance ctx full =
   match Hashtbl.find_opt ctx.comps full with
@@ -121,7 +121,7 @@ let instance ctx full =
           (fun (env, (i : Ast.def_component_instance)) ->
             Option.map
               (fun (env, comp) -> (i, resolve_component env comp))
-              (find env (fun env -> env.components) i.inst_component.data))
+              (find env (fun env -> env.components) i.component.data))
       in
       Option.iter (Hashtbl.replace ctx.comps full) r;
       r
@@ -132,23 +132,23 @@ let instance_names members =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_comp_instance ci ->
-          Some (Ast.qual_ident_to_string ci.ci_instance.data, ci)
+      | Ast.Comp_instance ci ->
+          Some (Ast.qual_ident_to_string ci.instance.data, ci)
       | _ -> None)
     members
 
 let connected_instances members =
   let name (p : Ast.port_instance_id Ast.node) =
-    Ast.qual_ident_to_string p.data.pid_component.data
+    Ast.qual_ident_to_string p.data.component.data
   in
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_connection_graph (Graph_direct g) ->
+      | Ast.Connection_graph (Direct g) ->
           List.concat_map
             (fun ann ->
               let c : Ast.connection = (Ast.unannotate ann).Ast.data in
-              [ name c.conn_from_port; name c.conn_to_port ])
+              [ name c.from_port; name c.to_port ])
             g.graph_connections
       | _ -> [])
     members
@@ -159,7 +159,7 @@ let public_members members =
   let hidden =
     List.filter_map
       (fun (name, (ci : Ast.spec_comp_instance)) ->
-        if ci.ci_visibility = `Private then Some name else None)
+        if ci.visibility = `Private then Some name else None)
       (instance_names members)
   in
   if hidden = [] then members
@@ -168,24 +168,23 @@ let public_members members =
       not (List.mem (Ast.qual_ident_to_string qi.data) hidden)
     in
     let port_visible (p : Ast.port_instance_id Ast.node) =
-      visible p.data.pid_component
+      visible p.data.component
     in
     List.filter_map
       (fun ((pre, n, post) as member) ->
         match n.Ast.data with
-        | Ast.Topo_spec_comp_instance ci ->
-            if visible ci.ci_instance then Some member else None
-        | Ast.Topo_spec_connection_graph (Graph_direct g) ->
+        | Ast.Comp_instance ci ->
+            if visible ci.instance then Some member else None
+        | Ast.Connection_graph (Direct g) ->
             let graph_connections =
               List.filter
                 (fun ann ->
                   let c : Ast.connection = (Ast.unannotate ann).Ast.data in
-                  port_visible c.conn_from_port && port_visible c.conn_to_port)
+                  port_visible c.from_port && port_visible c.to_port)
                 g.graph_connections
             in
             let data =
-              Ast.Topo_spec_connection_graph
-                (Graph_direct { g with graph_connections })
+              Ast.Connection_graph (Direct { g with graph_connections })
             in
             Some (pre, { n with data }, post)
         | _ -> Some member)
@@ -198,8 +197,8 @@ let dedup_instances members =
   List.fold_left
     (fun acc member ->
       match (Ast.unannotate member).Ast.data with
-      | Ast.Topo_spec_comp_instance ci ->
-          let name = Ast.qual_ident_to_string ci.ci_instance.data in
+      | Ast.Comp_instance ci ->
+          let name = Ast.qual_ident_to_string ci.instance.data in
           if Hashtbl.mem seen name then acc
           else (
             Hashtbl.replace seen name ();
@@ -226,11 +225,11 @@ and expand_members ctx full env topo =
     Fmt.kstr (fun msg -> errors := (loc, msg) :: !errors) fmt
   in
   let interface_instance (qi : Ast.qual_ident Ast.node) =
-    find_symbol ~want:[ Sk_instance; Sk_topology ] env qi.data
+    find_symbol ~want:[ Instance; Topology ] env qi.data
   in
   let part (qi : Ast.qual_ident Ast.node) =
     match interface_instance qi with
-    | Some { kind = Sk_topology; full_name; _ } ->
+    | Some { kind = Topology; full_name; _ } ->
         if List.mem full_name ctx.expanding then (
           errorf qi.loc "topology '%s' contains itself" full_name;
           None)
@@ -245,8 +244,7 @@ and expand_members ctx full env topo =
     List.filter_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Topo_spec_comp_instance { ci_instance = qi; _ }
-        | Ast.Topo_spec_top_import qi -> (
+        | Ast.Comp_instance { instance = qi; _ } | Ast.Top_import qi -> (
             match part qi with
             | Some (loc, t) when Hashtbl.mem seen t.full_name ->
                 errorf loc "duplicate instance '%s' in topology" t.full_name;
@@ -256,7 +254,7 @@ and expand_members ctx full env topo =
                 Some t
             | None -> None)
         | _ -> None)
-      topo.Ast.topo_members
+      topo.Ast.members
   in
   let inner = List.concat_map (fun p -> p.full_name :: part_names p) parts in
   (* [instance.port], or [topology.port] for a port of one of the parts *)
@@ -269,10 +267,9 @@ and expand_members ctx full env topo =
     | Some t -> (
         let alias =
           List.find_map
-            (fun ann ->
+            (fun (ann : Ast.topology_member Ast.node Ast.annotated) ->
               match (Ast.unannotate ann).Ast.data with
-              | Ast.Topo_spec_port p when p.tp_name.data = port ->
-                  Some p.tp_port.data
+              | Ast.Port p when p.name.data = port -> Some p.port.data
               | _ -> None)
             t.own
         in
@@ -283,44 +280,44 @@ and expand_members ctx full env topo =
             None)
   in
   let port (p : Ast.port_instance_id Ast.node) =
-    let qi = p.data.pid_component in
+    let qi = p.data.component in
     match interface_instance qi with
-    | Some { kind = Sk_instance; full_name; _ } ->
+    | Some { kind = Instance; full_name; _ } ->
         let pid_component =
           { qi with data = qual_ident_of_name qi.loc full_name }
         in
-        Some { p with data = { p.data with pid_component } }
-    | Some { kind = Sk_topology; full_name; _ } ->
+        Some { p with data = { p.data with component = pid_component } }
+    | Some { kind = Topology; full_name; _ } ->
         Option.map
           (fun (target : Ast.port_instance_id) ->
             let at_use (n : _ Ast.node) = { n with Ast.loc = qi.loc } in
             let data =
               {
-                Ast.pid_component = at_use target.pid_component;
-                pid_port = at_use target.pid_port;
+                Ast.component = at_use target.component;
+                port = at_use target.port;
               }
             in
             { p with data })
-          (port_of_topology p.loc full_name p.data.pid_port.data)
+          (port_of_topology p.loc full_name p.data.port.data)
     | _ -> Some p
   in
   let connection ((pre, n, post) : Ast.connection Ast.node Ast.annotated) =
     let c = n.Ast.data in
-    match (port c.conn_from_port, port c.conn_to_port) with
+    match (port c.from_port, port c.to_port) with
     | Some conn_from_port, Some conn_to_port ->
         let data =
           {
             c with
-            conn_from_port;
-            conn_to_port;
-            conn_from_index = Option.map (reduce env) c.conn_from_index;
-            conn_to_index = Option.map (reduce env) c.conn_to_index;
+            from_port = conn_from_port;
+            to_port = conn_to_port;
+            from_index = Option.map (reduce env) c.from_index;
+            to_index = Option.map (reduce env) c.to_index;
           }
         in
         Some (pre, { n with data }, post)
     | _ -> None
   in
-  let qualify_instance = qualify env Sk_instance in
+  let qualify_instance = qualify env Instance in
   let channel (qi : Ast.qual_ident Ast.node) =
     match qi.data with
     | Ast.Qualified (inst, name) ->
@@ -329,57 +326,59 @@ and expand_members ctx full env topo =
   in
   let packet_member ((pre, n, post) as member) =
     match n.Ast.data with
-    | Ast.Tlm_packet p ->
-        let packet_channels = List.map channel p.packet_channels in
-        let data = Ast.Tlm_packet { p with packet_channels } in
+    | Ast.Packet p ->
+        let packet_channels = List.map channel p.channels in
+        let data = Ast.Packet { p with channels = packet_channels } in
         (pre, { n with data }, post)
-    | Ast.Tlm_include _ -> member
+    | Ast.Include _ -> member
   in
   let seen_ports = Hashtbl.create 8 in
   let own =
     List.filter_map
-      (fun ((pre, n, post) as member) ->
-        let some data = Some (pre, { n with Ast.data }, post) in
+      (fun ((pre, (n : Ast.topology_member Ast.node), post) as member) ->
+        let some (data : Ast.topology_member) =
+          Some (pre, { n with Ast.data }, post)
+        in
         match n.Ast.data with
-        | Ast.Topo_spec_top_import _ -> None
-        | Ast.Topo_spec_comp_instance ci -> (
-            match interface_instance ci.ci_instance with
-            | Some { kind = Sk_instance; _ } ->
-                let ci_instance = qualify_instance ci.ci_instance in
-                some (Ast.Topo_spec_comp_instance { ci with ci_instance })
+        | Ast.Top_import _ -> None
+        | Ast.Comp_instance ci -> (
+            match interface_instance ci.instance with
+            | Some { kind = Instance; _ } ->
+                let ci_instance = qualify_instance ci.instance in
+                some (Ast.Comp_instance { ci with instance = ci_instance })
             | _ -> None)
-        | Ast.Topo_spec_connection_graph (Graph_direct g) ->
+        | Ast.Connection_graph (Direct g) ->
             let graph_connections =
               List.filter_map connection g.graph_connections
             in
-            some
-              (Ast.Topo_spec_connection_graph
-                 (Graph_direct { g with graph_connections }))
-        | Ast.Topo_spec_connection_graph (Graph_pattern p) ->
+            some (Ast.Connection_graph (Direct { g with graph_connections }))
+        | Ast.Connection_graph (Pattern p) ->
             let pattern_source = qualify_instance p.pattern_source in
             let pattern_targets = List.map qualify_instance p.pattern_targets in
             some
-              (Ast.Topo_spec_connection_graph
-                 (Graph_pattern { p with pattern_source; pattern_targets }))
-        | Ast.Topo_spec_tlm_packet_set ps ->
-            let packet_set_members =
-              List.map packet_member ps.packet_set_members
-            in
-            let packet_set_omit = List.map channel ps.packet_set_omit in
+              (Ast.Connection_graph
+                 (Pattern { p with pattern_source; pattern_targets }))
+        | Ast.Tlm_packet_set ps ->
+            let packet_set_members = List.map packet_member ps.members in
+            let packet_set_omit = List.map channel ps.omit in
             some
-              (Ast.Topo_spec_tlm_packet_set
-                 { ps with packet_set_members; packet_set_omit })
-        | Ast.Topo_spec_port p ->
-            let name = p.tp_name.data in
+              (Ast.Tlm_packet_set
+                 {
+                   ps with
+                   members = packet_set_members;
+                   omit = packet_set_omit;
+                 })
+        | Ast.Port p ->
+            let name = p.name.data in
             if Hashtbl.mem seen_ports name then (
-              errorf p.tp_name.loc "duplicate topology port '%s'" name;
+              errorf p.name.loc "duplicate topology port '%s'" name;
               None)
             else (
               Hashtbl.replace seen_ports name ();
-              Option.bind (port p.tp_port) (fun tp_port ->
-                  some (Ast.Topo_spec_port { p with tp_port })))
-        | Ast.Topo_spec_include _ -> Some member)
-      topo.Ast.topo_members
+              Option.bind (port p.port) (fun tp_port ->
+                  some (Ast.Port { p with port = tp_port })))
+        | Ast.Include _ -> Some member)
+      topo.Ast.members
   in
   let members =
     dedup_instances
@@ -394,12 +393,15 @@ and expand_members ctx full env topo =
         | None -> env
         | Some (i, comp) ->
             let inst_component =
-              Ast.node i.inst_component.loc
-                (Ast.Unqualified (Ast.node i.inst_component.loc full))
+              Ast.node i.component.loc
+                (Ast.Unqualified (Ast.node i.component.loc full))
             in
             {
               env with
-              instances = SMap.add full { i with inst_component } env.instances;
+              instances =
+                SMap.add full
+                  { i with component = inst_component }
+                  env.instances;
               components = SMap.add full comp env.components;
             })
       { ctx.root with instances = SMap.empty }
@@ -417,11 +419,11 @@ let topologies root (tu : Ast.translation_unit) =
     List.concat_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Mod_def_topology t -> [ (path ^ t.topo_name.data, env, t) ]
-        | Ast.Mod_def_module m ->
-            let name = m.module_name.data in
+        | Ast.Def_topology t -> [ (path ^ t.name.data, env, t) ]
+        | Ast.Def_module m ->
+            let name = m.name.data in
             let path = path ^ name ^ "." in
-            walk ~path (enter_module env name) m.module_members
+            walk ~path (enter_module env name) m.members
         | _ -> [])
       members
   in
@@ -438,28 +440,26 @@ type endpoint = { instance : string; port : string; index : int option }
 type connection = { graph : string; from : endpoint; to_ : endpoint }
 
 let pattern_graphs : Ast.graph_pattern_kind -> string list = function
-  | Pattern_command -> [ "Command"; "CommandRegistration"; "CommandResponse" ]
-  | Pattern_event -> [ "Events" ]
-  | Pattern_health -> [ "Health" ]
-  | Pattern_param -> [ "Parameters" ]
-  | Pattern_telemetry -> [ "Telemetry" ]
-  | Pattern_text_event -> [ "TextEvents" ]
-  | Pattern_time -> [ "Time" ]
+  | Command -> [ "Command"; "CommandRegistration"; "CommandResponse" ]
+  | Event -> [ "Events" ]
+  | Health -> [ "Health" ]
+  | Param -> [ "Parameters" ]
+  | Telemetry -> [ "Telemetry" ]
+  | Text_event -> [ "TextEvents" ]
+  | Time -> [ "Time" ]
 
 let ports (comp : Ast.def_component) =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Comp_spec_port_instance p -> Some p
+      | Ast.Spec_port_instance p -> Some p
       | _ -> None)
-    comp.comp_members
+    comp.members
 
 let special_port comp kind =
   List.find_map
     (function
-      | Ast.Port_special s when s.special_kind = kind ->
-          Some s.special_name.data
-      | _ -> None)
+      | Ast.Special s when s.kind = kind -> Some s.name.data | _ -> None)
     (ports comp)
 
 (* The general port of a type, in a direction: what a pattern connects to. *)
@@ -467,8 +467,8 @@ let typed_port comp ~input ty =
   let names =
     List.filter_map
       (function
-        | Ast.Port_general
-            ({ gen_port = Some qi; gen_kind; gen_name; _ } :
+        | Ast.General
+            ({ port = Some qi; kind = gen_kind; name = gen_name; _ } :
               Ast.port_instance_general)
           when Ast.qual_ident_to_string qi.data = ty
                && gen_kind <> Output = input ->
@@ -493,33 +493,32 @@ type item = {
 
 let int_of_index (e : Ast.expr Ast.node option) =
   match e with
-  | Some { Ast.data = Ast.Expr_literal (Ast.Lit_int s); _ } ->
-      int_of_string_opt s
+  | Some { Ast.data = Ast.Literal (Ast.Int s); _ } -> int_of_string_opt s
   | _ -> None
 
 let direct_items members =
   let ends (p : Ast.port_instance_id Ast.node) =
-    (Ast.qual_ident_to_string p.data.pid_component.data, p.data.pid_port.data)
+    (Ast.qual_ident_to_string p.data.component.data, p.data.port.data)
   in
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_connection_graph (Graph_direct g) ->
+      | Ast.Connection_graph (Direct g) ->
           List.map
             (fun ann ->
               let n = Ast.unannotate ann in
               let c : Ast.connection = n.Ast.data in
-              let f = int_of_index c.conn_from_index in
-              let t = int_of_index c.conn_to_index in
+              let f = int_of_index c.from_index in
+              let t = int_of_index c.to_index in
               {
                 graph = g.graph_name.data;
-                from_ = ends c.conn_from_port;
-                to_ = ends c.conn_to_port;
+                from_ = ends c.from_port;
+                to_ = ends c.to_port;
                 src = (f, t);
                 num_from = f;
                 num_to = t;
                 loc = n.loc;
-                unmatched = c.conn_unmatched;
+                unmatched = c.unmatched;
               })
             g.graph_connections
       | _ -> [])
@@ -562,7 +561,7 @@ let pattern_items env members loc kind source targets =
       in
       let open Ast in
       match kind with
-      | Pattern_command ->
+      | Command ->
           (match output "Fw.Cmd" with
             | None -> []
             | Some sport ->
@@ -572,14 +571,14 @@ let pattern_items env members loc kind source targets =
                       (special_port tc Command_recv)))
           @ into "CommandRegistration" Command_reg "Fw.CmdReg"
           @ into "CommandResponse" Command_resp "Fw.CmdResponse"
-      | Pattern_event -> into "Events" Event "Fw.Log"
-      | Pattern_param ->
+      | Event -> into "Events" Event "Fw.Log"
+      | Param ->
           into "Parameters" Param_get "Fw.PrmGet"
           @ into "Parameters" Param_set "Fw.PrmSet"
-      | Pattern_telemetry -> into "Telemetry" Telemetry "Fw.Tlm"
-      | Pattern_text_event -> into "TextEvents" Text_event "Fw.LogText"
-      | Pattern_time -> into "Time" Time_get "Fw.Time"
-      | Pattern_health -> (
+      | Telemetry -> into "Telemetry" Telemetry "Fw.Tlm"
+      | Text_event -> into "TextEvents" Text_event "Fw.LogText"
+      | Time -> into "Time" Time_get "Fw.Time"
+      | Health -> (
           match (input "Svc.Ping", output "Svc.Ping") with
           | Some sin, Some sout ->
               List.concat
@@ -606,7 +605,7 @@ let items env members =
   List.fold_left
     (fun acc ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_connection_graph (Graph_pattern p) ->
+      | Ast.Connection_graph (Pattern p) ->
           let name (qi : Ast.qual_ident Ast.node) =
             Ast.qual_ident_to_string qi.data
           in
@@ -641,11 +640,11 @@ let port_size env (inst, port) =
       let size =
         List.find_map
           (function
-            | Ast.Port_general g when g.gen_name.data = port -> (
-                match int_of_index g.gen_size with
+            | Ast.General g when g.name.data = port -> (
+                match int_of_index g.size with
                 | Some n -> Some n
-                | None -> Some (if g.gen_size = None then 1 else max_int))
-            | Ast.Port_special s when s.special_name.data = port -> Some 1
+                | None -> Some (if g.size = None then 1 else max_int))
+            | Ast.Special s when s.name.data = port -> Some 1
             | _ -> None)
           (ports comp)
       in
@@ -680,9 +679,8 @@ let matched_numbering env members items error =
           List.iter
             (fun ann ->
               match (Ast.unannotate ann).Ast.data with
-              | Ast.Comp_spec_port_matching m ->
-                  let p1 = (inst, m.match_port1.data)
-                  and p2 = (inst, m.match_port2.data) in
+              | Ast.Spec_port_matching m ->
+                  let p1 = (inst, m.port1.data) and p2 = (inst, m.port2.data) in
                   let at p = List.filter (fun i -> at_end p i <> None) items in
                   let at1 = at p1 and at2 = at p2 in
                   List.iter
@@ -773,7 +771,7 @@ let matched_numbering env members items error =
                        (fun (a, _) (b, _) -> compare_items a b)
                        unnumbered)
               | _ -> ())
-            comp.comp_members)
+            comp.members)
     (instance_names members)
 
 let general_numbering env items =

@@ -220,14 +220,14 @@ let run_analysis config analysis f =
   Check_env.run_analysis (level_of config analysis) f
 
 let state_machine_in ~types config (sm : Ast.def_state_machine) =
-  let sm_name = sm.sm_name.data in
-  match sm.sm_members with
+  let sm_name = sm.name.data in
+  match sm.members with
   | None -> []
   | Some members ->
       let env = Check_env.build_sm_env members in
       let types = Check_env.SMap.union (fun _ _ t -> Some t) types env.types in
       let env = { env with types } in
-      let core = Check_core.run ~sm_name ~sm_loc:sm.sm_name.loc env members in
+      let core = Check_core.run ~sm_name ~sm_loc:sm.name.loc env members in
       let coverage =
         run_analysis config Coverage (fun () ->
             Check_warn.signal_coverage ~sm_name env members)
@@ -257,21 +257,21 @@ let state_machine_in ~types config (sm : Ast.def_state_machine) =
 let state_machine = state_machine_in ~types:Check_env.SMap.empty
 
 (** The type defined by a module or component member, if any. *)
-let type_def = function
-  | Ast.Mod_def_abs_type { abs_name = n; _ }
-  | Ast.Mod_def_alias_type { alias_name = n; _ }
-  | Ast.Mod_def_array { array_name = n; _ }
-  | Ast.Mod_def_enum { enum_name = n; _ }
-  | Ast.Mod_def_struct { struct_name = n; _ } ->
+let type_def : Ast.module_member -> _ = function
+  | Ast.Def_abs_type { name = n; _ }
+  | Ast.Def_alias_type { name = n; _ }
+  | Ast.Def_array { name = n; _ }
+  | Ast.Def_enum { name = n; _ }
+  | Ast.Def_struct { name = n; _ } ->
       Some n
   | _ -> None
 
-let comp_type_def = function
-  | Ast.Comp_def_abs_type { abs_name = n; _ }
-  | Ast.Comp_def_alias_type { alias_name = n; _ }
-  | Ast.Comp_def_array { array_name = n; _ }
-  | Ast.Comp_def_enum { enum_name = n; _ }
-  | Ast.Comp_def_struct { struct_name = n; _ } ->
+let comp_type_def : Ast.component_member -> _ = function
+  | Ast.Def_abs_type { name = n; _ }
+  | Ast.Def_alias_type { name = n; _ }
+  | Ast.Def_array { name = n; _ }
+  | Ast.Def_enum { name = n; _ }
+  | Ast.Def_struct { name = n; _ } ->
       Some n
   | _ -> None
 
@@ -289,17 +289,16 @@ let rec collect_state_machines types members =
   List.concat_map
     (fun (_, n, _) ->
       match n.Ast.data with
-      | Ast.Mod_def_state_machine sm -> [ (types, sm) ]
-      | Ast.Mod_def_module m ->
-          collect_state_machines types m.Ast.module_members
-      | Ast.Mod_def_component c ->
-          let types = add_types comp_type_def types c.comp_members in
+      | Ast.Def_state_machine sm -> [ (types, sm) ]
+      | Ast.Def_module m -> collect_state_machines types m.Ast.members
+      | Ast.Def_component c ->
+          let types = add_types comp_type_def types c.members in
           List.filter_map
-            (fun (_, n, _) ->
+            (fun (_, (n : Ast.component_member Ast.node), _) ->
               match n.Ast.data with
-              | Ast.Comp_def_state_machine sm -> Some (types, sm)
+              | Ast.Def_state_machine sm -> Some (types, sm)
               | _ -> None)
-            c.comp_members
+            c.members
       | _ -> [])
     members
 

@@ -32,10 +32,10 @@ type qual_ident =
 (** {1 Literals and Expressions} *)
 
 type literal =
-  | Lit_int of string (* String to preserve exact representation *)
-  | Lit_float of string
-  | Lit_string of string
-  | Lit_bool of bool
+  | Int of string (* String to preserve exact representation *)
+  | Float of string
+  | String of string
+  | Bool of bool
 
 type binop = Add | Sub | Mul | Div
 type unop = Minus
@@ -43,104 +43,97 @@ type type_int = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
 type type_float = F32 | F64
 
 type expr =
-  | Expr_array of expr node list
-  | Expr_binop of expr node * binop * expr node
-  | Expr_dot of expr node * ident node
-  | Expr_ident of ident node
-  | Expr_literal of literal
-  | Expr_paren of expr node
-  | Expr_sizeof of type_name node
-  | Expr_struct of struct_member node list
-  | Expr_subscript of expr node * expr node
-  | Expr_unop of unop * expr node
+  | Array of expr node list
+  | Binop of expr node * binop * expr node
+  | Dot of expr node * ident node
+  | Ident of ident node
+  | Literal of literal
+  | Paren of expr node
+  | Sizeof of type_name node
+  | Struct of struct_member node list
+  | Subscript of expr node * expr node
+  | Unop of unop * expr node
 
-and struct_member = { sm_name : ident node; sm_value : expr node }
+and struct_member = { name : ident node; value : expr node }
 
 and type_name =
-  | Type_bool
-  | Type_float of type_float
-  | Type_int of type_int
-  | Type_string of expr node option (* Optional size *)
-  | Type_qual of qual_ident node
+  | Bool
+  | Float of type_float
+  | Int of type_int
+  | String of expr node option (* Optional size *)
+  | Qual of qual_ident node
 
 (** {1 Formal Parameters} *)
 
-type param_kind = Param_value | Param_ref
+type param_kind = Value | Ref
 
 type formal_param = {
-  fp_kind : param_kind;
-  fp_name : ident node;
-  fp_type : type_name node;
+  kind : param_kind;
+  name : ident node;
+  type_ : type_name node;
 }
 
 type formal_param_list = formal_param node annotated list
 
 (** {1 Definitions} *)
 
-type def_abs_type = { abs_name : ident node; abs_dictionary : bool }
+type def_abs_type = { name : ident node; dictionary : bool }
 (** Abstract type definition (opaque type). *)
 
 type def_alias_type = {
-  alias_name : ident node;
-  alias_type : type_name node;
-  alias_dictionary : bool;
+  name : ident node;
+  type_ : type_name node;
+  dictionary : bool;
 }
 (** Type alias definition. *)
 
 type def_array = {
-  array_name : ident node;
-  array_size : expr node;
-  array_elt_type : type_name node;
-  array_default : expr node option;
-  array_format : string node option;
-  array_dictionary : bool;
+  name : ident node;
+  size : expr node;
+  elt_type : type_name node;
+  default : expr node option;
+  format : string node option;
+  dictionary : bool;
 }
 (** Array type definition. *)
 
-type def_enum_constant = {
-  enum_const_name : ident node;
-  enum_const_value : expr node option;
-}
+type def_enum_constant = { name : ident node; value : expr node option }
 (** Enum constant definition. *)
 
 type def_enum = {
-  enum_name : ident node;
-  enum_type : type_name node option;
-  enum_constants : def_enum_constant node annotated list;
-  enum_default : expr node option;
-  enum_dictionary : bool;
+  name : ident node;
+  type_ : type_name node option;
+  constants : def_enum_constant node annotated list;
+  default : expr node option;
+  dictionary : bool;
 }
 (** Enum type definition. *)
 
 type struct_type_member = {
-  struct_mem_name : ident node;
-  struct_mem_type : type_name node;
-  struct_mem_size : expr node option; (* Array size if member is array *)
-  struct_mem_format : string node option;
+  name : ident node;
+  type_ : type_name node;
+  size : expr node option; (* Array size if member is array *)
+  format : string node option;
 }
 (** Struct member definition. *)
 
 type def_struct = {
-  struct_name : ident node;
-  struct_members : struct_type_member node annotated list;
-  struct_default : expr node option;
-  struct_dictionary : bool;
+  name : ident node;
+  members : struct_type_member node annotated list;
+  default : expr node option;
+  dictionary : bool;
 }
 (** Struct type definition. *)
 
-type def_constant = {
-  const_name : ident node;
-  const_value : expr node;
-  const_dictionary : bool;
-}
+type def_constant = { name : ident node; value : expr node; dictionary : bool }
 (** Constant definition. *)
 
 (** {1 Port Definitions} *)
 
 type def_port = {
-  port_name : ident node;
-  port_params : formal_param_list;
-  port_return : type_name node option;
+  name : ident node;
+  params : formal_param_list;
+  return : type_name node option;
 }
 (** Port definition (the type of a port). *)
 
@@ -152,12 +145,12 @@ type queue_full = Assert | Block | Drop | Hook
 type general_port_kind = Async_input | Guarded_input | Sync_input | Output
 
 type port_instance_general = {
-  gen_kind : general_port_kind;
-  gen_name : ident node;
-  gen_size : expr node option;
-  gen_port : qual_ident node option; (* Port type *)
-  gen_priority : expr node option;
-  gen_queue_full : queue_full node option;
+  kind : general_port_kind;
+  name : ident node;
+  size : expr node option;
+  port : qual_ident node option; (* Port type *)
+  priority : expr node option;
+  queue_full : queue_full node option;
 }
 (** General port instance. *)
 
@@ -181,53 +174,53 @@ type special_port_kind =
 type special_input_kind = Async | Guarded | Sync
 
 type port_instance_special = {
-  special_input_kind : special_input_kind option;
-  special_kind : special_port_kind;
-  special_name : ident node;
-  special_priority : expr node option;
-  special_queue_full : queue_full node option;
+  input_kind : special_input_kind option;
+  kind : special_port_kind;
+  name : ident node;
+  priority : expr node option;
+  queue_full : queue_full node option;
 }
 (** Special port instance. *)
 
 (** Port instance specification (general or special). *)
 type spec_port_instance =
-  | Port_general of port_instance_general
-  | Port_special of port_instance_special
+  | General of port_instance_general
+  | Special of port_instance_special
 
 type spec_internal_port = {
-  internal_name : ident node;
-  internal_params : formal_param_list;
-  internal_priority : expr node option;
-  internal_queue_full : queue_full node option;
+  name : ident node;
+  params : formal_param_list;
+  priority : expr node option;
+  queue_full : queue_full node option;
 }
 (** Internal port specification. *)
 
-type spec_port_matching = { match_port1 : ident node; match_port2 : ident node }
+type spec_port_matching = { port1 : ident node; port2 : ident node }
 (** Port matching specification. *)
 
 (** {1 Command Specification} *)
 
-type command_kind = Command_async | Command_guarded | Command_sync
+type command_kind = Async | Guarded | Sync
 
 type spec_command = {
-  cmd_kind : command_kind;
-  cmd_name : ident node;
-  cmd_params : formal_param_list;
-  cmd_opcode : expr node option;
-  cmd_priority : expr node option;
-  cmd_queue_full : queue_full node option;
+  kind : command_kind;
+  name : ident node;
+  params : formal_param_list;
+  opcode : expr node option;
+  priority : expr node option;
+  queue_full : queue_full node option;
 }
 
 (** {1 Parameter Specification} *)
 
 type spec_param = {
-  param_name : ident node;
-  param_type : type_name node;
-  param_default : expr node option;
-  param_id : expr node option;
-  param_set_opcode : expr node option;
-  param_save_opcode : expr node option;
-  param_external : bool;
+  name : ident node;
+  type_ : type_name node;
+  default : expr node option;
+  id : expr node option;
+  set_opcode : expr node option;
+  save_opcode : expr node option;
+  external_ : bool;
 }
 
 (** {1 Telemetry Specification} *)
@@ -237,13 +230,13 @@ type limit_kind = Red | Orange | Yellow
 type tlm_limit = limit_kind node * expr node
 
 type spec_tlm_channel = {
-  tlm_name : ident node;
-  tlm_type : type_name node;
-  tlm_id : expr node option;
-  tlm_update : tlm_update option;
-  tlm_format : string node option;
-  tlm_low : tlm_limit list;
-  tlm_high : tlm_limit list;
+  name : ident node;
+  type_ : type_name node;
+  id : expr node option;
+  update : tlm_update option;
+  format : string node option;
+  low : tlm_limit list;
+  high : tlm_limit list;
 }
 
 (** {1 Event Specification} *)
@@ -257,41 +250,35 @@ type event_severity =
   | Warning_high
   | Warning_low
 
-type event_throttle = {
-  throttle_count : expr node;
-  throttle_every : expr node option;
-}
+type event_throttle = { count : expr node; every : expr node option }
 
 type spec_event = {
-  event_name : ident node;
-  event_params : formal_param_list;
-  event_severity : event_severity;
-  event_id : expr node option;
-  event_format : string node;
-  event_throttle : event_throttle option;
+  name : ident node;
+  params : formal_param_list;
+  severity : event_severity;
+  id : expr node option;
+  format : string node;
+  throttle : event_throttle option;
 }
 
 (** {1 Data Product Specifications} *)
 
 type spec_container = {
-  container_name : ident node;
-  container_id : expr node option;
-  container_default_priority : expr node option;
+  name : ident node;
+  id : expr node option;
+  default_priority : expr node option;
 }
 
 type spec_record = {
-  record_name : ident node;
-  record_type : type_name node;
-  record_array : bool;
-  record_id : expr node option;
+  name : ident node;
+  type_ : type_name node;
+  array : bool;
+  id : expr node option;
 }
 
 (** {1 State Machine Definitions} *)
 
-type transition_expr = {
-  trans_actions : ident node list;
-  trans_target : qual_ident node;
-}
+type transition_expr = { actions : ident node list; target : qual_ident node }
 (** Transition expression. *)
 
 (** Transition or do-action. *)
@@ -301,48 +288,38 @@ type transition_or_do =
 
 (** State member. *)
 type state_member =
-  | State_def_choice of def_choice
-  | State_def_state of def_state
-  | State_entry of ident node list
-  | State_exit of ident node list
-  | State_initial of transition_expr node
-  | State_transition of spec_state_transition
-  | State_include of string node
+  | Def_choice of def_choice
+  | Def_state of def_state
+  | Entry of ident node list
+  | Exit of ident node list
+  | Initial of transition_expr node
+  | Transition of spec_state_transition
+  | Include of string node
 
 and spec_state_transition = {
-  st_signal : ident node;
-  st_guard : ident node option;
-  st_action : transition_or_do;
+  signal : ident node;
+  guard : ident node option;
+  action : transition_or_do;
 }
 
-and def_choice = {
-  choice_name : ident node;
-  choice_members : choice_member list;
-}
+and def_choice = { name : ident node; members : choice_member list }
 
 and choice_member =
-  | Choice_if of
-      ident node option * transition_expr node (* guard * transition *)
-  | Choice_else of transition_expr node
+  | If of ident node option * transition_expr node (* guard * transition *)
+  | Else of transition_expr node
 
 and def_state = {
-  state_name : ident node;
-  state_members : state_member node annotated list;
+  name : ident node;
+  members : state_member node annotated list;
 }
 
-type def_action = {
-  action_name : ident node;
-  action_type : type_name node option;
-}
+type def_action = { name : ident node; type_ : type_name node option }
 (** Action definition. *)
 
-type def_guard = { guard_name : ident node; guard_type : type_name node option }
+type def_guard = { name : ident node; type_ : type_name node option }
 (** Guard definition. *)
 
-type def_signal = {
-  signal_name : ident node;
-  signal_type : type_name node option;
-}
+type def_signal = { name : ident node; type_ : type_name node option }
 (** Signal definition. *)
 
 type spec_initial_transition = transition_expr node
@@ -350,31 +327,31 @@ type spec_initial_transition = transition_expr node
 
 (** State machine member. *)
 type state_machine_member =
-  | Sm_def_abs_type of def_abs_type
-  | Sm_def_action of def_action
-  | Sm_def_alias_type of def_alias_type
-  | Sm_def_array of def_array
-  | Sm_def_choice of def_choice
-  | Sm_def_constant of def_constant
-  | Sm_def_enum of def_enum
-  | Sm_def_guard of def_guard
-  | Sm_def_signal of def_signal
-  | Sm_def_state of def_state
-  | Sm_def_struct of def_struct
-  | Sm_initial of spec_initial_transition
-  | Sm_include of string node
+  | Def_abs_type of def_abs_type
+  | Def_action of def_action
+  | Def_alias_type of def_alias_type
+  | Def_array of def_array
+  | Def_choice of def_choice
+  | Def_constant of def_constant
+  | Def_enum of def_enum
+  | Def_guard of def_guard
+  | Def_signal of def_signal
+  | Def_state of def_state
+  | Def_struct of def_struct
+  | Initial of spec_initial_transition
+  | Include of string node
 
 type def_state_machine = {
-  sm_name : ident node;
-  sm_members : state_machine_member node annotated list option;
+  name : ident node;
+  members : state_machine_member node annotated list option;
 }
 (** State machine definition. *)
 
 type spec_state_machine_instance = {
-  smi_name : ident node;
-  smi_machine : qual_ident node;
-  smi_priority : expr node option;
-  smi_queue_full : queue_full node option;
+  name : ident node;
+  machine : qual_ident node;
+  priority : expr node option;
+  queue_full : queue_full node option;
 }
 (** State machine instance. *)
 
@@ -384,167 +361,162 @@ type component_kind = Active | Passive | Queued
 
 (** Component member. *)
 type component_member =
-  | Comp_def_abs_type of def_abs_type
-  | Comp_def_alias_type of def_alias_type
-  | Comp_def_array of def_array
-  | Comp_def_constant of def_constant
-  | Comp_def_enum of def_enum
-  | Comp_def_state_machine of def_state_machine
-  | Comp_def_struct of def_struct
-  | Comp_spec_command of spec_command
-  | Comp_spec_container of spec_container
-  | Comp_spec_event of spec_event
-  | Comp_spec_internal_port of spec_internal_port
-  | Comp_spec_param of spec_param
-  | Comp_spec_port_instance of spec_port_instance
-  | Comp_spec_port_matching of spec_port_matching
-  | Comp_spec_record of spec_record
-  | Comp_spec_sm_instance of spec_state_machine_instance
-  | Comp_spec_tlm_channel of spec_tlm_channel
-  | Comp_spec_include of string node
-  | Comp_spec_import_interface of qual_ident node
+  | Def_abs_type of def_abs_type
+  | Def_alias_type of def_alias_type
+  | Def_array of def_array
+  | Def_constant of def_constant
+  | Def_enum of def_enum
+  | Def_state_machine of def_state_machine
+  | Def_struct of def_struct
+  | Spec_command of spec_command
+  | Spec_container of spec_container
+  | Spec_event of spec_event
+  | Spec_internal_port of spec_internal_port
+  | Spec_param of spec_param
+  | Spec_port_instance of spec_port_instance
+  | Spec_port_matching of spec_port_matching
+  | Spec_record of spec_record
+  | Spec_sm_instance of spec_state_machine_instance
+  | Spec_tlm_channel of spec_tlm_channel
+  | Spec_include of string node
+  | Spec_import_interface of qual_ident node
 
 type def_component = {
-  comp_kind : component_kind;
-  comp_name : ident node;
-  comp_members : component_member node annotated list;
+  kind : component_kind;
+  name : ident node;
+  members : component_member node annotated list;
 }
 (** Component definition. *)
 
 (** {1 Component Instance Definitions} *)
 
-type spec_init = { init_phase : expr node; init_code : string node }
+type spec_init = { phase : expr node; code : string node }
 
 type def_component_instance = {
-  inst_name : ident node;
-  inst_component : qual_ident node;
-  inst_base_id : expr node;
-  inst_impl_type : string node option;
-  inst_file : string node option;
-  inst_queue_size : expr node option;
-  inst_stack_size : expr node option;
-  inst_priority : expr node option;
-  inst_cpu : expr node option;
-  inst_init : spec_init node annotated list;
+  name : ident node;
+  component : qual_ident node;
+  base_id : expr node;
+  impl_type : string node option;
+  file : string node option;
+  queue_size : expr node option;
+  stack_size : expr node option;
+  priority : expr node option;
+  cpu : expr node option;
+  init : spec_init node annotated list;
 }
 
 (** {1 Topology Definitions} *)
 
-type port_instance_id = {
-  pid_component : qual_ident node;
-  pid_port : ident node;
-}
+type port_instance_id = { component : qual_ident node; port : ident node }
 (** Port instance identifier in connections. *)
 
 type connection = {
-  conn_unmatched : bool;
-  conn_from_port : port_instance_id node;
-  conn_from_index : expr node option;
-  conn_to_port : port_instance_id node;
-  conn_to_index : expr node option;
+  unmatched : bool;
+  from_port : port_instance_id node;
+  from_index : expr node option;
+  to_port : port_instance_id node;
+  to_index : expr node option;
 }
 (** Connection between ports. *)
 
 (** Connection graph kind. *)
 type graph_pattern_kind =
-  | Pattern_command
-  | Pattern_event
-  | Pattern_health
-  | Pattern_param
-  | Pattern_telemetry
-  | Pattern_text_event
-  | Pattern_time
+  | Command
+  | Event
+  | Health
+  | Param
+  | Telemetry
+  | Text_event
+  | Time
 
 (** Connection graph specification. *)
 type spec_connection_graph =
-  | Graph_direct of {
+  | Direct of {
       graph_name : ident node;
       graph_connections : connection node annotated list;
     }
-  | Graph_pattern of {
+  | Pattern of {
       pattern_kind : graph_pattern_kind;
       pattern_source : qual_ident node;
       pattern_targets : qual_ident node list;
     }
 
 type spec_comp_instance = {
-  ci_instance : qual_ident node;
-  ci_visibility : [ `Public | `Private ];
-  ci_params : (ident node * expr node) list;
+  instance : qual_ident node;
+  visibility : [ `Public | `Private ];
+  params : (ident node * expr node) list;
 }
 (** Component instance reference in topology. *)
 
 type tlm_packet = {
-  packet_name : ident node;
-  packet_id : expr node option;
-  packet_group : expr node;
-  packet_channels : qual_ident node list;
+  name : ident node;
+  id : expr node option;
+  group : expr node;
+  channels : qual_ident node list;
 }
 (** Telemetry packet for packet sets. *)
 
 (** Telemetry packet set member. *)
-type tlm_packet_set_member =
-  | Tlm_packet of tlm_packet
-  | Tlm_include of string node
+type tlm_packet_set_member = Packet of tlm_packet | Include of string node
 
 type spec_tlm_packet_set = {
-  packet_set_name : ident node;
-  packet_set_members : tlm_packet_set_member node annotated list;
-  packet_set_omit : qual_ident node list;
+  name : ident node;
+  members : tlm_packet_set_member node annotated list;
+  omit : qual_ident node list;
 }
 (** Telemetry packet set. *)
 
-type topology_port = { tp_name : ident node; tp_port : port_instance_id node }
+type topology_port = { name : ident node; port : port_instance_id node }
 (** A port of the topology itself, [port name = instance.port]. *)
 
 (** Topology member. *)
 type topology_member =
-  | Topo_spec_comp_instance of spec_comp_instance
-  | Topo_spec_connection_graph of spec_connection_graph
-  | Topo_spec_include of string node
-  | Topo_spec_port of topology_port
-  | Topo_spec_tlm_packet_set of spec_tlm_packet_set
-  | Topo_spec_top_import of qual_ident node
+  | Comp_instance of spec_comp_instance
+  | Connection_graph of spec_connection_graph
+  | Include of string node
+  | Port of topology_port
+  | Tlm_packet_set of spec_tlm_packet_set
+  | Top_import of qual_ident node
 
 type def_topology = {
-  topo_deployment : bool;
-  topo_name : ident node;
-  topo_members : topology_member node annotated list;
+  deployment : bool;
+  name : ident node;
+  members : topology_member node annotated list;
 }
 (** Topology definition. *)
 
-type def_system = { sys_name : ident node; sys_topology : qual_ident node }
+type def_system = { name : ident node; topology : qual_ident node }
 (** System definition, [system S: T]. *)
 
 (** {1 Location Specifiers} *)
 
 type loc_spec_kind =
-  | Loc_component
-  | Loc_component_instance
-  | Loc_constant
-  | Loc_interface
-  | Loc_port
-  | Loc_state_machine
-  | Loc_topology
-  | Loc_type
-  | Loc_dictionary_type
+  | Component
+  | Component_instance
+  | Constant
+  | Interface
+  | Port
+  | State_machine
+  | Topology
+  | Type
+  | Dictionary_type
 
 type spec_loc = {
-  loc_kind : loc_spec_kind;
-  loc_name : qual_ident node;
-  loc_path : string node;
+  kind : loc_spec_kind;
+  name : qual_ident node;
+  path : string node;
 }
 
 (** {1 Interface Definitions} *)
 
 (** Interface member. *)
 type interface_member =
-  | Intf_spec_port_instance of spec_port_instance
-  | Intf_spec_import of qual_ident node
+  | Port_instance of spec_port_instance
+  | Import of qual_ident node
 
 type def_interface = {
-  intf_name : ident node;
-  intf_members : interface_member node annotated list;
+  name : ident node;
+  members : interface_member node annotated list;
 }
 (** Interface definition. *)
 
@@ -552,26 +524,26 @@ type def_interface = {
 
 (** Module member (top-level or nested in modules). *)
 type module_member =
-  | Mod_def_abs_type of def_abs_type
-  | Mod_def_alias_type of def_alias_type
-  | Mod_def_array of def_array
-  | Mod_def_component of def_component
-  | Mod_def_component_instance of def_component_instance
-  | Mod_def_constant of def_constant
-  | Mod_def_enum of def_enum
-  | Mod_def_interface of def_interface
-  | Mod_def_module of def_module
-  | Mod_def_port of def_port
-  | Mod_def_state_machine of def_state_machine
-  | Mod_def_struct of def_struct
-  | Mod_def_system of def_system
-  | Mod_def_topology of def_topology
-  | Mod_spec_include of string node
-  | Mod_spec_loc of spec_loc
+  | Def_abs_type of def_abs_type
+  | Def_alias_type of def_alias_type
+  | Def_array of def_array
+  | Def_component of def_component
+  | Def_component_instance of def_component_instance
+  | Def_constant of def_constant
+  | Def_enum of def_enum
+  | Def_interface of def_interface
+  | Def_module of def_module
+  | Def_port of def_port
+  | Def_state_machine of def_state_machine
+  | Def_struct of def_struct
+  | Def_system of def_system
+  | Def_topology of def_topology
+  | Spec_include of string node
+  | Spec_loc of spec_loc
 
 and def_module = {
-  module_name : ident node;
-  module_members : module_member node annotated list;
+  name : ident node;
+  members : module_member node annotated list;
 }
 (** Module definition. *)
 

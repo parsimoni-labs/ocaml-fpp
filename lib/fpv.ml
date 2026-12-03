@@ -19,8 +19,8 @@ let index_of x xs =
 let connected_instances connections =
   List.fold_left
     (fun acc (conn : Ast.connection) ->
-      let src = Gen_ml.pid_inst_name conn.conn_from_port.data in
-      let dst = Gen_ml.pid_inst_name conn.conn_to_port.data in
+      let src = Gen_ml.pid_inst_name conn.from_port.data in
+      let dst = Gen_ml.pid_inst_name conn.to_port.data in
       SSet.add src (SSet.add dst acc))
     SSet.empty connections
 
@@ -37,8 +37,8 @@ let compute_layers names connections =
     names;
   List.iter
     (fun (conn : Ast.connection) ->
-      let src = Gen_ml.pid_inst_name conn.conn_from_port.data in
-      let dst = Gen_ml.pid_inst_name conn.conn_to_port.data in
+      let src = Gen_ml.pid_inst_name conn.from_port.data in
+      let dst = Gen_ml.pid_inst_name conn.to_port.data in
       if
         src <> dst && Hashtbl.mem in_deg src && Hashtbl.mem in_deg dst
         && not (Hashtbl.mem seen_edge (src, dst))
@@ -90,10 +90,10 @@ let init_port_tables connections =
   in
   List.iter
     (fun (conn : Ast.connection) ->
-      let src = Gen_ml.pid_inst_name conn.conn_from_port.data in
-      let dst = Gen_ml.pid_inst_name conn.conn_to_port.data in
-      ensure_port out_order src conn.conn_from_port.data.pid_port.data;
-      ensure_port in_order dst conn.conn_to_port.data.pid_port.data)
+      let src = Gen_ml.pid_inst_name conn.from_port.data in
+      let dst = Gen_ml.pid_inst_name conn.to_port.data in
+      ensure_port out_order src conn.from_port.data.port.data;
+      ensure_port in_order dst conn.to_port.data.port.data)
     connections;
   (in_order, out_order, in_count, out_count)
 
@@ -109,10 +109,10 @@ let build_connection_tuples connections inst_pos in_order out_order in_count
   in
   List.map
     (fun (conn : Ast.connection) ->
-      let src = Gen_ml.pid_inst_name conn.conn_from_port.data in
-      let dst = Gen_ml.pid_inst_name conn.conn_to_port.data in
-      let sp = conn.conn_from_port.data.pid_port.data in
-      let dp = conn.conn_to_port.data.pid_port.data in
+      let src = Gen_ml.pid_inst_name conn.from_port.data in
+      let dst = Gen_ml.pid_inst_name conn.to_port.data in
+      let sp = conn.from_port.data.port.data in
+      let dp = conn.to_port.data.port.data in
       let src_col, src_comp = Hashtbl.find inst_pos src in
       let dst_col, dst_comp = Hashtbl.find inst_pos dst in
       let src_pi =

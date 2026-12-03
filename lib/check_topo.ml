@@ -14,9 +14,9 @@ let check_inst_requires ?(severity = `Error) ~scope
   if Option.is_none field then
     let mk = match severity with `Error -> error | `Warning -> warning in
     [
-      mk ~sm_name:scope i.inst_name.loc
-        (Fmt.str "%s component instance '%s' requires %s" kind_str
-           i.inst_name.data field_name);
+      mk ~sm_name:scope i.name.loc
+        (Fmt.str "%s component instance '%s' requires %s" kind_str i.name.data
+           field_name);
     ]
   else []
 
@@ -24,9 +24,9 @@ let check_inst_forbids ~scope (i : Ast.def_component_instance) kind_str field
     field_name =
   if Option.is_some field then
     [
-      error ~sm_name:scope i.inst_name.loc
+      error ~sm_name:scope i.name.loc
         (Fmt.str "%s component instance '%s' cannot have %s" kind_str
-           i.inst_name.data field_name);
+           i.name.data field_name);
     ]
   else []
 
@@ -34,35 +34,35 @@ let check_kind_props ~scope (i : Ast.def_component_instance)
     (kind : Ast.component_kind) =
   match kind with
   | Active ->
-      check_inst_requires ~severity:`Warning ~scope i "active" i.inst_queue_size
+      check_inst_requires ~severity:`Warning ~scope i "active" i.queue_size
         "queue size"
   | Queued ->
-      check_inst_requires ~scope i "queued" i.inst_queue_size "queue size"
-      @ check_inst_forbids ~scope i "queued" i.inst_stack_size "stack size"
-      @ check_inst_forbids ~scope i "queued" i.inst_priority "priority"
-      @ check_inst_forbids ~scope i "queued" i.inst_cpu "cpu"
+      check_inst_requires ~scope i "queued" i.queue_size "queue size"
+      @ check_inst_forbids ~scope i "queued" i.stack_size "stack size"
+      @ check_inst_forbids ~scope i "queued" i.priority "priority"
+      @ check_inst_forbids ~scope i "queued" i.cpu "cpu"
   | Passive ->
-      check_inst_forbids ~scope i "passive" i.inst_queue_size "queue size"
-      @ check_inst_forbids ~scope i "passive" i.inst_stack_size "stack size"
-      @ check_inst_forbids ~scope i "passive" i.inst_priority "priority"
-      @ check_inst_forbids ~scope i "passive" i.inst_cpu "cpu"
+      check_inst_forbids ~scope i "passive" i.queue_size "queue size"
+      @ check_inst_forbids ~scope i "passive" i.stack_size "stack size"
+      @ check_inst_forbids ~scope i "passive" i.priority "priority"
+      @ check_inst_forbids ~scope i "passive" i.cpu "cpu"
 
 let check_base_id ~scope tu_env (i : Ast.def_component_instance) =
-  let base_val, base_diags = eval_expr ~scope tu_env i.inst_base_id in
+  let base_val, base_diags = eval_expr ~scope tu_env i.base_id in
   let range_diags =
     match base_val with
-    | Val_int n when n < 0 ->
+    | Int n when n < 0 ->
         [
-          error ~sm_name:scope i.inst_base_id.loc
+          error ~sm_name:scope i.base_id.loc
             (Fmt.str "component instance '%s' has negative base ID %d"
-               i.inst_name.data n);
+               i.name.data n);
         ]
-    | Val_int n when n > 0xFFFF_FFFF ->
+    | Int n when n > 0xFFFF_FFFF ->
         [
-          error ~sm_name:scope i.inst_base_id.loc
+          error ~sm_name:scope i.base_id.loc
             (Fmt.str
                "component instance '%s' has base ID 0x%X exceeding maximum"
-               i.inst_name.data n);
+               i.name.data n);
         ]
     | _ -> []
   in
@@ -75,19 +75,19 @@ let check_duplicate_init_phases ~scope tu_env init_specs =
   List.concat_map
     (fun ann ->
       let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
-      let v, d = eval_expr ~scope tu_env si.init_phase in
+      let v, d = eval_expr ~scope tu_env si.phase in
       let dup =
         match v with
-        | Val_int n -> (
+        | Int n -> (
             match Hashtbl.find_opt seen n with
-            | Some prev_loc ->
+            | Some (prev_loc : Ast.loc) ->
                 [
-                  error ~sm_name:scope si.init_phase.loc
+                  error ~sm_name:scope si.phase.loc
                     (Fmt.str "duplicate init phase %d (first at %s:%d:%d)" n
                        prev_loc.Ast.file prev_loc.line prev_loc.col);
                 ]
             | None ->
-                Hashtbl.replace seen n si.init_phase.loc;
+                Hashtbl.replace seen n si.phase.loc;
                 [])
         | _ -> []
       in
@@ -98,10 +98,10 @@ let check_init_phase_validity ~scope tu_env init_specs =
   List.concat_map
     (fun ann ->
       let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
-      let nonneg = check_nonneg_id ~scope tu_env si.init_phase "init phase" in
+      let nonneg = check_nonneg_id ~scope tu_env si.phase "init phase" in
       let undef =
-        match si.init_phase.data with
-        | Ast.Expr_ident id ->
+        match si.phase.data with
+        | Ast.Ident id ->
             if
               Option.is_none (SMap.find_opt id.data tu_env.constants)
               && Option.is_none (resolve_symbol tu_env (Ast.Unqualified id))
@@ -120,44 +120,43 @@ let check_init_phase_validity ~scope tu_env init_specs =
 
 let check_component_instance ~scope tu_env (i : Ast.def_component_instance) =
   let comp_diags =
-    match component tu_env i.inst_component with
+    match component tu_env i.component with
     | None ->
         [
-          error ~sm_name:scope i.inst_component.loc
+          error ~sm_name:scope i.component.loc
             (Fmt.str "undefined component '%s'"
-               (Ast.qual_ident_to_string i.inst_component.data));
+               (Ast.qual_ident_to_string i.component.data));
         ]
-    | Some comp -> check_kind_props ~scope i comp.comp_kind
+    | Some comp -> check_kind_props ~scope i comp.kind
   in
-  let phase_diags = check_duplicate_init_phases ~scope tu_env i.inst_init in
-  let phase_nonneg = check_init_phase_validity ~scope tu_env i.inst_init in
+  let phase_diags = check_duplicate_init_phases ~scope tu_env i.init in
+  let phase_nonneg = check_init_phase_validity ~scope tu_env i.init in
   comp_diags @ check_base_id ~scope tu_env i @ phase_diags @ phase_nonneg
 
 (* ── Instance ID conflict checks ───────────────────────────────────── *)
 
 let instance_id_count tu_env (i : Ast.def_component_instance) =
-  match component tu_env i.inst_component with
+  match component tu_env i.component with
   | None -> 0
   | Some comp ->
       List.fold_left
         (fun n ann ->
           match (Ast.unannotate ann).Ast.data with
-          | Ast.Comp_spec_command _ | Ast.Comp_spec_event _
-          | Ast.Comp_spec_tlm_channel _ | Ast.Comp_spec_param _
-          | Ast.Comp_spec_container _ | Ast.Comp_spec_record _ ->
+          | Ast.Spec_command _ | Ast.Spec_event _ | Ast.Spec_tlm_channel _
+          | Ast.Spec_param _ | Ast.Spec_container _ | Ast.Spec_record _ ->
               n + 1
           | _ -> n)
-        0 comp.comp_members
+        0 comp.members
 
 let check_instance_id_conflicts ~scope tu_env members =
   let instances =
     List.filter_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Mod_def_component_instance i ->
+        | Ast.Def_component_instance i ->
             let base_id =
-              let v, _ = eval_expr ~scope tu_env i.inst_base_id in
-              match v with Val_int n -> Some n | _ -> None
+              let v, _ = eval_expr ~scope tu_env i.base_id in
+              match v with Int n -> Some n | _ -> None
             in
             let n_ids = instance_id_count tu_env i in
             Some (i, base_id, n_ids)
@@ -176,12 +175,11 @@ let check_instance_id_conflicts ~scope tu_env members =
                 (fun ((jj : Ast.def_component_instance), bj, n_j) ->
                   if n_j > 0 && bi >= bj && bi < bj + n_j then
                     Some
-                      (errorf ~sm_name:scope i.inst_name.loc
+                      (errorf ~sm_name:scope i.name.loc
                          "component instance '%s' base ID 0x%X conflicts with \
                           '%s' (at %s:%d:%d)"
-                         i.inst_name.data bi jj.inst_name.data
-                         jj.inst_name.loc.Ast.file jj.inst_name.loc.line
-                         jj.inst_name.loc.col)
+                         i.name.data bi jj.name.data jj.name.loc.Ast.file
+                         jj.name.loc.line jj.name.loc.col)
                   else None)
                 !prev
             in
@@ -192,13 +190,13 @@ let check_instance_id_conflicts ~scope tu_env members =
                   (fun ((jj : Ast.def_component_instance), bj, _) ->
                     if bj >= bi && bj < bi + n_ids then
                       Some
-                        (errorf ~sm_name:scope i.inst_name.loc
+                        (errorf ~sm_name:scope i.name.loc
                            "component instance '%s' ID range [0x%X, 0x%X] \
                             conflicts with '%s' (at %s:%d:%d)"
-                           i.inst_name.data bi
+                           i.name.data bi
                            (bi + n_ids - 1)
-                           jj.inst_name.data jj.inst_name.loc.Ast.file
-                           jj.inst_name.loc.line jj.inst_name.loc.col)
+                           jj.name.data jj.name.loc.Ast.file jj.name.loc.line
+                           jj.name.loc.col)
                     else None)
                   !prev
               else []
@@ -218,17 +216,17 @@ let check_member_refs ~scope tu_env members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_comp_instance ci ->
-          check_symbol_as_instance ~scope tu_env ci.ci_instance
+      | Ast.Comp_instance ci ->
+          check_symbol_as_instance ~scope tu_env ci.instance
           @
-          if Option.is_some (resolve_symbol tu_env ci.ci_instance.data) then []
+          if Option.is_some (resolve_symbol tu_env ci.instance.data) then []
           else
             [
-              errorf ~sm_name:scope ci.ci_instance.loc
+              errorf ~sm_name:scope ci.instance.loc
                 "undefined component instance '%s'"
-                (Ast.qual_ident_to_string ci.ci_instance.data);
+                (Ast.qual_ident_to_string ci.instance.data);
             ]
-      | Ast.Topo_spec_top_import qi -> check_symbol_as_topology ~scope tu_env qi
+      | Ast.Top_import qi -> check_symbol_as_topology ~scope tu_env qi
       | _ -> [])
     members
 
@@ -237,40 +235,40 @@ let check_duplicate_topo_instances ~scope members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_comp_instance ci -> (
-          let name = Ast.qual_ident_to_string ci.ci_instance.data in
+      | Ast.Comp_instance ci -> (
+          let name = Ast.qual_ident_to_string ci.instance.data in
           match Hashtbl.find_opt seen name with
-          | Some prev_loc ->
+          | Some (prev_loc : Ast.loc) ->
               [
-                error ~sm_name:scope ci.ci_instance.loc
+                error ~sm_name:scope ci.instance.loc
                   (Fmt.str
                      "duplicate instance '%s' in topology (first at %s:%d:%d)"
                      name prev_loc.Ast.file prev_loc.line prev_loc.col);
               ]
           | None ->
-              Hashtbl.replace seen name ci.ci_instance.loc;
+              Hashtbl.replace seen name ci.instance.loc;
               [])
       | _ -> [])
     members
 
 let string_of_pattern_kind = function
-  | Ast.Pattern_command -> "command"
-  | Pattern_event -> "event"
-  | Pattern_health -> "health"
-  | Pattern_param -> "param"
-  | Pattern_telemetry -> "telemetry"
-  | Pattern_text_event -> "text event"
-  | Pattern_time -> "time"
+  | Ast.Command -> "command"
+  | Event -> "event"
+  | Health -> "health"
+  | Param -> "param"
+  | Telemetry -> "telemetry"
+  | Text_event -> "text event"
+  | Time -> "time"
 
 let check_duplicate_patterns ~scope members =
   let seen = Hashtbl.create 8 in
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_connection_graph (Graph_pattern p) -> (
+      | Ast.Connection_graph (Pattern p) -> (
           let kind_str = string_of_pattern_kind p.pattern_kind in
           match Hashtbl.find_opt seen kind_str with
-          | Some prev_loc ->
+          | Some (prev_loc : Ast.loc) ->
               [
                 error ~sm_name:scope p.pattern_source.loc
                   (Fmt.str "duplicate %s connection pattern (first at %s:%d:%d)"
@@ -287,10 +285,10 @@ let check_duplicate_topo_imports ~scope members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_top_import qi -> (
+      | Ast.Top_import qi -> (
           let name = Ast.qual_ident_to_string qi.data in
           match Hashtbl.find_opt seen name with
-          | Some prev_loc ->
+          | Some (prev_loc : Ast.loc) ->
               [
                 error ~sm_name:scope qi.loc
                   (Fmt.str
@@ -307,14 +305,14 @@ let check_duplicate_topo_imports ~scope members =
 
 let resolve_instance_comp tu_env name =
   match SMap.find_opt name tu_env.instances with
-  | Some i -> component tu_env i.inst_component
+  | Some i -> component tu_env i.component
   | None -> None
 
 (** [count_ports_of_type ?dir comp t] is the number of general ports of [comp]
     of type [t], in direction [dir] if given. *)
 let count_ports_of_type ?dir (comp : Ast.def_component) port_type_name =
   let dir_ok (g : Ast.port_instance_general) =
-    match (dir, g.gen_kind) with
+    match (dir, g.kind) with
     | None, _ -> true
     | Some `Out, Output | Some `In, (Sync_input | Async_input | Guarded_input)
       ->
@@ -324,20 +322,19 @@ let count_ports_of_type ?dir (comp : Ast.def_component) port_type_name =
   List.fold_left
     (fun n ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Comp_spec_port_instance
-          (Port_general ({ gen_port = Some qi; _ } as g))
+      | Ast.Spec_port_instance (General ({ port = Some qi; _ } as g))
         when dir_ok g && Ast.qual_ident_to_string qi.data = port_type_name ->
           n + 1
       | _ -> n)
-    0 comp.comp_members
+    0 comp.members
 
 let has_special_port_kind (comp : Ast.def_component) kind =
   List.exists
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Comp_spec_port_instance (Port_special s) -> s.special_kind = kind
+      | Ast.Spec_port_instance (Special s) -> s.kind = kind
       | _ -> false)
-    comp.comp_members
+    comp.members
 
 (* As fpp-check, a pattern source port is found by type and direction: an
    input, except the output of commands. *)
@@ -383,12 +380,12 @@ let check_target_special ~scope loc comp kind pattern_name =
 let check_pattern_source ~scope (p : Ast.graph_pattern_kind)
     (source : Ast.qual_ident Ast.node) comp =
   match p with
-  | Pattern_command ->
+  | Command ->
       check_source_port ~scope source.loc comp "Fw.CmdReg" "command"
       @ check_source_port ~dir:`Out ~scope source.loc comp "Fw.Cmd" "command"
       @ check_source_port ~scope source.loc comp "Fw.CmdResponse" "command"
-  | Pattern_event -> check_source_port ~scope source.loc comp "Fw.Log" "event"
-  | Pattern_health ->
+  | Event -> check_source_port ~scope source.loc comp "Fw.Log" "event"
+  | Health ->
       let n_in = count_ports_of_type ~dir:`In comp "Svc.Ping" in
       if n_in = 0 then
         [
@@ -401,14 +398,13 @@ let check_pattern_source ~scope (p : Ast.graph_pattern_kind)
             "health pattern source has multiple Svc.Ping input ports";
         ]
       else []
-  | Pattern_param ->
+  | Param ->
       check_source_port ~scope source.loc comp "Fw.PrmGet" "param"
       @ check_source_port ~scope source.loc comp "Fw.PrmSet" "param"
-  | Pattern_telemetry ->
-      check_source_port ~scope source.loc comp "Fw.Tlm" "telemetry"
-  | Pattern_text_event ->
+  | Telemetry -> check_source_port ~scope source.loc comp "Fw.Tlm" "telemetry"
+  | Text_event ->
       check_source_port ~scope source.loc comp "Fw.LogText" "text event"
-  | Pattern_time -> check_source_port ~scope source.loc comp "Fw.Time" "time"
+  | Time -> check_source_port ~scope source.loc comp "Fw.Time" "time"
 
 let check_pattern_target ~scope tu_env (p : Ast.graph_pattern_kind)
     (qi : Ast.qual_ident Ast.node) =
@@ -417,13 +413,12 @@ let check_pattern_target ~scope tu_env (p : Ast.graph_pattern_kind)
   | None -> []
   | Some tcomp -> (
       match p with
-      | Pattern_command ->
+      | Command ->
           check_target_special ~scope qi.loc tcomp Ast.Command_recv "command"
           @ check_target_special ~scope qi.loc tcomp Ast.Command_reg "command"
           @ check_target_special ~scope qi.loc tcomp Ast.Command_resp "command"
-      | Pattern_event ->
-          check_target_special ~scope qi.loc tcomp Ast.Event "event"
-      | Pattern_health ->
+      | Event -> check_target_special ~scope qi.loc tcomp Ast.Event "event"
+      | Health ->
           let n = count_ports_of_type tcomp "Svc.Ping" in
           if n < 2 then
             [
@@ -431,15 +426,14 @@ let check_pattern_target ~scope tu_env (p : Ast.graph_pattern_kind)
                 "health pattern target needs ping input and output ports";
             ]
           else []
-      | Pattern_param ->
+      | Param ->
           check_target_special ~scope qi.loc tcomp Ast.Param_get "param"
           @ check_target_special ~scope qi.loc tcomp Ast.Param_set "param"
-      | Pattern_telemetry ->
+      | Telemetry ->
           check_target_special ~scope qi.loc tcomp Ast.Telemetry "telemetry"
-      | Pattern_text_event ->
+      | Text_event ->
           check_target_special ~scope qi.loc tcomp Ast.Text_event "text event"
-      | Pattern_time ->
-          check_target_special ~scope qi.loc tcomp Ast.Time_get "time")
+      | Time -> check_target_special ~scope qi.loc tcomp Ast.Time_get "time")
 
 let check_pattern_ports ~scope tu_env (p : Ast.graph_pattern_kind)
     (source : Ast.qual_ident Ast.node) targets =
@@ -454,7 +448,7 @@ let check_connection_patterns ~scope tu_env members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_connection_graph (Graph_pattern p) ->
+      | Ast.Connection_graph (Pattern p) ->
           check_pattern_ports ~scope tu_env p.pattern_kind p.pattern_source
             p.pattern_targets
       | _ -> [])
@@ -466,48 +460,48 @@ let component_port (comp : Ast.def_component) port_name =
   List.find_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Comp_spec_port_instance (Port_general g)
-        when g.gen_name.data = port_name ->
+      | Ast.Spec_port_instance (General g) when g.name.data = port_name ->
           Some g
-      | Ast.Comp_spec_port_instance (Port_special s)
-        when s.special_name.data = port_name ->
+      | Ast.Spec_port_instance (Special s) when s.name.data = port_name ->
           Some (general_of_special s)
       | _ -> None)
-    comp.comp_members
+    comp.members
 
 let is_internal_port (comp : Ast.def_component) port_name =
   List.exists
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Comp_spec_internal_port ip -> ip.internal_name.data = port_name
+      | Ast.Spec_internal_port ip -> ip.name.data = port_name
       | _ -> false)
-    comp.comp_members
+    comp.members
 
-let is_output_port (g : Ast.port_instance_general) = g.gen_kind = Output
+let is_output_port (g : Ast.port_instance_general) = g.kind = Output
 
 let is_input_port (g : Ast.port_instance_general) =
-  match g.gen_kind with
+  match g.kind with
   | Sync_input | Async_input | Guarded_input -> true
   | Output -> false
 
 let port_has_return tu_env (qi : Ast.qual_ident) =
   match find tu_env (fun env -> env.port_defs) qi with
-  | Some (_, def) -> Option.is_some def.port_return
+  | Some (_, def) -> Option.is_some def.return
   | None -> false
 
 let is_matched_port (comp : Ast.def_component) port_name =
   List.exists
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Comp_spec_port_matching pm ->
-          pm.match_port1.data = port_name || pm.match_port2.data = port_name
+      | Ast.Spec_port_matching pm ->
+          pm.port1.data = port_name || pm.port2.data = port_name
       | _ -> false)
-    comp.comp_members
+    comp.members
 
-let check_connection_types ~scope tu_env loc from_port to_port from_inst to_inst
-    from_port_name to_port_name =
+let check_connection_types ~scope tu_env loc
+    (from_port : Ast.port_instance_general)
+    (to_port : Ast.port_instance_general) from_inst to_inst from_port_name
+    to_port_name =
   let is_serial qi = Ast.qual_ident_to_string qi = "serial" in
-  match (from_port.Ast.gen_port, to_port.Ast.gen_port) with
+  match (from_port.Ast.port, to_port.Ast.port) with
   | Some ft, Some tt ->
       let f_serial = is_serial ft.data in
       let t_serial = is_serial tt.data in
@@ -564,7 +558,7 @@ let check_internal_ports ~scope conn from_comp to_comp from_inst to_inst
     from_port_name to_port_name =
   (if is_internal_port from_comp from_port_name then
      [
-       errorf ~sm_name:scope conn.Ast.conn_from_port.loc
+       errorf ~sm_name:scope conn.Ast.from_port.loc
          "internal port '%s.%s' cannot appear in a topology connection"
          from_inst from_port_name;
      ]
@@ -572,7 +566,7 @@ let check_internal_ports ~scope conn from_comp to_comp from_inst to_inst
   @
   if is_internal_port to_comp to_port_name then
     [
-      errorf ~sm_name:scope conn.conn_to_port.loc
+      errorf ~sm_name:scope conn.to_port.loc
         "internal port '%s.%s' cannot appear in a topology connection" to_inst
         to_port_name;
     ]
@@ -586,7 +580,7 @@ let check_ports_exist ~scope conn from_comp to_comp from_inst to_inst
     (match from_port_opt with
       | None ->
           [
-            errorf ~sm_name:scope conn.Ast.conn_from_port.loc
+            errorf ~sm_name:scope conn.Ast.from_port.loc
               "component instance '%s' has no port '%s'" from_inst
               from_port_name;
           ]
@@ -595,7 +589,7 @@ let check_ports_exist ~scope conn from_comp to_comp from_inst to_inst
     match to_port_opt with
     | None ->
         [
-          errorf ~sm_name:scope conn.Ast.conn_to_port.loc
+          errorf ~sm_name:scope conn.Ast.to_port.loc
             "component instance '%s' has no port '%s'" to_inst to_port_name;
         ]
     | Some _ -> []
@@ -606,7 +600,7 @@ let check_port_directions ~scope conn from_port to_port from_inst to_inst
     from_port_name to_port_name =
   (if is_input_port from_port then
      [
-       errorf ~sm_name:scope conn.Ast.conn_from_port.loc
+       errorf ~sm_name:scope conn.Ast.from_port.loc
          "connection source '%s.%s' has wrong direction: expected output port"
          from_inst from_port_name;
      ]
@@ -614,17 +608,17 @@ let check_port_directions ~scope conn from_port to_port from_inst to_inst
   @
   if is_output_port to_port then
     [
-      errorf ~sm_name:scope conn.Ast.conn_to_port.loc
+      errorf ~sm_name:scope conn.Ast.to_port.loc
         "connection target '%s.%s' has wrong direction: expected input port"
         to_inst to_port_name;
     ]
   else []
 
 let check_unmatched ~scope conn from_comp from_inst from_port_name =
-  if conn.Ast.conn_unmatched then
+  if conn.Ast.unmatched then
     if not (is_matched_port from_comp from_port_name) then
       [
-        errorf ~sm_name:scope conn.conn_from_port.loc
+        errorf ~sm_name:scope conn.from_port.loc
           "'unmatched' used on port '%s.%s' which is not in a port matching"
           from_inst from_port_name;
       ]
@@ -632,12 +626,12 @@ let check_unmatched ~scope conn from_comp from_inst from_port_name =
   else []
 
 let check_direct_connection ~scope tu_env (conn : Ast.connection) =
-  let from_pid = conn.conn_from_port.data in
-  let to_pid = conn.conn_to_port.data in
-  let from_inst = Ast.qual_ident_to_string from_pid.pid_component.data in
-  let to_inst = Ast.qual_ident_to_string to_pid.pid_component.data in
-  let from_port_name = from_pid.pid_port.data in
-  let to_port_name = to_pid.pid_port.data in
+  let from_pid = conn.from_port.data in
+  let to_pid = conn.to_port.data in
+  let from_inst = Ast.qual_ident_to_string from_pid.component.data in
+  let to_inst = Ast.qual_ident_to_string to_pid.component.data in
+  let from_port_name = from_pid.port.data in
+  let to_port_name = to_pid.port.data in
   match
     ( resolve_instance_comp tu_env from_inst,
       resolve_instance_comp tu_env to_inst )
@@ -662,8 +656,8 @@ let check_direct_connection ~scope tu_env (conn : Ast.connection) =
               to_inst from_port_name to_port_name
           in
           let type_diags =
-            check_connection_types ~scope tu_env conn.conn_from_port.loc
-              from_port to_port from_inst to_inst from_port_name to_port_name
+            check_connection_types ~scope tu_env conn.from_port.loc from_port
+              to_port from_inst to_inst from_port_name to_port_name
           in
           let unmatched_diag =
             check_unmatched ~scope conn from_comp from_inst from_port_name
@@ -676,7 +670,7 @@ let check_port_index ~scope tu_env (idx : Ast.expr Ast.node) ~inst ~port_name
   let v, diags = eval_expr ~scope tu_env idx in
   let neg =
     match v with
-    | Val_int n when n < 0 ->
+    | Int n when n < 0 ->
         [
           errorf ~sm_name:scope idx.loc "negative port number %d in %s" n label;
         ]
@@ -684,7 +678,7 @@ let check_port_index ~scope tu_env (idx : Ast.expr Ast.node) ~inst ~port_name
   in
   let bounds =
     match (v, size_opt) with
-    | Val_int n, Some sz when n >= sz ->
+    | Int n, Some sz when n >= sz ->
         [
           errorf ~sm_name:scope idx.loc
             "port index %d on '%s.%s' exceeds port size %d" n inst port_name sz;
@@ -696,10 +690,10 @@ let check_port_index ~scope tu_env (idx : Ast.expr Ast.node) ~inst ~port_name
 let port_size tu_env (comp : Ast.def_component) port_name =
   match component_port comp port_name with
   | Some g -> (
-      match g.gen_size with
+      match g.size with
       | Some sz -> (
           let v, _ = eval_expr ~scope:"" tu_env sz in
-          match v with Val_int n -> Some n | _ -> None)
+          match v with Int n -> Some n | _ -> None)
       | None -> Some 1)
   | None -> None
 
@@ -708,26 +702,26 @@ let check_duplicate_outputs ~scope tu_env connections =
   List.concat_map
     (fun conn_ann ->
       let conn : Ast.connection = (Ast.unannotate conn_ann).Ast.data in
-      match conn.conn_from_index with
+      match conn.from_index with
       | Some ie -> (
-          let from_pid = conn.conn_from_port.data in
-          let inst = Ast.qual_ident_to_string from_pid.pid_component.data in
-          let port = from_pid.pid_port.data in
+          let from_pid = conn.from_port.data in
+          let inst = Ast.qual_ident_to_string from_pid.component.data in
+          let port = from_pid.port.data in
           let v, _ = eval_expr ~scope tu_env ie in
           match v with
-          | Val_int n -> (
+          | Int n -> (
               let key = Fmt.str "%s.%s[%d]" inst port n in
               match Hashtbl.find_opt seen key with
-              | Some prev_loc ->
-                  Hashtbl.replace seen key conn.conn_from_port.loc;
+              | Some (prev_loc : Ast.loc) ->
+                  Hashtbl.replace seen key conn.from_port.loc;
                   [
-                    errorf ~sm_name:scope conn.conn_from_port.loc
+                    errorf ~sm_name:scope conn.from_port.loc
                       "duplicate output connection on %s.%s[%d] (first at \
                        %s:%d:%d)"
                       inst port n prev_loc.Ast.file prev_loc.line prev_loc.col;
                   ]
               | None ->
-                  Hashtbl.replace seen key conn.conn_from_port.loc;
+                  Hashtbl.replace seen key conn.from_port.loc;
                   [])
           | _ -> [])
       | None -> [])
@@ -738,11 +732,11 @@ let check_output_counts ~scope tu_env connections =
   List.iter
     (fun conn_ann ->
       let conn : Ast.connection = (Ast.unannotate conn_ann).Ast.data in
-      let from_pid = conn.conn_from_port.data in
-      let inst = Ast.qual_ident_to_string from_pid.pid_component.data in
-      let port = from_pid.pid_port.data in
+      let from_pid = conn.from_port.data in
+      let inst = Ast.qual_ident_to_string from_pid.component.data in
+      let port = from_pid.port.data in
       let key = (inst, port) in
-      let loc = conn.conn_from_port.loc in
+      let loc = conn.from_port.loc in
       let prev = Option.value ~default:(0, loc) (Hashtbl.find_opt counts key) in
       Hashtbl.replace counts key (fst prev + 1, loc))
     connections;
@@ -767,7 +761,7 @@ let all_connections members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_connection_graph (Graph_direct d) -> d.graph_connections
+      | Ast.Connection_graph (Direct d) -> d.graph_connections
       | _ -> [])
     members
 
@@ -780,7 +774,7 @@ let check_direct_connections ~scope tu_env members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_connection_graph (Graph_direct d) ->
+      | Ast.Connection_graph (Direct d) ->
           let per_conn_diags =
             List.concat_map
               (fun conn_ann ->
@@ -788,37 +782,34 @@ let check_direct_connections ~scope tu_env members =
                   (Ast.unannotate conn_ann).Ast.data
                 in
                 let type_diags = check_direct_connection ~scope tu_env conn in
-                let from_pid = conn.conn_from_port.data in
-                let to_pid = conn.conn_to_port.data in
+                let from_pid = conn.from_port.data in
+                let to_pid = conn.to_port.data in
                 let from_inst =
-                  Ast.qual_ident_to_string from_pid.pid_component.data
+                  Ast.qual_ident_to_string from_pid.component.data
                 in
-                let to_inst =
-                  Ast.qual_ident_to_string to_pid.pid_component.data
-                in
+                let to_inst = Ast.qual_ident_to_string to_pid.component.data in
                 let from_size =
                   match resolve_instance_comp tu_env from_inst with
-                  | Some comp -> port_size tu_env comp from_pid.pid_port.data
+                  | Some comp -> port_size tu_env comp from_pid.port.data
                   | None -> None
                 in
                 let to_size =
                   match resolve_instance_comp tu_env to_inst with
-                  | Some comp -> port_size tu_env comp to_pid.pid_port.data
+                  | Some comp -> port_size tu_env comp to_pid.port.data
                   | None -> None
                 in
                 let idx_diags =
-                  (match conn.conn_from_index with
+                  (match conn.from_index with
                     | Some idx ->
                         check_port_index ~scope tu_env idx ~inst:from_inst
-                          ~port_name:from_pid.pid_port.data ~size_opt:from_size
+                          ~port_name:from_pid.port.data ~size_opt:from_size
                           "source"
                     | None -> [])
                   @
-                  match conn.conn_to_index with
+                  match conn.to_index with
                   | Some idx ->
                       check_port_index ~scope tu_env idx ~inst:to_inst
-                        ~port_name:to_pid.pid_port.data ~size_opt:to_size
-                        "target"
+                        ~port_name:to_pid.port.data ~size_opt:to_size "target"
                   | None -> []
                 in
                 type_diags @ idx_diags)
@@ -834,7 +825,7 @@ let collect_topo_instances members =
   let tbl = Hashtbl.create 8 in
   List.iter
     (fun (name, (ci : Ast.spec_comp_instance)) ->
-      Hashtbl.replace tbl name ci.ci_instance.loc)
+      Hashtbl.replace tbl name ci.instance.loc)
     (Topology.instance_names members);
   tbl
 
@@ -842,7 +833,7 @@ let check_connection_instance_refs ~scope topo_instances members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_connection_graph (Graph_pattern p) ->
+      | Ast.Connection_graph (Pattern p) ->
           let src = Ast.qual_ident_to_string p.pattern_source.data in
           let src_diag =
             if not (Hashtbl.mem topo_instances src) then
@@ -865,12 +856,12 @@ let check_connection_instance_refs ~scope topo_instances members =
               p.pattern_targets
           in
           src_diag @ tgt_diags
-      | Ast.Topo_spec_connection_graph (Graph_direct d) ->
+      | Ast.Connection_graph (Direct d) ->
           List.concat_map
             (fun ann ->
               let conn : Ast.connection = (Ast.unannotate ann).Ast.data in
-              let from_inst = conn.conn_from_port.data.pid_component in
-              let to_inst = conn.conn_to_port.data.pid_component in
+              let from_inst = conn.from_port.data.component in
+              let to_inst = conn.to_port.data.component in
               let from_name = Ast.qual_ident_to_string from_inst.data in
               let to_name = Ast.qual_ident_to_string to_inst.data in
               (if not (Hashtbl.mem topo_instances from_name) then
@@ -897,17 +888,17 @@ let check_duplicate_packet_set_names ~scope members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_tlm_packet_set ps -> (
-          let name = ps.packet_set_name.data in
+      | Ast.Tlm_packet_set ps -> (
+          let name = ps.name.data in
           match Hashtbl.find_opt seen name with
-          | Some prev_loc ->
+          | Some (prev_loc : Ast.loc) ->
               [
-                errorf ~sm_name:scope ps.packet_set_name.loc
+                errorf ~sm_name:scope ps.name.loc
                   "duplicate telemetry packet set '%s' (first at %s:%d:%d)" name
                   prev_loc.Ast.file prev_loc.line prev_loc.col;
               ]
           | None ->
-              Hashtbl.replace seen name ps.packet_set_name.loc;
+              Hashtbl.replace seen name ps.name.loc;
               [])
       | _ -> [])
     members
@@ -922,17 +913,17 @@ let component_has_tlm_channel (comp : Ast.def_component) channel_name =
   List.exists
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Comp_spec_tlm_channel c -> c.tlm_name.data = channel_name
+      | Ast.Spec_tlm_channel c -> c.name.data = channel_name
       | _ -> false)
-    comp.comp_members
+    comp.members
 
 let collect_component_tlm_channels (comp : Ast.def_component) =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Comp_spec_tlm_channel c -> Some c.tlm_name.data
+      | Ast.Spec_tlm_channel c -> Some c.name.data
       | _ -> None)
-    comp.comp_members
+    comp.members
 
 let check_channel_ref ~scope tu_env topo_instances
     (qi : Ast.qual_ident Ast.node) =
@@ -966,17 +957,17 @@ let check_packet_dup_names ~scope members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Tlm_packet pkt -> (
-          let name = pkt.packet_name.data in
+      | Ast.Packet pkt -> (
+          let name = pkt.name.data in
           match Hashtbl.find_opt seen name with
-          | Some prev_loc ->
+          | Some (prev_loc : Ast.loc) ->
               [
-                errorf ~sm_name:scope pkt.packet_name.loc
+                errorf ~sm_name:scope pkt.name.loc
                   "duplicate packet name '%s' (first at %s:%d:%d)" name
                   prev_loc.Ast.file prev_loc.line prev_loc.col;
               ]
           | None ->
-              Hashtbl.replace seen name pkt.packet_name.loc;
+              Hashtbl.replace seen name pkt.name.loc;
               [])
       | _ -> [])
     members
@@ -987,17 +978,17 @@ let check_packet_ids ~scope tu_env members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Tlm_packet pkt -> (
-          match pkt.packet_id with
+      | Ast.Packet pkt -> (
+          match pkt.id with
           | Some id_expr ->
               let nonneg = check_nonneg_id ~scope tu_env id_expr "packet ID" in
               let v, _ = eval_expr ~scope tu_env id_expr in
               let dup =
                 match v with
-                | Val_int n -> (
+                | Int n -> (
                     next_implicit := n + 1;
                     match Hashtbl.find_opt seen_ids n with
-                    | Some prev_loc ->
+                    | Some (prev_loc : Ast.loc) ->
                         [
                           errorf ~sm_name:scope id_expr.loc
                             "duplicate packet ID %d (first at %s:%d:%d)" n
@@ -1011,10 +1002,10 @@ let check_packet_ids ~scope tu_env members =
               nonneg @ dup
           | None -> (
               let implicit_id = !next_implicit in
-              let loc = pkt.packet_name.loc in
+              let loc = pkt.name.loc in
               next_implicit := implicit_id + 1;
               match Hashtbl.find_opt seen_ids implicit_id with
-              | Some prev_loc ->
+              | Some (prev_loc : Ast.loc) ->
                   Hashtbl.replace seen_ids implicit_id loc;
                   [
                     errorf ~sm_name:scope loc
@@ -1031,13 +1022,13 @@ let check_packet_groups ~scope tu_env members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Tlm_packet pkt ->
-          let g = pkt.packet_group in
+      | Ast.Packet pkt ->
+          let g = pkt.group in
           let nonneg = check_nonneg_id ~scope tu_env g "packet group level" in
           let v, _ = eval_expr ~scope tu_env g in
           let range =
             match v with
-            | Val_int n when n > 0xFFFF_FFFF ->
+            | Int n when n > 0xFFFF_FFFF ->
                 [
                   errorf ~sm_name:scope g.loc
                     "packet group level %d out of range" n;
@@ -1052,10 +1043,10 @@ let check_packet_channels ~scope tu_env topo_instances members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Tlm_packet pkt ->
+      | Ast.Packet pkt ->
           List.concat_map
             (check_channel_ref ~scope tu_env topo_instances)
-            pkt.packet_channels
+            pkt.channels
       | _ -> [])
     members
 
@@ -1064,12 +1055,12 @@ let collect_used_channels members =
   List.iter
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Tlm_packet pkt ->
+      | Ast.Packet pkt ->
           List.iter
             (fun qi ->
               let key = Ast.qual_ident_to_string qi.Ast.data in
               Hashtbl.replace used key qi.loc)
-            pkt.packet_channels
+            pkt.channels
       | _ -> ())
     members;
   used
@@ -1093,11 +1084,11 @@ let check_channel_coverage ~scope tu_env topo_instances members omit =
   List.iter
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Tlm_packet pkt ->
+      | Ast.Packet pkt ->
           List.iter
             (fun qi ->
               Hashtbl.replace used (Ast.qual_ident_to_string qi.Ast.data) ())
-            pkt.packet_channels
+            pkt.channels
       | _ -> ())
     members;
   let omitted = Hashtbl.create 16 in
@@ -1125,23 +1116,20 @@ let check_channel_coverage ~scope tu_env topo_instances members omit =
 
 let check_tlm_packet_set ~scope tu_env topo_instances
     (ps : Ast.spec_tlm_packet_set) =
-  check_packet_dup_names ~scope ps.packet_set_members
-  @ check_packet_ids ~scope tu_env ps.packet_set_members
-  @ check_packet_groups ~scope tu_env ps.packet_set_members
-  @ check_packet_channels ~scope tu_env topo_instances ps.packet_set_members
-  @ List.concat_map
-      (check_channel_ref ~scope tu_env topo_instances)
-      ps.packet_set_omit
-  @ check_used_and_omitted ~scope ps.packet_set_members ps.packet_set_omit
-  @ check_channel_coverage ~scope tu_env topo_instances ps.packet_set_members
-      ps.packet_set_omit
+  check_packet_dup_names ~scope ps.members
+  @ check_packet_ids ~scope tu_env ps.members
+  @ check_packet_groups ~scope tu_env ps.members
+  @ check_packet_channels ~scope tu_env topo_instances ps.members
+  @ List.concat_map (check_channel_ref ~scope tu_env topo_instances) ps.omit
+  @ check_used_and_omitted ~scope ps.members ps.omit
+  @ check_channel_coverage ~scope tu_env topo_instances ps.members ps.omit
 
 let check_tlm_packet_sets ~scope tu_env topo_instances members =
   check_duplicate_packet_set_names ~scope members
   @ List.concat_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Topo_spec_tlm_packet_set ps ->
+        | Ast.Tlm_packet_set ps ->
             check_tlm_packet_set ~scope tu_env topo_instances ps
         | _ -> [])
       members
@@ -1156,11 +1144,11 @@ let collect_connected_input_ports tu_env members =
       Hashtbl.replace connected (c.to_.instance ^ "." ^ c.to_.port) true)
     (Topology.connections tu_env members);
   List.iter
-    (fun ann ->
+    (fun (ann : Ast.topology_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_port { tp_port = p; _ } ->
-          let inst = Ast.qual_ident_to_string p.data.pid_component.data in
-          Hashtbl.replace connected (inst ^ "." ^ p.data.pid_port.data) true
+      | Ast.Port { port = p; _ } ->
+          let inst = Ast.qual_ident_to_string p.data.component.data in
+          Hashtbl.replace connected (inst ^ "." ^ p.data.port.data) true
       | _ -> ())
     members;
   connected
@@ -1171,15 +1159,14 @@ let collect_source_instances members =
     List.iter
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Topo_spec_connection_graph (Graph_direct d) ->
+        | Ast.Connection_graph (Direct d) ->
             List.iter
               (fun conn_ann ->
                 let conn : Ast.connection =
                   (Ast.unannotate conn_ann).Ast.data
                 in
                 let from_inst =
-                  Ast.qual_ident_to_string
-                    conn.conn_from_port.data.pid_component.data
+                  Ast.qual_ident_to_string conn.from_port.data.component.data
                 in
                 Hashtbl.replace sources from_inst true)
               d.graph_connections
@@ -1202,12 +1189,12 @@ let check_unconnected_ports ~scope tu_env topo_instances members =
             List.exists
               (fun ann ->
                 match (Ast.unannotate ann).Ast.data with
-                | Ast.Comp_spec_port_instance (Port_general g)
-                  when g.gen_kind = Sync_input || g.gen_kind = Async_input
-                       || g.gen_kind = Guarded_input ->
-                    Hashtbl.mem connected (inst_name ^ "." ^ g.gen_name.data)
+                | Ast.Spec_port_instance (General g)
+                  when g.kind = Sync_input || g.kind = Async_input
+                       || g.kind = Guarded_input ->
+                    Hashtbl.mem connected (inst_name ^ "." ^ g.name.data)
                 | _ -> false)
-              comp.comp_members
+              comp.members
           in
           (* Skip instances that are only sources, never targets:
              they participate via the connection group method name
@@ -1217,18 +1204,18 @@ let check_unconnected_ports ~scope tu_env topo_instances members =
             List.fold_left
               (fun acc ann ->
                 match (Ast.unannotate ann).Ast.data with
-                | Ast.Comp_spec_port_instance (Port_general g)
-                  when g.gen_kind = Sync_input || g.gen_kind = Async_input
-                       || g.gen_kind = Guarded_input ->
-                    let key = inst_name ^ "." ^ g.gen_name.data in
+                | Ast.Spec_port_instance (General g)
+                  when g.kind = Sync_input || g.kind = Async_input
+                       || g.kind = Guarded_input ->
+                    let key = inst_name ^ "." ^ g.name.data in
                     if not (Hashtbl.mem connected key) then
                       warningf ~sm_name:scope inst_loc
                         "input port '%s.%s' has no incoming connection"
-                        inst_name g.gen_name.data
+                        inst_name g.name.data
                       :: acc
                     else acc
                 | _ -> acc)
-              acc comp.comp_members)
+              acc comp.members)
     topo_instances []
 
 (* ── Synchronous cycle detection ──────────────────────────────────── *)
@@ -1243,23 +1230,21 @@ let build_sync_graph tu_env members =
   List.iter
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_connection_graph (Graph_direct d) ->
+      | Ast.Connection_graph (Direct d) ->
           List.iter
             (fun conn_ann ->
               let conn : Ast.connection = (Ast.unannotate conn_ann).Ast.data in
-              let from_pid = conn.conn_from_port.data in
-              let to_pid = conn.conn_to_port.data in
+              let from_pid = conn.from_port.data in
+              let to_pid = conn.to_port.data in
               let from_inst =
-                Ast.qual_ident_to_string from_pid.pid_component.data
+                Ast.qual_ident_to_string from_pid.component.data
               in
-              let to_inst =
-                Ast.qual_ident_to_string to_pid.pid_component.data
-              in
-              let to_port_name = to_pid.pid_port.data in
+              let to_inst = Ast.qual_ident_to_string to_pid.component.data in
+              let to_port_name = to_pid.port.data in
               match resolve_instance_comp tu_env to_inst with
               | Some comp -> (
                   match component_port comp to_port_name with
-                  | Some g when g.gen_kind = Sync_input ->
+                  | Some g when g.kind = Sync_input ->
                       add_edge from_inst to_inst
                   | _ -> ())
               | None -> ())
@@ -1339,10 +1324,10 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
   let topo_instances = collect_topo_instances x.members in
   let whole = whole_topology x in
   let core =
-    check_member_refs ~scope env topo.topo_members
-    @ check_duplicate_topo_instances ~scope topo.topo_members
+    check_member_refs ~scope env topo.members
+    @ check_duplicate_topo_instances ~scope topo.members
     @ check_duplicate_patterns ~scope x.own
-    @ check_duplicate_topo_imports ~scope topo.topo_members
+    @ check_duplicate_topo_imports ~scope topo.members
     @ List.map (fun (loc, msg) -> error ~sm_name:scope loc msg) x.errors
     @ check_connection_instance_refs ~scope topo_instances x.own
     @ check_connection_patterns ~scope x.env x.own
@@ -1372,29 +1357,29 @@ let run ~scope ~unconnected ~sync_cycle tu_env members =
     List.concat_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Mod_def_module m ->
-            let name = m.module_name.data in
+        | Ast.Def_module m ->
+            let name = m.name.data in
             walk check
               ~scope:(scope ^ "." ^ name)
               ~path:(path ^ name ^ ".")
-              (enter_module env name) m.module_members
+              (enter_module env name) m.members
         | def -> check ~scope ~path env def)
       members
   in
   let instance ~scope ~path:_ env = function
-    | Ast.Mod_def_component_instance i -> check_component_instance ~scope env i
+    | Ast.Def_component_instance i -> check_component_instance ~scope env i
     | _ -> []
   in
   let topology ~scope ~path env = function
-    | Ast.Mod_def_topology t ->
-        let name = t.topo_name.data in
+    | Ast.Def_topology t ->
+        let name = t.name.data in
         check_topology
           ~scope:(scope ^ "." ^ name)
           ~unconnected ~sync_cycle ctx env t ~full_name:(path ^ name)
-    | Ast.Mod_def_system s -> (
-        let qi = s.sys_topology in
+    | Ast.Def_system s -> (
+        let qi = s.topology in
         match find env (fun env -> env.topologies) qi.data with
-        | Some (_, t) when not t.topo_deployment ->
+        | Some (_, t) when not t.deployment ->
             [
               errorf ~sm_name:scope qi.loc "'%s' is not a deployment topology"
                 (Ast.qual_ident_to_string qi.data);

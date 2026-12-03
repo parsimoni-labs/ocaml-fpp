@@ -207,7 +207,7 @@ let dot_render_sms buf ppf output ok tu ~sm_name =
     | None -> sms
     | Some name ->
         List.filter
-          (fun (sm : Fpp.Ast.def_state_machine) -> sm.sm_name.data = name)
+          (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data = name)
           sms
   in
   List.iter
@@ -224,9 +224,7 @@ let dot_render_topos buf ppf output ok tu ~topo_name =
     match topo_name with
     | None -> topos
     | Some name ->
-        List.filter
-          (fun (t : Fpp.Ast.def_topology) -> t.topo_name.data = name)
-          topos
+        List.filter (fun (t : Fpp.Ast.def_topology) -> t.name.data = name) topos
   in
   List.iter
     (fun topo ->
@@ -461,7 +459,7 @@ let pp_wrapped_topo ppf tu ~wrap t =
   if Fpp.Gen_ml.topology_has_output tu t then begin
     if wrap then
       Fmt.pf ppf "@[<v>module %s = struct@,"
-        (String.capitalize_ascii (t : Fpp.Ast.def_topology).topo_name.data);
+        (String.capitalize_ascii (t : Fpp.Ast.def_topology).name.data);
     Fpp.Gen_ml.pp_topology tu ppf t;
     if wrap then Fmt.pf ppf "end@]@."
   end
@@ -483,7 +481,7 @@ let gen_ml_topologies ppf tu ~target topologies =
   let all_topos = Fpp.topologies tu in
   let topos =
     List.filter
-      (fun (t : Fpp.Ast.def_topology) -> List.mem t.topo_name.data topologies)
+      (fun (t : Fpp.Ast.def_topology) -> List.mem t.name.data topologies)
       all_topos
   in
   let wrap = List.length topos > 1 in
@@ -498,7 +496,7 @@ let gen_ml_topologies ppf tu ~target topologies =
       (fun (t : Fpp.Ast.def_topology) ->
         if Fpp.Gen_ml.topology_is_fully_bound tu t then
           let prefix =
-            if wrap then String.capitalize_ascii t.topo_name.data ^ "." else ""
+            if wrap then String.capitalize_ascii t.name.data ^ "." else ""
           in
           List.map
             (fun (var, mod_name) -> (prefix ^ var, prefix ^ mod_name))
@@ -515,9 +513,7 @@ let gen_ml_topologies ppf tu ~target topologies =
     in
     let topo_name =
       String.concat "+"
-        (List.map
-           (fun (t : Fpp.Ast.def_topology) -> t.topo_name.data)
-           entry_topos)
+        (List.map (fun (t : Fpp.Ast.def_topology) -> t.name.data) entry_topos)
     in
     Fpp.Gen_ml.pp_entry_point ppf ~target ~topo_name entry_names
   end
@@ -526,7 +522,7 @@ let gen_mli_topologies ppf tu topologies =
   let all_topos = Fpp.topologies tu in
   let topos =
     List.filter
-      (fun (t : Fpp.Ast.def_topology) -> List.mem t.topo_name.data topologies)
+      (fun (t : Fpp.Ast.def_topology) -> List.mem t.name.data topologies)
       all_topos
   in
   let wrap = List.length topos > 1 in
@@ -535,7 +531,7 @@ let gen_mli_topologies ppf tu topologies =
       if Fpp.Gen_ml.topology_has_output tu t then begin
         if wrap then
           Fmt.pf ppf "@[<v>module %s : sig@,"
-            (String.capitalize_ascii (t : Fpp.Ast.def_topology).topo_name.data);
+            (String.capitalize_ascii (t : Fpp.Ast.def_topology).name.data);
         Fpp.Gen_ml.pp_topology_mli tu ppf t;
         if wrap then Fmt.pf ppf "end@]@."
       end)
@@ -548,7 +544,7 @@ let gen_ml_all ppf tu ~sm_name =
     | None -> sms
     | Some name ->
         List.filter
-          (fun (sm : Fpp.Ast.def_state_machine) -> sm.sm_name.data = name)
+          (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data = name)
           sms
   in
   let topos = Fpp.topologies tu in
@@ -557,7 +553,7 @@ let gen_ml_all ppf tu ~sm_name =
     (fun (sm : Fpp.Ast.def_state_machine) ->
       if wrap then
         Fmt.pf ppf "@[<v>module %s = struct@,"
-          (String.capitalize_ascii sm.sm_name.data);
+          (String.capitalize_ascii sm.name.data);
       Fpp.Gen_ml.pp ppf sm;
       if wrap then Fmt.pf ppf "end@]@.")
     sms;
@@ -700,7 +696,7 @@ let fpv ~output ~topo_name files =
         | None -> topos
         | Some name ->
             List.filter
-              (fun (t : Fpp.Ast.def_topology) -> t.topo_name.data = name)
+              (fun (t : Fpp.Ast.def_topology) -> t.name.data = name)
               topos
       in
       let ok = ref true in

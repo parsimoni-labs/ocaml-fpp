@@ -25,7 +25,7 @@ let duplicate_names ~sm_name members =
   let add kind (id : Ast.ident Ast.node) =
     let key = (string_of_kind kind, id.data) in
     match Hashtbl.find_opt seen key with
-    | Some prev_loc ->
+    | Some (prev_loc : Ast.loc) ->
         diags :=
           error ~sm_name id.loc
             (Fmt.str "duplicate %s '%s' (first defined at %s:%d:%d)"
@@ -37,17 +37,17 @@ let duplicate_names ~sm_name members =
   List.iter
     (fun ann ->
       match Ast.unannotate ann with
-      | { Ast.data = Ast.Sm_def_action a; _ } -> add Action a.action_name
-      | { data = Ast.Sm_def_guard g; _ } -> add Guard g.guard_name
-      | { data = Ast.Sm_def_signal s; _ } -> add Signal s.signal_name
-      | { data = Ast.Sm_def_state s; _ } -> add State s.state_name
-      | { data = Ast.Sm_def_choice c; _ } -> add Choice c.choice_name
-      | { data = Ast.Sm_def_constant c; _ } -> add Constant c.const_name
-      | { data = Ast.Sm_def_abs_type t; _ } -> add Type t.abs_name
-      | { data = Ast.Sm_def_alias_type t; _ } -> add Type t.alias_name
-      | { data = Ast.Sm_def_array a; _ } -> add Type a.array_name
-      | { data = Ast.Sm_def_enum e; _ } -> add Type e.enum_name
-      | { data = Ast.Sm_def_struct s; _ } -> add Type s.struct_name
+      | { Ast.data = Ast.Def_action a; _ } -> add Action a.name
+      | { data = Ast.Def_guard g; _ } -> add Guard g.name
+      | { data = Ast.Def_signal s; _ } -> add Signal s.name
+      | { data = Ast.Def_state s; _ } -> add State s.name
+      | { data = Ast.Def_choice c; _ } -> add Choice c.name
+      | { data = Ast.Def_constant c; _ } -> add Constant c.name
+      | { data = Ast.Def_abs_type t; _ } -> add Type t.name
+      | { data = Ast.Def_alias_type t; _ } -> add Type t.name
+      | { data = Ast.Def_array a; _ } -> add Type a.name
+      | { data = Ast.Def_enum e; _ } -> add Type e.name
+      | { data = Ast.Def_struct s; _ } -> add Type s.name
       | _ -> ())
     members;
   List.rev !diags
@@ -58,7 +58,7 @@ let rec state_duplicate_names ~sm_name (st : Ast.def_state) =
   let add kind (id : Ast.ident Ast.node) =
     let key = (string_of_kind kind, id.data) in
     match Hashtbl.find_opt seen key with
-    | Some prev_loc ->
+    | Some (prev_loc : Ast.loc) ->
         diags :=
           error ~sm_name id.loc
             (Fmt.str "duplicate %s '%s' (first defined at %s:%d:%d)"
@@ -68,20 +68,19 @@ let rec state_duplicate_names ~sm_name (st : Ast.def_state) =
     | None -> Hashtbl.replace seen key id.loc
   in
   List.iter
-    (fun ann ->
+    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
       match Ast.unannotate ann with
-      | { Ast.data = Ast.State_def_state s; _ } -> add State s.state_name
-      | { data = Ast.State_def_choice c; _ } -> add Choice c.choice_name
+      | { Ast.data = Ast.Def_state s; _ } -> add State s.name
+      | { data = Ast.Def_choice c; _ } -> add Choice c.name
       | _ -> ())
-    st.state_members;
+    st.members;
   let nested =
     List.concat_map
-      (fun ann ->
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match Ast.unannotate ann with
-        | { Ast.data = Ast.State_def_state s; _ } ->
-            state_duplicate_names ~sm_name s
+        | { Ast.data = Ast.Def_state s; _ } -> state_duplicate_names ~sm_name s
         | _ -> [])
-      st.state_members
+      st.members
   in
   List.rev !diags @ nested
 
@@ -92,7 +91,7 @@ let validate_sm_initial ~sm_name ~sm_loc members =
     List.filter_map
       (fun ann ->
         match Ast.unannotate ann with
-        | { Ast.data = Ast.Sm_initial _; loc; _ } -> Some loc
+        | { Ast.data = Ast.Initial _; loc; _ } -> Some loc
         | _ -> None)
       members
   in
@@ -119,28 +118,28 @@ let validate_sm_initial ~sm_name ~sm_loc members =
 let rec validate_state_initial ~sm_name (st : Ast.def_state) =
   let has_substates =
     List.exists
-      (fun ann ->
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.State_def_state _ -> true
+        | Ast.Def_state _ -> true
         | _ -> false)
-      st.state_members
+      st.members
   in
   let initials =
     List.filter_map
-      (fun ann ->
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.State_initial _ -> Some (Ast.unannotate ann).Ast.loc
+        | Ast.Initial _ -> Some (Ast.unannotate ann).Ast.loc
         | _ -> None)
-      st.state_members
+      st.members
   in
   let diags = ref [] in
   (if has_substates then
      match initials with
      | [] ->
          diags :=
-           error ~sm_name st.state_name.loc
+           error ~sm_name st.name.loc
              (Fmt.str "state '%s' has substates but no initial transition"
-                st.state_name.data)
+                st.name.data)
            :: !diags
      | [ _ ] -> ()
      | _ :: rest ->
@@ -149,16 +148,16 @@ let rec validate_state_initial ~sm_name (st : Ast.def_state) =
              diags :=
                error ~sm_name loc
                  (Fmt.str "state '%s' has multiple initial transitions"
-                    st.state_name.data)
+                    st.name.data)
                :: !diags)
            rest);
   let nested =
     List.concat_map
-      (fun ann ->
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.State_def_state s -> validate_state_initial ~sm_name s
+        | Ast.Def_state s -> validate_state_initial ~sm_name s
         | _ -> [])
-      st.state_members
+      st.members
   in
   List.rev !diags @ nested
 
@@ -226,22 +225,22 @@ let verify_signal ~sm_name env (id : Ast.ident Ast.node) =
     [ error ~sm_name id.loc (Fmt.str "undefined signal '%s'%s" id.data hint) ]
 
 let verify_trans_expr ~sm_name env (te : Ast.transition_expr) =
-  List.concat_map (verify_action ~sm_name env) te.trans_actions
-  @ verify_target ~sm_name env te.trans_target
+  List.concat_map (verify_action ~sm_name env) te.actions
+  @ verify_target ~sm_name env te.target
 
 let verify_choice_members ~sm_name env (c : Ast.def_choice) =
   List.concat_map
     (fun cm ->
       match cm with
-      | Ast.Choice_if (guard_opt, te) ->
+      | Ast.If (guard_opt, te) ->
           (match guard_opt with
             | Some g -> verify_guard ~sm_name env g
             | None -> [])
           @ verify_trans_expr ~sm_name env te.data
-      | Ast.Choice_else te -> verify_trans_expr ~sm_name env te.data)
-    c.choice_members
+      | Ast.Else te -> verify_trans_expr ~sm_name env te.data)
+    c.members
 
-let verify_transition_or_do ~sm_name env = function
+let verify_transition_or_do ~sm_name env : Ast.transition_or_do -> _ = function
   | Ast.Transition te -> verify_trans_expr ~sm_name env te.data
   | Ast.Do actions -> List.concat_map (verify_action ~sm_name env) actions
 
@@ -249,32 +248,31 @@ let rec sm_undef_refs ~sm_name env members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_initial te -> verify_trans_expr ~sm_name env te.data
-      | Ast.Sm_def_choice c -> verify_choice_members ~sm_name env c
-      | Ast.Sm_def_state st -> state_undef_refs ~sm_name env st
+      | Ast.Initial te -> verify_trans_expr ~sm_name env te.data
+      | Ast.Def_choice c -> verify_choice_members ~sm_name env c
+      | Ast.Def_state st -> state_undef_refs ~sm_name env st
       | _ -> [])
     members
 
 and state_undef_refs ~sm_name parent_env (st : Ast.def_state) =
   let env = build_state_env st parent_env in
   List.concat_map
-    (fun ann ->
+    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_initial te -> verify_trans_expr ~sm_name env te.data
-      | Ast.State_transition tr ->
-          verify_signal ~sm_name env tr.st_signal
-          @ (match tr.st_guard with
+      | Ast.Initial te -> verify_trans_expr ~sm_name env te.data
+      | Ast.Transition tr ->
+          verify_signal ~sm_name env tr.signal
+          @ (match tr.guard with
             | Some g -> verify_guard ~sm_name env g
             | None -> [])
-          @ verify_transition_or_do ~sm_name env tr.st_action
-      | Ast.State_entry actions ->
+          @ verify_transition_or_do ~sm_name env tr.action
+      | Ast.Entry actions ->
           List.concat_map (verify_action ~sm_name env) actions
-      | Ast.State_exit actions ->
-          List.concat_map (verify_action ~sm_name env) actions
-      | Ast.State_def_choice c -> verify_choice_members ~sm_name env c
-      | Ast.State_def_state sub -> state_undef_refs ~sm_name env sub
+      | Ast.Exit actions -> List.concat_map (verify_action ~sm_name env) actions
+      | Ast.Def_choice c -> verify_choice_members ~sm_name env c
+      | Ast.Def_state sub -> state_undef_refs ~sm_name env sub
       | _ -> [])
-    st.state_members
+    st.members
 
 (* ── Duplicate signal transitions ───────────────────────────────────── *)
 
@@ -284,41 +282,41 @@ let dup_signal_trans ~sm_name (st : Ast.def_state) =
   List.iter
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_transition tr -> (
-          let sig_name = tr.st_signal.data in
+      | Ast.Transition tr -> (
+          let sig_name = tr.signal.data in
           match Hashtbl.find_opt seen sig_name with
-          | Some prev_loc ->
+          | Some (prev_loc : Ast.loc) ->
               diags :=
-                error ~sm_name tr.st_signal.loc
+                error ~sm_name tr.signal.loc
                   (Fmt.str
                      "duplicate transition on signal '%s' in state '%s' (first \
                       at %s:%d:%d)"
-                     sig_name st.state_name.data prev_loc.Ast.file prev_loc.line
+                     sig_name st.name.data prev_loc.Ast.file prev_loc.line
                      prev_loc.col)
                 :: !diags
-          | None -> Hashtbl.replace seen sig_name tr.st_signal.loc)
+          | None -> Hashtbl.replace seen sig_name tr.signal.loc)
       | _ -> ())
-    st.state_members;
+    st.members;
   List.rev !diags
 
 let rec collect_dup_signals ~sm_name members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_state st ->
+      | Ast.Def_state st ->
           dup_signal_trans ~sm_name st @ collect_dup_signals_nested ~sm_name st
       | _ -> [])
     members
 
 and collect_dup_signals_nested ~sm_name (st : Ast.def_state) =
   List.concat_map
-    (fun ann ->
+    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_def_state sub ->
+      | Ast.Def_state sub ->
           dup_signal_trans ~sm_name sub
           @ collect_dup_signals_nested ~sm_name sub
       | _ -> [])
-    st.state_members
+    st.members
 
 (* ── Reachability analysis ──────────────────────────────────────────── *)
 
@@ -329,24 +327,22 @@ let collect_all_targets members =
     List.iter
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Sm_def_state s ->
-            Hashtbl.replace states s.state_name.data s.state_name.loc;
+        | Ast.Def_state s ->
+            Hashtbl.replace states s.name.data s.name.loc;
             from_state_members s
-        | Ast.Sm_def_choice c ->
-            Hashtbl.replace choices c.choice_name.data c.choice_name.loc
+        | Ast.Def_choice c -> Hashtbl.replace choices c.name.data c.name.loc
         | _ -> ())
       ms
   and from_state_members (st : Ast.def_state) =
     List.iter
-      (fun ann ->
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.State_def_state s ->
-            Hashtbl.replace states s.state_name.data s.state_name.loc;
+        | Ast.Def_state s ->
+            Hashtbl.replace states s.name.data s.name.loc;
             from_state_members s
-        | Ast.State_def_choice c ->
-            Hashtbl.replace choices c.choice_name.data c.choice_name.loc
+        | Ast.Def_choice c -> Hashtbl.replace choices c.name.data c.name.loc
         | _ -> ())
-      st.state_members
+      st.members
   in
   from_sm_members members;
   (states, choices)
@@ -361,38 +357,36 @@ let collect_reachable_targets members =
     in
     Hashtbl.replace visited name true
   in
-  let visit_trans_expr (te : Ast.transition_expr) =
-    add_target te.trans_target
-  in
+  let visit_trans_expr (te : Ast.transition_expr) = add_target te.target in
   let visit_choice (c : Ast.def_choice) =
     List.iter
       (function
-        | Ast.Choice_if (_, te) -> visit_trans_expr te.data
-        | Ast.Choice_else te -> visit_trans_expr te.data)
-      c.choice_members
+        | Ast.If (_, te) -> visit_trans_expr te.data
+        | Ast.Else te -> visit_trans_expr te.data)
+      c.members
   in
   let rec visit_sm_members ms =
     List.iter
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Sm_initial te -> visit_trans_expr te.data
-        | Ast.Sm_def_choice c -> visit_choice c
-        | Ast.Sm_def_state st -> visit_state st
+        | Ast.Initial te -> visit_trans_expr te.data
+        | Ast.Def_choice c -> visit_choice c
+        | Ast.Def_state st -> visit_state st
         | _ -> ())
       ms
   and visit_state (st : Ast.def_state) =
     List.iter
-      (fun ann ->
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.State_initial te -> visit_trans_expr te.data
-        | Ast.State_transition tr -> (
-            match tr.st_action with
+        | Ast.Initial te -> visit_trans_expr te.data
+        | Ast.Transition tr -> (
+            match tr.action with
             | Ast.Transition te -> visit_trans_expr te.data
             | Ast.Do _ -> ())
-        | Ast.State_def_choice c -> visit_choice c
-        | Ast.State_def_state sub -> visit_state sub
+        | Ast.Def_choice c -> visit_choice c
+        | Ast.Def_state sub -> visit_state sub
         | _ -> ())
-      st.state_members
+      st.members
   in
   visit_sm_members members;
   visited
@@ -425,17 +419,15 @@ let choice_cycles ~sm_name members =
   let rec dfs name scope (c : Ast.def_choice) =
     if Hashtbl.mem in_stack name then
       diags :=
-        error ~sm_name c.choice_name.loc
-          (Fmt.str "choice '%s' is part of a cycle" c.choice_name.data)
+        error ~sm_name c.name.loc
+          (Fmt.str "choice '%s' is part of a cycle" c.name.data)
         :: !diags
     else if not (Hashtbl.mem visited name) then (
       Hashtbl.replace visited name true;
       Hashtbl.replace in_stack name true;
       List.iter
         (fun (te : Ast.transition_expr Ast.node) ->
-          match
-            resolve_name names ~scope (target_name te.data.trans_target)
-          with
+          match resolve_name names ~scope (target_name te.data.target) with
           | Some (name, Choice (scope, c)) -> dfs name scope c
           | _ -> ())
         (choice_transitions c);
@@ -458,7 +450,7 @@ let is_builtin_type name =
 
 let verify_type_name ~sm_name env (tn : Ast.type_name Ast.node) =
   match tn.data with
-  | Ast.Type_qual qi -> (
+  | Ast.Qual qi -> (
       let name =
         match qi.data with
         | Ast.Unqualified id -> id.data
@@ -480,19 +472,19 @@ let undef_type_refs ~sm_name env members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_action a -> verify_type_name_opt ~sm_name env a.action_type
-      | Ast.Sm_def_guard g -> verify_type_name_opt ~sm_name env g.guard_type
-      | Ast.Sm_def_signal s -> verify_type_name_opt ~sm_name env s.signal_type
-      | Ast.Sm_def_array a -> verify_type_name ~sm_name env a.array_elt_type
-      | Ast.Sm_def_enum e -> verify_type_name_opt ~sm_name env e.enum_type
-      | Ast.Sm_def_struct s ->
+      | Ast.Def_action a -> verify_type_name_opt ~sm_name env a.type_
+      | Ast.Def_guard g -> verify_type_name_opt ~sm_name env g.type_
+      | Ast.Def_signal s -> verify_type_name_opt ~sm_name env s.type_
+      | Ast.Def_array a -> verify_type_name ~sm_name env a.elt_type
+      | Ast.Def_enum e -> verify_type_name_opt ~sm_name env e.type_
+      | Ast.Def_struct s ->
           List.concat_map
             (fun ann ->
               let (m : Ast.struct_type_member) =
                 (Ast.unannotate ann).Ast.data
               in
-              verify_type_name ~sm_name env m.struct_mem_type)
-            s.struct_members
+              verify_type_name ~sm_name env m.type_)
+            s.members
       | _ -> [])
     members
 
@@ -500,19 +492,18 @@ let undef_type_refs ~sm_name env members =
 
 let rec expr_ident_refs (e : Ast.expr Ast.node) =
   match e.data with
-  | Ast.Expr_ident id -> [ id ]
-  | Ast.Expr_literal _ | Ast.Expr_sizeof _ -> []
-  | Ast.Expr_paren inner -> expr_ident_refs inner
-  | Ast.Expr_unop (_, inner) -> expr_ident_refs inner
-  | Ast.Expr_binop (l, _, r) -> expr_ident_refs l @ expr_ident_refs r
-  | Ast.Expr_array es -> List.concat_map expr_ident_refs es
-  | Ast.Expr_struct ms ->
+  | Ast.Ident id -> [ id ]
+  | Ast.Literal _ | Ast.Sizeof _ -> []
+  | Ast.Paren inner -> expr_ident_refs inner
+  | Ast.Unop (_, inner) -> expr_ident_refs inner
+  | Ast.Binop (l, _, r) -> expr_ident_refs l @ expr_ident_refs r
+  | Ast.Array es -> List.concat_map expr_ident_refs es
+  | Ast.Struct ms ->
       List.concat_map
-        (fun (m : Ast.struct_member Ast.node) ->
-          expr_ident_refs m.data.sm_value)
+        (fun (m : Ast.struct_member Ast.node) -> expr_ident_refs m.data.value)
         ms
-  | Ast.Expr_dot (e, _) -> expr_ident_refs e
-  | Ast.Expr_subscript (e1, e2) -> expr_ident_refs e1 @ expr_ident_refs e2
+  | Ast.Dot (e, _) -> expr_ident_refs e
+  | Ast.Subscript (e1, e2) -> expr_ident_refs e1 @ expr_ident_refs e2
 
 let verify_expr_constants ~sm_name env (e : Ast.expr Ast.node) =
   let ids = expr_ident_refs e in
@@ -524,28 +515,27 @@ let verify_expr_constants ~sm_name env (e : Ast.expr Ast.node) =
 
 let undef_constant_refs ~sm_name env members =
   List.concat_map
-    (fun ann ->
+    (fun (ann : Ast.state_machine_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_constant c ->
-          verify_expr_constants ~sm_name env c.const_value
-      | Ast.Sm_def_array a -> (
-          match a.array_default with
+      | Ast.Def_constant c -> verify_expr_constants ~sm_name env c.value
+      | Ast.Def_array a -> (
+          match a.default with
           | Some e -> verify_expr_constants ~sm_name env e
           | None -> [])
-      | Ast.Sm_def_enum e -> (
+      | Ast.Def_enum e -> (
           List.concat_map
             (fun ann ->
               let (c : Ast.def_enum_constant) = (Ast.unannotate ann).Ast.data in
-              match c.enum_const_value with
+              match c.value with
               | Some e -> verify_expr_constants ~sm_name env e
               | None -> [])
-            e.enum_constants
+            e.constants
           @
-          match e.enum_default with
+          match e.default with
           | Some e -> verify_expr_constants ~sm_name env e
           | None -> [])
-      | Ast.Sm_def_struct s -> (
-          match s.struct_default with
+      | Ast.Def_struct s -> (
+          match s.default with
           | Some e -> verify_expr_constants ~sm_name env e
           | None -> [])
       | _ -> [])
@@ -553,51 +543,48 @@ let undef_constant_refs ~sm_name env members =
 
 (* ── Type safety ────────────────────────────────────────────────────── *)
 
-let is_numeric_type = function
-  | Ast.Type_int _ | Ast.Type_float _ -> true
-  | _ -> false
+let is_numeric_type = function Ast.Int _ | Ast.Float _ -> true | _ -> false
 
 let is_string_default (e : Ast.expr Ast.node) =
-  match e.data with Ast.Expr_literal (Ast.Lit_string _) -> true | _ -> false
+  match e.data with Ast.Literal (Ast.String _) -> true | _ -> false
 
 let validate_defaults ~sm_name members =
   List.concat_map
-    (fun ann ->
+    (fun (ann : Ast.state_machine_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_array a -> (
-          match a.array_default with
+      | Ast.Def_array a -> (
+          match a.default with
           | Some e when is_string_default e ->
-              if is_numeric_type a.array_elt_type.data then
+              if is_numeric_type a.elt_type.data then
                 [
                   error ~sm_name e.loc
-                    (Fmt.str "cannot convert string to array '%s'"
-                       a.array_name.data);
+                    (Fmt.str "cannot convert string to array '%s'" a.name.data);
                 ]
               else []
           | _ -> [])
-      | Ast.Sm_def_enum e -> (
-          match e.enum_default with
+      | Ast.Def_enum e -> (
+          match e.default with
           | Some d when is_string_default d ->
               [
                 error ~sm_name d.loc
-                  (Fmt.str "cannot convert string to enum '%s'" e.enum_name.data);
+                  (Fmt.str "cannot convert string to enum '%s'" e.name.data);
               ]
           | _ -> [])
-      | Ast.Sm_def_struct s -> (
-          match s.struct_default with
-          | Some ({ data = Ast.Expr_struct ms; _ } as e) ->
+      | Ast.Def_struct s -> (
+          match s.default with
+          | Some ({ data = Ast.Struct ms; _ } as e) ->
               let defined =
                 List.map
                   (fun ann ->
                     let (m : Ast.struct_type_member) =
                       (Ast.unannotate ann).Ast.data
                     in
-                    m.struct_mem_name.data)
-                  s.struct_members
+                    m.name.data)
+                  s.members
               in
               let provided =
                 List.map
-                  (fun (m : Ast.struct_member Ast.node) -> m.data.sm_name.data)
+                  (fun (m : Ast.struct_member Ast.node) -> m.data.name.data)
                   ms
               in
               let extra =
@@ -607,7 +594,7 @@ let validate_defaults ~sm_name members =
                 [
                   error ~sm_name e.loc
                     (Fmt.str "default value has fields not in struct '%s'"
-                       s.struct_name.data);
+                       s.name.data);
                 ]
               else []
           | _ -> [])
@@ -616,7 +603,7 @@ let validate_defaults ~sm_name members =
 
 let resolve_type env (tn : Ast.type_name Ast.node) =
   match tn.data with
-  | Ast.Type_qual qi -> (
+  | Ast.Qual qi -> (
       let name =
         match qi.data with
         | Ast.Unqualified id -> id.data
@@ -630,45 +617,45 @@ let resolve_type env (tn : Ast.type_name Ast.node) =
 let is_numeric_resolved env tn =
   let resolved = resolve_type env tn in
   match resolved.data with
-  | Ast.Type_int _ | Ast.Type_float _ -> true
-  | Ast.Type_bool -> true
+  | Ast.Int _ | Ast.Float _ -> true
+  | Ast.Bool -> true
   | _ -> false
 
 let validate_formats ~sm_name env members =
   List.concat_map
-    (fun ann ->
+    (fun (ann : Ast.state_machine_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_array a -> (
-          match a.array_format with
+      | Ast.Def_array a -> (
+          match a.format with
           | Some fmt ->
-              if not (is_numeric_resolved env a.array_elt_type) then
+              if not (is_numeric_resolved env a.elt_type) then
                 [
                   error ~sm_name fmt.loc
                     (Fmt.str
                        "invalid format: element type of array '%s' is not \
                         numeric"
-                       a.array_name.data);
+                       a.name.data);
                 ]
               else []
           | None -> [])
-      | Ast.Sm_def_struct s ->
+      | Ast.Def_struct s ->
           List.concat_map
             (fun ann ->
               let (m : Ast.struct_type_member) =
                 (Ast.unannotate ann).Ast.data
               in
-              match m.struct_mem_format with
+              match m.format with
               | Some fmt ->
-                  if not (is_numeric_resolved env m.struct_mem_type) then
+                  if not (is_numeric_resolved env m.type_) then
                     [
                       error ~sm_name fmt.loc
                         (Fmt.str
                            "invalid format: type of member '%s' is not numeric"
-                           m.struct_mem_name.data);
+                           m.name.data);
                     ]
                   else []
               | None -> [])
-            s.struct_members
+            s.members
       | _ -> [])
     members
 
@@ -678,12 +665,12 @@ let validate_formats ~sm_name env members =
 let state_local_names (st : Ast.def_state) =
   let names = Hashtbl.create 8 in
   List.iter
-    (fun ann ->
+    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_def_state s -> Hashtbl.replace names s.state_name.data true
-      | Ast.State_def_choice c -> Hashtbl.replace names c.choice_name.data true
+      | Ast.Def_state s -> Hashtbl.replace names s.name.data true
+      | Ast.Def_choice c -> Hashtbl.replace names c.name.data true
       | _ -> ())
-    st.state_members;
+    st.members;
   names
 
 (** Collect names of states and choices directly defined at SM top level. *)
@@ -692,8 +679,8 @@ let sm_local_names members =
   List.iter
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_state s -> Hashtbl.replace names s.state_name.data true
-      | Ast.Sm_def_choice c -> Hashtbl.replace names c.choice_name.data true
+      | Ast.Def_state s -> Hashtbl.replace names s.name.data true
+      | Ast.Def_choice c -> Hashtbl.replace names c.name.data true
       | _ -> ())
     members;
   names
@@ -706,14 +693,14 @@ let rec terminal_targets names visited ~scope (qi : Ast.qual_ident Ast.node) =
       Hashtbl.replace visited q true;
       List.concat_map
         (fun (te : Ast.transition_expr Ast.node) ->
-          terminal_targets names visited ~scope te.data.trans_target)
+          terminal_targets names visited ~scope te.data.target)
         (choice_transitions c)
   | _ -> [ qi ]
 
 let validate_initial_scope ~sm_name names ~scope local_names
     (te : Ast.transition_expr Ast.node) scope_desc =
   let visited = Hashtbl.create 8 in
-  let terminals = terminal_targets names visited ~scope te.data.trans_target in
+  let terminals = terminal_targets names visited ~scope te.data.target in
   List.concat_map
     (fun (qi : Ast.qual_ident Ast.node) ->
       if is_qualified_target qi then
@@ -741,7 +728,7 @@ let validate_sm_initial_scope ~sm_name members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_initial te ->
+      | Ast.Initial te ->
           validate_initial_scope ~sm_name names ~scope:"" local te
             "state machine"
       | _ -> [])
@@ -749,28 +736,26 @@ let validate_sm_initial_scope ~sm_name members =
 
 let rec validate_state_initial_scope ~sm_name names ~scope (st : Ast.def_state)
     =
-  let scope =
-    if scope = "" then st.state_name.data else scope ^ "." ^ st.state_name.data
-  in
+  let scope = if scope = "" then st.name.data else scope ^ "." ^ st.name.data in
   let local = state_local_names st in
   let self_diags =
     List.concat_map
-      (fun ann ->
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.State_initial te ->
+        | Ast.Initial te ->
             validate_initial_scope ~sm_name names ~scope local te
-              (Fmt.str "state '%s'" st.state_name.data)
+              (Fmt.str "state '%s'" st.name.data)
         | _ -> [])
-      st.state_members
+      st.members
   in
   let nested =
     List.concat_map
-      (fun ann ->
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.State_def_state sub ->
+        | Ast.Def_state sub ->
             validate_state_initial_scope ~sm_name names ~scope sub
         | _ -> [])
-      st.state_members
+      st.members
   in
   self_diags @ nested
 
@@ -778,46 +763,46 @@ let rec validate_state_initial_scope ~sm_name names ~scope (st : Ast.def_state)
 
 let string_of_type_name (tn : Ast.type_name) =
   match tn with
-  | Ast.Type_bool -> "bool"
-  | Ast.Type_int Ast.I8 -> "I8"
-  | Ast.Type_int Ast.I16 -> "I16"
-  | Ast.Type_int Ast.I32 -> "I32"
-  | Ast.Type_int Ast.I64 -> "I64"
-  | Ast.Type_int Ast.U8 -> "U8"
-  | Ast.Type_int Ast.U16 -> "U16"
-  | Ast.Type_int Ast.U32 -> "U32"
-  | Ast.Type_int Ast.U64 -> "U64"
-  | Ast.Type_float Ast.F32 -> "F32"
-  | Ast.Type_float Ast.F64 -> "F64"
-  | Ast.Type_string _ -> "string"
-  | Ast.Type_qual qi -> Ast.qual_ident_to_string qi.data
+  | Ast.Bool -> "bool"
+  | Ast.Int Ast.I8 -> "I8"
+  | Ast.Int Ast.I16 -> "I16"
+  | Ast.Int Ast.I32 -> "I32"
+  | Ast.Int Ast.I64 -> "I64"
+  | Ast.Int Ast.U8 -> "U8"
+  | Ast.Int Ast.U16 -> "U16"
+  | Ast.Int Ast.U32 -> "U32"
+  | Ast.Int Ast.U64 -> "U64"
+  | Ast.Float Ast.F32 -> "F32"
+  | Ast.Float Ast.F64 -> "F64"
+  | Ast.String _ -> "string"
+  | Ast.Qual qi -> Ast.qual_ident_to_string qi.data
 
 let equal_expr (a : Ast.expr Ast.node) (b : Ast.expr Ast.node) =
   match (a.data, b.data) with
-  | Ast.Expr_literal a, Ast.Expr_literal b -> a = b
+  | Ast.Literal a, Ast.Literal b -> a = b
   | _ -> true (* the values are not known here *)
 
 (** Equality up to source locations. *)
 let equal_type_name (a : Ast.type_name) (b : Ast.type_name) =
   match (a, b) with
-  | Ast.Type_qual a, Ast.Type_qual b ->
+  | Ast.Qual a, Ast.Qual b ->
       Ast.qual_ident_to_string a.data = Ast.qual_ident_to_string b.data
-  | Ast.Type_string a, Ast.Type_string b -> Option.equal equal_expr a b
+  | Ast.String a, Ast.String b -> Option.equal equal_expr a b
   | _ -> a = b
 
 (** Numeric types that convert to each other by widening, and their width. *)
 let numeric (tn : Ast.type_name) =
   match tn with
-  | Type_int I8 -> Some (`Signed, 8)
-  | Type_int I16 -> Some (`Signed, 16)
-  | Type_int I32 -> Some (`Signed, 32)
-  | Type_int I64 -> Some (`Signed, 64)
-  | Type_int U8 -> Some (`Unsigned, 8)
-  | Type_int U16 -> Some (`Unsigned, 16)
-  | Type_int U32 -> Some (`Unsigned, 32)
-  | Type_int U64 -> Some (`Unsigned, 64)
-  | Type_float F32 -> Some (`Float, 32)
-  | Type_float F64 -> Some (`Float, 64)
+  | Int I8 -> Some (`Signed, 8)
+  | Int I16 -> Some (`Signed, 16)
+  | Int I32 -> Some (`Signed, 32)
+  | Int I64 -> Some (`Signed, 64)
+  | Int U8 -> Some (`Unsigned, 8)
+  | Int U16 -> Some (`Unsigned, 16)
+  | Int U32 -> Some (`Unsigned, 32)
+  | Int U64 -> Some (`Unsigned, 64)
+  | Float F32 -> Some (`Float, 32)
+  | Float F64 -> Some (`Float, 64)
   | _ -> None
 
 let resolve env (tn : Ast.type_name) =
@@ -844,7 +829,7 @@ let choice_types env names members =
   let types : (string, incoming) Hashtbl.t = Hashtbl.create 16 in
   let clashes = ref [] in
   let rec reach ~scope incoming (te : Ast.transition_expr Ast.node) =
-    match resolve_name names ~scope (target_name te.data.trans_target) with
+    match resolve_name names ~scope (target_name te.data.target) with
     | Some (name, Choice (scope, c)) ->
         let joined =
           match (Hashtbl.find_opt types name, incoming) with
@@ -871,29 +856,28 @@ let choice_types env names members =
   in
   let rec state ~scope (st : Ast.def_state) =
     let scope =
-      if scope = "" then st.state_name.data
-      else scope ^ "." ^ st.state_name.data
+      if scope = "" then st.name.data else scope ^ "." ^ st.name.data
     in
     List.iter
-      (fun ann ->
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.State_initial te -> reach ~scope Untyped te
-        | Ast.State_transition { st_signal; st_action = Transition te; _ } ->
+        | Ast.Initial te -> reach ~scope Untyped te
+        | Ast.Transition { signal = st_signal; action = Transition te; _ } ->
             let incoming =
               match SMap.find_opt st_signal.data env.signal_types with
               | Some (Some t) -> Typed t.data
               | _ -> Untyped
             in
             reach ~scope incoming te
-        | Ast.State_def_state sub -> state ~scope sub
+        | Ast.Def_state sub -> state ~scope sub
         | _ -> ())
-      st.state_members
+      st.members
   in
   List.iter
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_initial te -> reach ~scope:"" Untyped te
-      | Ast.Sm_def_state st -> state ~scope:"" st
+      | Ast.Initial te -> reach ~scope:"" Untyped te
+      | Ast.Def_state st -> state ~scope:"" st
       | _ -> ())
     members;
   (types, List.rev !clashes)
@@ -961,13 +945,12 @@ let typed_element_checks ~sm_name env members =
   let choice_diags =
     List.map
       (fun ((c : Ast.def_choice), a, b) ->
-        errorf ~sm_name c.choice_name.loc
-          "incompatible types at choice '%s': %s vs %s" c.choice_name.data
-          (string_of_type_name a) (string_of_type_name b))
+        errorf ~sm_name c.name.loc "incompatible types at choice '%s': %s vs %s"
+          c.name.data (string_of_type_name a) (string_of_type_name b))
       clashes
   in
   let get_choice_type ~scope (c : Ast.def_choice) =
-    match resolve_name names ~scope c.choice_name.data with
+    match resolve_name names ~scope c.name.data with
     | Some (name, _) -> (
         match Hashtbl.find_opt types name with
         | Some (Typed t) -> Some t
@@ -978,74 +961,72 @@ let typed_element_checks ~sm_name env members =
     List.concat_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Sm_initial te ->
+        | Ast.Initial te ->
             verify_action_type ~sm_name env ~context_type:None te.loc
-              te.data.trans_actions
-        | Ast.Sm_def_choice c ->
+              te.data.actions
+        | Ast.Def_choice c ->
             let ct = get_choice_type ~scope:"" c in
             check_choice_typed ~sm_name env ~context_type:ct c
-        | Ast.Sm_def_state st -> from_state ~scope:"" st
+        | Ast.Def_state st -> from_state ~scope:"" st
         | _ -> [])
       ms
   and from_state ~scope (st : Ast.def_state) =
     let scope =
-      if scope = "" then st.state_name.data
-      else scope ^ "." ^ st.state_name.data
+      if scope = "" then st.name.data else scope ^ "." ^ st.name.data
     in
     List.concat_map
-      (fun ann ->
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.State_initial te ->
+        | Ast.Initial te ->
             verify_action_type ~sm_name env ~context_type:None te.loc
-              te.data.trans_actions
-        | Ast.State_entry actions ->
+              te.data.actions
+        | Ast.Entry actions ->
             let loc =
-              match actions with a :: _ -> a.loc | [] -> st.state_name.loc
+              match actions with a :: _ -> a.loc | [] -> st.name.loc
             in
             verify_action_type ~sm_name env ~context_type:None loc actions
-        | Ast.State_exit actions ->
+        | Ast.Exit actions ->
             let loc =
-              match actions with a :: _ -> a.loc | [] -> st.state_name.loc
+              match actions with a :: _ -> a.loc | [] -> st.name.loc
             in
             verify_action_type ~sm_name env ~context_type:None loc actions
-        | Ast.State_transition tr ->
+        | Ast.Transition tr ->
             let sig_type =
-              match SMap.find_opt tr.st_signal.data env.signal_types with
+              match SMap.find_opt tr.signal.data env.signal_types with
               | Some opt -> Option.map (fun n -> n.Ast.data) opt
               | None -> None
             in
             let guard_diags =
               verify_guard_type ~sm_name env ~context_type:sig_type
-                tr.st_signal.loc tr.st_guard
+                tr.signal.loc tr.guard
             in
             let action_diags =
-              match tr.st_action with
+              match tr.action with
               | Ast.Transition te ->
                   verify_action_type ~sm_name env ~context_type:sig_type
-                    tr.st_signal.loc te.data.trans_actions
+                    tr.signal.loc te.data.actions
               | Ast.Do actions ->
                   verify_action_type ~sm_name env ~context_type:sig_type
-                    tr.st_signal.loc actions
+                    tr.signal.loc actions
             in
             guard_diags @ action_diags
-        | Ast.State_def_choice c ->
+        | Ast.Def_choice c ->
             let ct = get_choice_type ~scope c in
             check_choice_typed ~sm_name env ~context_type:ct c
-        | Ast.State_def_state sub -> from_state ~scope sub
+        | Ast.Def_state sub -> from_state ~scope sub
         | _ -> [])
-      st.state_members
+      st.members
   and check_choice_typed ~sm_name env ~context_type (c : Ast.def_choice) =
     List.concat_map
       (fun cm ->
         match cm with
-        | Ast.Choice_if (guard_opt, te) ->
+        | Ast.If (guard_opt, te) ->
             verify_guard_type ~sm_name env ~context_type te.loc guard_opt
             @ verify_action_type ~sm_name env ~context_type te.loc
-                te.data.trans_actions
-        | Ast.Choice_else te ->
-            verify_action_type ~sm_name env ~context_type te.loc
-              te.data.trans_actions)
-      c.choice_members
+                te.data.actions
+        | Ast.Else te ->
+            verify_action_type ~sm_name env ~context_type te.loc te.data.actions)
+      c.members
   in
   choice_diags @ from_sm members
 
@@ -1057,7 +1038,7 @@ let run ~sm_name ~sm_loc env members =
     List.concat_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Sm_def_state st -> state_duplicate_names ~sm_name st
+        | Ast.Def_state st -> state_duplicate_names ~sm_name st
         | _ -> [])
       members
   in
@@ -1066,7 +1047,7 @@ let run ~sm_name ~sm_loc env members =
     List.concat_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Sm_def_state st -> validate_state_initial ~sm_name st
+        | Ast.Def_state st -> validate_state_initial ~sm_name st
         | _ -> [])
       members
   in
@@ -1084,7 +1065,7 @@ let run ~sm_name ~sm_loc env members =
     @ List.concat_map
         (fun ann ->
           match (Ast.unannotate ann).Ast.data with
-          | Ast.Sm_def_state st ->
+          | Ast.Def_state st ->
               validate_state_initial_scope ~sm_name names ~scope:"" st
           | _ -> [])
         members

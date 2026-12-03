@@ -7,15 +7,15 @@
     {1:kinds Symbol kinds} *)
 
 type symbol_kind =
-  | Sk_type
-  | Sk_constant
-  | Sk_port
-  | Sk_component
-  | Sk_instance
-  | Sk_topology
-  | Sk_state_machine
-  | Sk_module
-  | Sk_interface  (** The kind of a symbol in the TU namespace. *)
+  | Type
+  | Constant
+  | Port
+  | Component
+  | Instance
+  | Topology
+  | State_machine
+  | Module
+  | Interface  (** The kind of a symbol in the TU namespace. *)
 
 val string_of_symbol_kind : symbol_kind -> string
 (** [string_of_symbol_kind k] is the human-readable name of [k]. *)
@@ -125,13 +125,13 @@ val check_type_name :
 (** {1:eval Expression evaluation} *)
 
 type eval_result =
-  | Val_int of int
-  | Val_float of float
-  | Val_string of string
-  | Val_bool of bool
-  | Val_array of eval_result list
-  | Val_struct of (string * eval_result) list
-  | Val_unknown  (** Result of constant expression evaluation. *)
+  | Int of int
+  | Float of float
+  | String of string
+  | Bool of bool
+  | Array of eval_result list
+  | Struct of (string * eval_result) list
+  | Unknown  (** Result of constant expression evaluation. *)
 
 val eval_expr :
   scope:string ->
@@ -203,9 +203,9 @@ val count_format_repls : string -> int
 (** [count_format_repls s] counts the number of replacement fields in [s]. *)
 
 type format_spec_kind =
-  | Fmt_default
-  | Fmt_integer
-  | Fmt_float of int option
+  | Default
+  | Integer
+  | Float of int option
       (** Format specifier kind: default (['{}'] — any numeric), integer (['d'],
           ['x'], ['o']), or float (['e'], ['f'], ['g'], optionally with
           precision). *)
