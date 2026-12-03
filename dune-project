@@ -72,7 +72,10 @@
    (and
     :with-test
     (>= 4.10.0)))
-  (mirage-bootvar :with-test)
+  (mirage-bootvar
+   (and
+    :with-test
+    (>= 1.0.1)))
   (cmdliner-stdlib :with-test)
   (mirage-logs :with-test)
   (mirage-unix
