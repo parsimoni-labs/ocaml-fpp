@@ -58,13 +58,7 @@ type file_result = {
 }
 
 let failed file =
-  {
-    file;
-    status = `Fail;
-    components = 0;
-    state_machines = 0;
-    topologies = 0;
-  }
+  { file; status = `Fail; components = 0; state_machines = 0; topologies = 0 }
 
 let check_file config file =
   match Fpp.parse_file file with
