@@ -61,6 +61,7 @@
   paf
   paf.mirage
   paf.alpn
+  h1
   h2
   digestif
   hxd.core
@@ -71,7 +72,13 @@
   mirage-kv
   mirage-kv-mem
   cstruct
-  bigstringaf))
+  bigstringaf
+  ptime
+  tls
+  domain-name
+  mirage-flow
+  tcpip.tcpv4v6-socket
+  tcpip.udpv4v6-socket))
 
 (alias
  (name runtest)

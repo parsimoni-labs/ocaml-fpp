@@ -32,7 +32,12 @@
   adapters
   tcpip.stack-socket
   conduit-mirage
-  cohttp-mirage))
+  cohttp-mirage
+  uri
+  cohttp
+  tcpip
+  tcpip.tcpv4v6-socket
+  tcpip.udpv4v6-socket))
 
 (alias
  (name runtest)

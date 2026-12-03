@@ -33,7 +33,12 @@
   adapters
   tcpip.stack-socket
   dns-client-mirage
-  happy-eyeballs-mirage))
+  happy-eyeballs-mirage
+  cmdliner
+  tcpip
+  domain-name
+  tcpip.tcpv4v6-socket
+  tcpip.udpv4v6-socket))
 
 (alias
  (name runtest)

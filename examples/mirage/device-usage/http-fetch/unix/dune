@@ -37,7 +37,10 @@
   cohttp-mirage
   cohttp-lwt
   cohttp
-  sexplib0))
+  sexplib0
+  tcpip
+  tcpip.tcpv4v6-socket
+  tcpip.udpv4v6-socket))
 
 (alias
  (name runtest)

@@ -31,7 +31,11 @@
   cmdliner
   ipaddr
   adapters
-  tcpip.stack-socket))
+  tcpip.stack-socket
+  tcpip
+  cstruct
+  tcpip.tcpv4v6-socket
+  tcpip.udpv4v6-socket))
 
 (alias
  (name runtest)

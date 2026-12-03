@@ -31,7 +31,10 @@
   fmt
   mirage-block-ramdisk
   checkseum
-  cstruct))
+  cstruct
+  mirage-block
+  optint
+  cmdliner))
 
 (alias
  (name runtest)

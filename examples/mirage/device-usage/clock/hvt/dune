@@ -27,7 +27,8 @@
   mirage-ptime
   mirage-ptime.solo5
   logs
-  fmt))
+  fmt
+  ptime))
 
 (alias
  (name runtest)

@@ -1,5 +1,5 @@
 (test
  (name test)
- (libraries fpp alcotest test_helpers)
+ (libraries fpp alcotest fmt test_helpers)
  (deps
   (source_tree upstream)))

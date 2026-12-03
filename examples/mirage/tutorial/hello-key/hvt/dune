@@ -26,7 +26,8 @@
   mirage-mtime.solo5
   mirage-ptime.solo5
   logs
-  fmt))
+  fmt
+  cmdliner))
 
 (alias
  (name runtest)

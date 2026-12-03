@@ -55,7 +55,12 @@
   tls-mirage
   x509
   mirage-kv
-  mirage-kv-mem))
+  mirage-kv-mem
+  tls
+  ptime
+  tcpip
+  tcpip.tcpv4v6-socket
+  tcpip.udpv4v6-socket))
 
 (alias
  (name runtest)

@@ -2,7 +2,7 @@
  (name main)
  (public_name ofpp)
  (package fpp)
- (libraries fpp cmdliner fmt fmt.cli console console.tty))
+ (libraries fpp cmdliner fmt fmt.cli console console.tty unix))
 
 ; Dev builds: version is "dev"
 

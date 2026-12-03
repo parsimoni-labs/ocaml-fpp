@@ -35,7 +35,8 @@
   logs
   fmt
   mirage-kv
-  mirage-kv-mem))
+  mirage-kv-mem
+  ptime))
 
 (alias
  (name runtest)

@@ -31,7 +31,9 @@
   ethernet
   tcpip.ipv6
   ipaddr
-  cstruct))
+  cstruct
+  mirage-net
+  tcpip))
 
 (alias
  (name runtest)

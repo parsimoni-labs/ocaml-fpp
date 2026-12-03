@@ -26,7 +26,8 @@
   mirage-mtime.unix
   mirage-ptime
   mirage-ptime.unix
-  logs))
+  logs
+  ptime))
 
 (alias
  (name runtest)

@@ -40,7 +40,9 @@
   digestif
   ptime
   mimic
-  happy-eyeballs-lwt))
+  happy-eyeballs-lwt
+  fpath
+  git.nss.git))
 
 (alias
  (name runtest)

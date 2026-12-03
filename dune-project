@@ -6,6 +6,8 @@
 
 (name fpp)
 
+(implicit_transitive_deps false)
+
 (generate_opam_files true)
 
 (license MIT)
@@ -40,6 +42,13 @@
   (logs :with-test)
   (lwt :with-test)
   (base-unix :with-test)
+  (h1 :with-test)
+  (tls :with-test)
+  (optint :with-test)
+  (mirage-net :with-test)
+  (mirage-crypto :with-test)
+  (fpath :with-test)
+  (domain-name :with-test)
   (h2 :with-test)
   (bigstringaf :with-test)
   (cstruct :with-test)

@@ -25,7 +25,8 @@
   mirage-sleep.unix
   mirage-mtime.unix
   mirage-ptime.unix
-  logs))
+  logs
+  cmdliner))
 
 (alias
  (name runtest)

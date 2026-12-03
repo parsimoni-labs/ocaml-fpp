@@ -30,7 +30,8 @@
   randomconv
   mirage-crypto-pk
   ohex
-  digestif))
+  digestif
+  mirage-crypto))
 
 (alias
  (name runtest)

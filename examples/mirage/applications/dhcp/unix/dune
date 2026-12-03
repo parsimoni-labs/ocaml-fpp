@@ -33,7 +33,10 @@
   charrua-server
   cstruct
   macaddr
-  ipaddr))
+  ipaddr
+  charrua
+  mirage-net
+  arp.mirage))
 
 (alias
  (name runtest)
