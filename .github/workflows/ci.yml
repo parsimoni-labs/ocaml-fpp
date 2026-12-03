@@ -48,7 +48,7 @@ jobs:
         run: opam exec -- dune runtest test/upstream/
 
       - name: Mirage examples
-        run: opam exec -- dune runtest examples/mirage/
+        run: opam exec -- dune build @examples/mirage/run-unikernels
 
   merlint:
     name: Merlint

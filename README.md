@@ -342,7 +342,7 @@ definitions (structs, enums, arrays) and test harness stubs.
 
 ## Building
 
-ofpp requires OCaml >= 4.14, Dune >= 3.0, and Menhir.
+ofpp requires OCaml >= 5.4, Dune >= 3.20, and Menhir.
 
 ```
 opam install . --deps-only
@@ -361,6 +361,13 @@ warning-level analyses, DOT rendering, code generation, and environment
 construction, plus upstream file parse and semantic check tests across all
 categories, and a cram test suite for the CLI including compile tests for
 generated OCaml.
+
+The MirageOS examples are also run as Unix processes, which needs `nc`
+and a working entropy source, so `dune runtest` leaves them out:
+
+```
+dune build @examples/mirage/run-unikernels
+```
 
 `scripts/diff-mirage-skeleton.sh` compares the hand-written modules under
 `examples/mirage` with a `mirage-skeleton` checkout (`MIRAGE_SKELETON`,

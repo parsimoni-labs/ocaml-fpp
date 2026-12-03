@@ -1,4 +1,6 @@
 (cram
+ (runtest_alias false)
+ (alias run-unikernels)
  (deps unix/main.exe))
 
 (library

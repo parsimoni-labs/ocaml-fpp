@@ -1,4 +1,6 @@
 (cram
+ (runtest_alias false)
+ (alias run-unikernels)
  (enabled_if
   (= %{env:CI=false} false))
  (deps unix/main.exe))
