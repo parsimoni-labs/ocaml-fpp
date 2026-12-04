@@ -218,29 +218,43 @@ A state machine becomes a module with a type for each leaf state, a state
 GADT, a signal variant, the module types `ACTIONS` and `GUARDS`, and a
 functor `Make` whose result has `create`, `state` and `step`. The functor
 does not compile until every action and guard of the model is implemented.
-For the thermostat:
+For the thermostat, the generated module has this interface:
 
-<!-- $MDX skip -->
 ```ocaml
-type _ state =
-  | Idle : idle state
-  | Heating : heating state
-  | Cooling : cooling state
-  | Off : off state
+module type THERMOSTAT = sig
+  type idle
+  type heating
+  type cooling
+  type off
 
-type signal = TempReading | Shutdown
+  type _ state =
+    | Idle : idle state
+    | Heating : heating state
+    | Cooling : cooling state
+    | Off : off state
 
-module type GUARDS = sig
-  type ctx
-  val too_hot : ctx -> bool
-  val too_cold : ctx -> bool
-end
+  type any = State : _ state -> any
+  type signal = TempReading | Shutdown
 
-module Make (A : ACTIONS) (G : GUARDS with type ctx = A.ctx) : sig
-  type t
-  val create : A.ctx -> t
-  val state : t -> any
-  val step : t -> signal -> t
+  module type ACTIONS = sig
+    type ctx
+    val start_heating : ctx -> unit
+    val start_cooling : ctx -> unit
+    val stop_hvac : ctx -> unit
+  end
+
+  module type GUARDS = sig
+    type ctx
+    val too_hot : ctx -> bool
+    val too_cold : ctx -> bool
+  end
+
+  module Make (A : ACTIONS) (G : GUARDS with type ctx = A.ctx) : sig
+    type t
+    val create : A.ctx -> t
+    val state : t -> any
+    val step : t -> signal -> t
+  end
 end
 ```
 

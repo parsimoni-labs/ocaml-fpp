@@ -10,7 +10,6 @@ homepage: "https://github.com/parsimoni-labs/ocaml-fpp"
 bug-reports: "https://github.com/parsimoni-labs/ocaml-fpp/issues"
 depends: [
   "dune" {>= "3.21"}
-  "fpp" {= version}
   "memtrace"
   "logs"
   "lwt"
