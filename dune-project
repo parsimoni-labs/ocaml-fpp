@@ -44,6 +44,8 @@
   "The dependencies of the MirageOS examples under examples/mirage and of the benchmark under bench, which dune build and dune runtest build in a checkout: opam install . --deps-only --with-test installs them with the test dependencies of fpp.")
  (allow_empty)
  (depends
+  (ocaml
+   (>= 5.4))
   memtrace
   logs
   lwt
