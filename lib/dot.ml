@@ -457,6 +457,42 @@ let pp_topology tu ppf (topo : Ast.def_topology) =
 
 (* ── Public API ────────────────────────────────────────────────────── *)
 
+(* The edges, at the top level: a labelled edge between two nodes goes
+   through a node of its own, which holds the label. *)
+let emit_edges ppf composites edges =
+  let node id =
+    if SSet.mem id composites then escape_dot (anchor id) else escape_dot id
+  in
+  let clip attr id =
+    if SSet.mem id composites then
+      [ Fmt.str {|%s="cluster_%s"|} attr (escape_dot id) ]
+    else []
+  in
+  let attrs = function [] -> "" | l -> " [" ^ String.concat " " l ^ "]" in
+  let eid = ref 0 in
+  List.iter
+    (fun e ->
+      if e.label = "" then
+        Fmt.pf ppf {|  "%s" -> "%s"%s;@.|} (node e.src) (node e.dst)
+          (attrs (clip "ltail" e.src @ clip "lhead" e.dst))
+      else if e.src = e.dst then
+        (* Self-loop: inline HTML label *)
+        Fmt.pf ppf {|  "%s" -> "%s" [label=<%s>];@.|} (node e.src) (node e.dst)
+          e.label
+      else begin
+        (* Cross-node: intermediate label node *)
+        let id = Fmt.str "__e%d" !eid in
+        incr eid;
+        Fmt.pf ppf
+          {|  "%s" [shape=plaintext fontcolor="#1a1a2e" fontname="Helvetica" fontsize=9 label=<%s>];@.|}
+          id e.label;
+        Fmt.pf ppf {|  "%s" -> "%s"%s;@.|} (node e.src) id
+          (attrs ("arrowhead=none" :: clip "ltail" e.src));
+        Fmt.pf ppf {|  "%s" -> "%s"%s;@.|} id (node e.dst)
+          (attrs (clip "lhead" e.dst))
+      end)
+    edges
+
 let pp ppf (sm : Ast.def_state_machine) =
   match sm.members with
   | None -> ()
@@ -478,37 +514,5 @@ let pp ppf (sm : Ast.def_state_machine) =
           | Ast.Def_choice c -> emit_choice_node ppf ids ~ind:1 ~prefix:"" c
           | _ -> ())
         members;
-      (* All edges at top level *)
-      let node id =
-        if SSet.mem id composites then escape_dot (anchor id) else escape_dot id
-      in
-      let clip attr id =
-        if SSet.mem id composites then
-          [ Fmt.str {|%s="cluster_%s"|} attr (escape_dot id) ]
-        else []
-      in
-      let attrs = function [] -> "" | l -> " [" ^ String.concat " " l ^ "]" in
-      let eid = ref 0 in
-      List.iter
-        (fun e ->
-          if e.label = "" then
-            Fmt.pf ppf {|  "%s" -> "%s"%s;@.|} (node e.src) (node e.dst)
-              (attrs (clip "ltail" e.src @ clip "lhead" e.dst))
-          else if e.src = e.dst then
-            (* Self-loop: inline HTML label *)
-            Fmt.pf ppf {|  "%s" -> "%s" [label=<%s>];@.|} (node e.src)
-              (node e.dst) e.label
-          else begin
-            (* Cross-node: intermediate label node *)
-            let id = Fmt.str "__e%d" !eid in
-            incr eid;
-            Fmt.pf ppf
-              {|  "%s" [shape=plaintext fontcolor="#1a1a2e" fontname="Helvetica" fontsize=9 label=<%s>];@.|}
-              id e.label;
-            Fmt.pf ppf {|  "%s" -> "%s"%s;@.|} (node e.src) id
-              (attrs ("arrowhead=none" :: clip "ltail" e.src));
-            Fmt.pf ppf {|  "%s" -> "%s"%s;@.|} id (node e.dst)
-              (attrs (clip "lhead" e.dst))
-          end)
-        (List.rev !edges);
+      emit_edges ppf composites (List.rev !edges);
       Fmt.pf ppf "}@."
