@@ -1,8 +1,8 @@
-(** Component member validation.
+(** Component checks.
 
-    Validates all aspects of component definitions: port requirements, member
-    IDs, duplicate detection, type references, and special port constraints.
-    Also validates port definitions and interface definitions. This module is
+    [Check_comp] checks component, port and interface definitions. For a
+    component it checks the ports it requires, its member identifiers and
+    duplicates, its type references and its special ports. This module is
     internal to the [fpp] library. *)
 
 val run :
@@ -10,5 +10,5 @@ val run :
   Check_tu_env.tu_env ->
   Ast.module_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
-(** [run ~scope env members] validates all component, port, and interface
-    definitions within [members]. *)
+(** [run ~scope env members] is the diagnostics of the component, port and
+    interface definitions of [members]. *)

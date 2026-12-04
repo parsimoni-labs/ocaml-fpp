@@ -286,8 +286,7 @@ let component ?name tu =
                {
                  msg =
                    Fmt.str
-                     "Multiple components found: %s.\n\
-                      Use --component <name> to specify which one."
+                     "Multiple components found: %s. Pass ~name to choose one."
                      (String.concat ", " names);
                  file = "<input>";
                  line = 0;

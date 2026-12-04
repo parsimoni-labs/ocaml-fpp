@@ -83,10 +83,10 @@ val connections :
     [members] ({!t.members}, in {!t.env}), numbered: its direct connections, and
     those that its pattern graphs make and that are not already there. A pattern
     without targets takes every instance of [members] that has the ports. Port
-    numbers are assigned as in the FPP specification (§5.16.2): those written in
-    the source, then matched numbering for each [match p1 with p2], then the
-    lowest free number of each output and [0] for each input, the connections
-    taken in the order of §5.16.4. *)
+    numbers are assigned as in the FPP specification (section 5.16.2): those
+    written in the source, then matched numbering for each [match p1 with p2],
+    then the lowest free number of each output and [0] for each input, the
+    connections taken in the order of section 5.16.4. *)
 
 val numbering_errors :
   Check_tu_env.tu_env ->
@@ -114,7 +114,7 @@ type async_input = {
   size : int option;  (** The number of ports, [None] if it is not known. *)
   priority : int option;  (** The priority, if one is given. *)
   queue_full : Ast.queue_full;
-      (** What a full queue does: [Assert] if nothing is given. *)
+      (** The behaviour on a full queue, [Assert] if none is given. *)
 }
 (** An input that puts a message on its component's queue. *)
 

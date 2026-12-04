@@ -78,16 +78,17 @@ Hierarchical state machine
       fillcolor="#f8f9fa";
       color="#5f6368";
       fontname="Helvetica";
+      "P.__anchor__" [shape=point style=invis width=0.01 label=""];
       "P.A" [shape=box style="rounded,filled" fillcolor="#e8f0fe" color="#4285f4" fontcolor="#1a1a2e" label="A"];
       "P.B" [shape=box style="rounded,filled" fillcolor="#e8f0fe" color="#4285f4" fontcolor="#1a1a2e" label="B"];
       "P.__init__" [shape=circle width=0.25 fixedsize=true style=filled fillcolor="#1a1a2e" label=""];
     }
-    "__init__" -> "P";
+    "__init__" -> "P.__anchor__" [lhead="cluster_P"];
     "__e0" [shape=plaintext fontcolor="#1a1a2e" fontname="Helvetica" fontsize=9 label=<<b>s2</b>>];
     "P.A" -> "__e0" [arrowhead=none];
     "__e0" -> "P.B";
     "P.__init__" -> "P.A";
-    "P" -> "P" [label=<<b>s1</b>>];
+    "P.__anchor__" -> "P.__anchor__" [label=<<b>s1</b>>];
   }
 
 External state machine (no body) produces no output

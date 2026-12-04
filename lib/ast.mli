@@ -1,67 +1,70 @@
-(** FPP Abstract Syntax Tree.
+(** FPP abstract syntax.
 
-    This module defines the abstract syntax tree for
-    {{:https://nasa.github.io/fpp/fpp-users-guide.html}FPP} (F Prime Prime), the
-    modeling language for NASA's F Prime flight software framework. The AST
-    closely mirrors the
-    {{:https://github.com/nasa/fpp/tree/main/compiler/lib/src/main/scala/fpp/compiler/ast}Scala
-     reference implementation} but uses idiomatic OCaml patterns.
+    The constructors follow the
+    {{:https://github.com/nasa/fpp/tree/main/compiler/lib/src/main/scala/fpp/compiler/ast}abstract
+     syntax of the FPP compiler}. Each node carries its source location
+    ({!node}) and each member its annotation comments ({!annotated}). *)
 
-    The AST supports the full FPP language including:
-    - Components (active, passive, queued)
-    - Ports, commands, events, telemetry, parameters
-    - Data products and state machines
-    - Topologies and component instances
-    - Type definitions (enums, structs, arrays) *)
-
-(** {1:loc Location Tracking} *)
+(** {1:loc Locations} *)
 
 type loc = { file : string; line : int; col : int }
-(** Source location. *)
+(** The type for source locations. *)
 
 val dummy_loc : loc
-(** [dummy_loc] is a placeholder location for synthesized nodes. *)
+(** [dummy_loc] is the location of synthesised nodes. *)
 
 type 'a node = { loc : loc; data : 'a }
-(** Node with location. *)
+(** The type for nodes: [data] at [loc]. *)
 
 val node : loc -> 'a -> 'a node
-(** [node loc data] is a node with the given location and data. *)
+(** [node loc data] is [{ loc; data }]. *)
 
 val unnode : 'a node -> 'a
-(** [unnode n] is the data from node [n]. *)
+(** [unnode n] is [n.data]. *)
 
 type 'a annotated = string list * 'a * string list
-(** Pre and post comments. *)
+(** The type for values with the lines of their annotation comments, before
+    ([@]) and after ([@<]) them. *)
 
 val annotate : ?pre:string list -> ?post:string list -> 'a -> 'a annotated
-(** [annotate ?pre ?post x] is [x] wrapped with optional pre and post
-    annotations. *)
+(** [annotate ~pre ~post x] is [(pre, x, post)], each list defaulting to [[]].
+*)
 
 val unannotate : 'a annotated -> 'a
-(** [unannotate a] is the value from annotated triple [a]. *)
+(** [unannotate (_, x, _)] is [x]. *)
 
 (** {1:ident Identifiers} *)
 
 type ident = string
+(** The type for identifiers. *)
 
+(** The type for qualified identifiers: [A.b] is [Qualified (A, b)]. *)
 type qual_ident =
   | Unqualified of ident node
   | Qualified of qual_ident node * ident node
 
-(** {1:expr Literals and Expressions} *)
+(** {1:expr Literals and expressions} *)
 
+(** The type for literals. Numbers keep their source text. *)
 type literal =
   | Int of string
   | Float of string
   | String of string
   | Bool of bool
 
+(** The type for binary operators. *)
 type binop = Add | Sub | Mul | Div
+
+(** The type for unary operators. *)
 type unop = Minus
+
+(** The type for FPP integer types. *)
 type type_int = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
+
+(** The type for FPP floating-point types. *)
 type type_float = F32 | F64
 
+(** The type for expressions. *)
 type expr =
   | Array of expr node list
   | Binop of expr node * binop * expr node
@@ -75,7 +78,10 @@ type expr =
   | Unop of unop * expr node
 
 and struct_member = { name : ident node; value : expr node }
+(** The type for members [name = value] of a struct expression. *)
 
+(** The type for type names. [String (Some n)] is a string of length at most
+    [n]. *)
 and type_name =
   | Bool
   | Float of type_float
@@ -83,8 +89,9 @@ and type_name =
   | String of expr node option
   | Qual of qual_ident node
 
-(** {1:params Formal Parameters} *)
+(** {1:params Formal parameters} *)
 
+(** The type for kinds of formal parameters: by value, or [ref]. *)
 type param_kind = Value | Ref
 
 type formal_param = {
@@ -92,18 +99,22 @@ type formal_param = {
   name : ident node;
   type_ : type_name node;
 }
+(** The type for formal parameters. *)
 
 type formal_param_list = formal_param node annotated list
+(** The type for formal parameter lists. *)
 
 (** {1:defs Definitions} *)
 
 type def_abs_type = { name : ident node; dictionary : bool }
+(** The type for abstract type definitions, [type T]. *)
 
 type def_alias_type = {
   name : ident node;
   type_ : type_name node;
   dictionary : bool;
 }
+(** The type for type alias definitions, [type T = U]. *)
 
 type def_array = {
   name : ident node;
@@ -113,8 +124,10 @@ type def_array = {
   format : string node option;
   dictionary : bool;
 }
+(** The type for array definitions. *)
 
 type def_enum_constant = { name : ident node; value : expr node option }
+(** The type for enum constants, with their value if one is given. *)
 
 type def_enum = {
   name : ident node;
@@ -123,6 +136,7 @@ type def_enum = {
   default : expr node option;
   dictionary : bool;
 }
+(** The type for enum definitions. *)
 
 type struct_type_member = {
   name : ident node;
@@ -130,6 +144,7 @@ type struct_type_member = {
   size : expr node option;
   format : string node option;
 }
+(** The type for members of a struct definition. *)
 
 type def_struct = {
   name : ident node;
@@ -137,18 +152,24 @@ type def_struct = {
   default : expr node option;
   dictionary : bool;
 }
+(** The type for struct definitions. *)
 
 type def_constant = { name : ident node; value : expr node; dictionary : bool }
+(** The type for constant definitions. *)
 
-(** {1:ports Port Definitions} *)
+(** {1:ports Ports} *)
 
 type def_port = {
   name : ident node;
   params : formal_param_list;
   return : type_name node option;
 }
+(** The type for port definitions. *)
 
+(** The type for the behaviour of an input on a full queue. *)
 type queue_full = Assert | Block | Drop | Hook
+
+(** The type for kinds of general ports. *)
 type general_port_kind = Async_input | Guarded_input | Sync_input | Output
 
 type port_instance_general = {
@@ -159,7 +180,9 @@ type port_instance_general = {
   priority : expr node option;
   queue_full : queue_full node option;
 }
+(** The type for general port instances. *)
 
+(** The type for kinds of special ports, such as [command recv]. *)
 type special_port_kind =
   | Command_recv
   | Command_reg
@@ -175,6 +198,7 @@ type special_port_kind =
   | Text_event
   | Time_get
 
+(** The type for input kinds of special ports. *)
 type special_input_kind = Async | Guarded | Sync
 
 type port_instance_special = {
@@ -184,7 +208,9 @@ type port_instance_special = {
   priority : expr node option;
   queue_full : queue_full node option;
 }
+(** The type for special port instances. *)
 
+(** The type for port instances. *)
 type spec_port_instance =
   | General of port_instance_general
   | Special of port_instance_special
@@ -195,11 +221,14 @@ type spec_internal_port = {
   priority : expr node option;
   queue_full : queue_full node option;
 }
+(** The type for internal ports. *)
 
 type spec_port_matching = { port1 : ident node; port2 : ident node }
+(** The type for port matching specifiers, [match port1 with port2]. *)
 
-(** {1:cmd Command Specification} *)
+(** {1:cmd Commands} *)
 
+(** The type for kinds of commands. *)
 type command_kind = Async | Guarded | Sync
 
 type spec_command = {
@@ -210,8 +239,9 @@ type spec_command = {
   priority : expr node option;
   queue_full : queue_full node option;
 }
+(** The type for commands. *)
 
-(** {1:param Parameter Specification} *)
+(** {1:param Parameters} *)
 
 type spec_param = {
   name : ident node;
@@ -222,12 +252,18 @@ type spec_param = {
   save_opcode : expr node option;
   external_ : bool;
 }
+(** The type for parameters. [external_] is [true] for an [external param]. *)
 
-(** {1:tlm Telemetry Specification} *)
+(** {1:tlm Telemetry} *)
 
+(** The type for update kinds of telemetry channels. *)
 type tlm_update = On_change | Always
+
+(** The type for levels of telemetry limits. *)
 type limit_kind = Red | Orange | Yellow
+
 type tlm_limit = limit_kind node * expr node
+(** The type for telemetry limits: a level and its value. *)
 
 type spec_tlm_channel = {
   name : ident node;
@@ -238,9 +274,11 @@ type spec_tlm_channel = {
   low : tlm_limit list;
   high : tlm_limit list;
 }
+(** The type for telemetry channels. *)
 
-(** {1:event Event Specification} *)
+(** {1:event Events} *)
 
+(** The type for event severities. *)
 type event_severity =
   | Activity_high
   | Activity_low
@@ -251,6 +289,7 @@ type event_severity =
   | Warning_low
 
 type event_throttle = { count : expr node; every : expr node option }
+(** The type for event throttles. *)
 
 type spec_event = {
   name : ident node;
@@ -260,14 +299,16 @@ type spec_event = {
   format : string node;
   throttle : event_throttle option;
 }
+(** The type for events. *)
 
-(** {1:dp Data Products} *)
+(** {1:dp Data products} *)
 
 type spec_container = {
   name : ident node;
   id : expr node option;
   default_priority : expr node option;
 }
+(** The type for data product containers. *)
 
 type spec_record = {
   name : ident node;
@@ -275,15 +316,20 @@ type spec_record = {
   array : bool;
   id : expr node option;
 }
+(** The type for data product records. [array] is [true] for an array record. *)
 
-(** {1:sm State Machines} *)
+(** {1:sm State machines} *)
 
 type transition_expr = { actions : ident node list; target : qual_ident node }
+(** The type for transition expressions: actions, then a target. *)
 
+(** The type for the effects of a state transition: a transition, or actions
+    only. *)
 type transition_or_do =
   | Transition of transition_expr node
   | Do of ident node list
 
+(** The type for members of a state. *)
 type state_member =
   | Def_choice of def_choice
   | Def_state of def_state
@@ -298,9 +344,12 @@ and spec_state_transition = {
   guard : ident node option;
   action : transition_or_do;
 }
+(** The type for state transitions, [on signal if guard ...]. *)
 
 and def_choice = { name : ident node; members : choice_member list }
+(** The type for choice definitions. *)
 
+(** The type for branches of a choice. *)
 and choice_member =
   | If of ident node option * transition_expr node
   | Else of transition_expr node
@@ -309,12 +358,21 @@ and def_state = {
   name : ident node;
   members : state_member node annotated list;
 }
+(** The type for state definitions. *)
 
 type def_action = { name : ident node; type_ : type_name node option }
-type def_guard = { name : ident node; type_ : type_name node option }
-type def_signal = { name : ident node; type_ : type_name node option }
-type spec_initial_transition = transition_expr node
+(** The type for action definitions, with their argument type if any. *)
 
+type def_guard = { name : ident node; type_ : type_name node option }
+(** The type for guard definitions, with their argument type if any. *)
+
+type def_signal = { name : ident node; type_ : type_name node option }
+(** The type for signal definitions, with their argument type if any. *)
+
+type spec_initial_transition = transition_expr node
+(** The type for initial transitions. *)
+
+(** The type for members of a state machine body. *)
 type state_machine_member =
   | Def_abs_type of def_abs_type
   | Def_action of def_action
@@ -334,6 +392,8 @@ type def_state_machine = {
   name : ident node;
   members : state_machine_member node annotated list option;
 }
+(** The type for state machine definitions. [members] is [None] for a state
+    machine with no body. *)
 
 type spec_state_machine_instance = {
   name : ident node;
@@ -341,11 +401,14 @@ type spec_state_machine_instance = {
   priority : expr node option;
   queue_full : queue_full node option;
 }
+(** The type for state machine instances. *)
 
 (** {1:comp Components} *)
 
+(** The type for kinds of components. *)
 type component_kind = Active | Passive | Queued
 
+(** The type for members of a component. *)
 type component_member =
   | Def_abs_type of def_abs_type
   | Def_alias_type of def_alias_type
@@ -372,10 +435,12 @@ type def_component = {
   name : ident node;
   members : component_member node annotated list;
 }
+(** The type for component definitions. *)
 
-(** {1:inst Component Instances} *)
+(** {1:inst Component instances} *)
 
 type spec_init = { phase : expr node; code : string node }
+(** The type for init specifiers, [phase p "code"]. *)
 
 type def_component_instance = {
   name : ident node;
@@ -389,10 +454,12 @@ type def_component_instance = {
   cpu : expr node option;
   init : spec_init node annotated list;
 }
+(** The type for component instance definitions. *)
 
 (** {1:topo Topology} *)
 
 type port_instance_id = { component : qual_ident node; port : ident node }
+(** The type for port instance identifiers, [instance.port]. *)
 
 type connection = {
   unmatched : bool;
@@ -401,7 +468,10 @@ type connection = {
   to_port : port_instance_id node;
   to_index : expr node option;
 }
+(** The type for connections. [unmatched] is [true] for an [unmatched]
+    connection. *)
 
+(** The type for kinds of connection graph patterns. *)
 type graph_pattern_kind =
   | Command
   | Event
@@ -411,6 +481,8 @@ type graph_pattern_kind =
   | Text_event
   | Time
 
+(** The type for connection graphs: a direct graph and its connections, or a
+    pattern and its source and targets. *)
 type spec_connection_graph =
   | Direct of {
       graph_name : ident node;
@@ -427,6 +499,7 @@ type spec_comp_instance = {
   visibility : [ `Public | `Private ];
   params : (ident node * expr node) list;
 }
+(** The type for instances of a topology, with their parameter overrides. *)
 
 type tlm_packet = {
   name : ident node;
@@ -434,7 +507,9 @@ type tlm_packet = {
   group : expr node;
   channels : qual_ident node list;
 }
+(** The type for telemetry packets. *)
 
+(** The type for members of a telemetry packet set. *)
 type tlm_packet_set_member = Packet of tlm_packet | Include of string node
 
 type spec_tlm_packet_set = {
@@ -442,10 +517,12 @@ type spec_tlm_packet_set = {
   members : tlm_packet_set_member node annotated list;
   omit : qual_ident node list;
 }
+(** The type for telemetry packet sets. *)
 
 type topology_port = { name : ident node; port : port_instance_id node }
-(** A port of the topology itself, [port name = instance.port]. *)
+(** The type for ports of a topology, [port name = instance.port]. *)
 
+(** The type for members of a topology. *)
 type topology_member =
   | Comp_instance of spec_comp_instance
   | Connection_graph of spec_connection_graph
@@ -459,12 +536,14 @@ type def_topology = {
   name : ident node;
   members : topology_member node annotated list;
 }
+(** The type for topology definitions. *)
 
 type def_system = { name : ident node; topology : qual_ident node }
-(** System definition, [system S: T]. *)
+(** The type for system definitions, [system S: T]. *)
 
-(** {1:locspec Location Specifiers} *)
+(** {1:locspec Location specifiers} *)
 
+(** The type for kinds of location specifiers. *)
 type loc_spec_kind =
   | Component
   | Component_instance
@@ -481,9 +560,11 @@ type spec_loc = {
   name : qual_ident node;
   path : string node;
 }
+(** The type for location specifiers. *)
 
 (** {1:intf Interfaces} *)
 
+(** The type for members of a port interface. *)
 type interface_member =
   | Port_instance of spec_port_instance
   | Import of qual_ident node
@@ -492,9 +573,11 @@ type def_interface = {
   name : ident node;
   members : interface_member node annotated list;
 }
+(** The type for port interface definitions. *)
 
 (** {1:mod Modules} *)
 
+(** The type for members of a module. *)
 type module_member =
   | Def_abs_type of def_abs_type
   | Def_alias_type of def_alias_type
@@ -517,18 +600,23 @@ and def_module = {
   name : ident node;
   members : module_member node annotated list;
 }
+(** The type for module definitions. *)
 
-(** {1:tu Translation Unit} *)
+(** {1:tu Translation units} *)
 
 type translation_unit = { tu_members : module_member node annotated list }
+(** The type for translation units. *)
 
 (** {1:util Utilities} *)
 
 val list_of_qual_ident : qual_ident -> ident node list
-(** [list_of_qual_ident qi] is the list of identifier nodes in [qi]. *)
+(** [list_of_qual_ident qi] is the identifiers of [qi], outermost first. *)
 
 val string_of_qual_ident : qual_ident -> string
-(** [string_of_qual_ident qi] is the dot-separated string for [qi]. *)
+(** [string_of_qual_ident qi] is the identifiers of [qi] joined by ["."]. *)
 
 val qual_ident_of_list : ident node list -> qual_ident
-(** [qual_ident_of_list ids] is a qualified identifier from the list [ids]. *)
+(** [qual_ident_of_list ids] is the qualified identifier whose identifiers are
+    [ids], outermost first.
+
+    @raise Invalid_argument if [ids] is empty. *)

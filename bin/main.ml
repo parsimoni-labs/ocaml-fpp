@@ -1,18 +1,19 @@
-(** ofpp - OCaml FPP analysis toolkit. *)
+(** The [ofpp] command line. *)
 
 open Cmdliner
 
 let cmd =
   let info =
-    Cmd.info "ofpp" ~version:Git_info.version
-      ~doc:"Static analysis and test generation for F Prime FPP models."
+    Cmd.info "ofpp" ~version:Git_info.version ~exits:Common.exits
+      ~doc:"Check F Prime FPP models and generate code and diagrams from them."
       ~man:
         [
           `S "DESCRIPTION";
           `P
-            "ofpp analyses FPP (F Prime Prime) models for NASA's F Prime \
-             flight software framework. It provides an FPP parser, static \
-             analysis, and test generation.";
+            "ofpp parses and checks FPP (F Prime Prime) models, the modelling \
+             language of NASA's F Prime flight software framework. Its other \
+             commands render the state machines and topologies of a model as \
+             diagrams and generate OCaml from them.";
           `S "SEE ALSO";
           `P "$(b,https://nasa.github.io/fpp/fpp-users-guide.html)";
         ]

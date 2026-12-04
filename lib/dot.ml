@@ -40,6 +40,32 @@ let collect_ids members =
     members;
   !ids
 
+(* The composite states, by node id. *)
+let collect_composites members =
+  let rec from_state ~prefix acc (st : Ast.def_state) =
+    let id = node_id prefix st.name.data in
+    let acc =
+      if Check_env.state_has_substates st then SSet.add id acc else acc
+    in
+    List.fold_left
+      (fun acc (ann : Ast.state_member Ast.node Ast.annotated) ->
+        match (Ast.unannotate ann).Ast.data with
+        | Ast.Def_state sub -> from_state ~prefix:id acc sub
+        | _ -> acc)
+      acc st.members
+  in
+  List.fold_left
+    (fun acc ann ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Def_state st -> from_state ~prefix:"" acc st
+      | _ -> acc)
+    SSet.empty members
+
+(* Graphviz has no edge to a cluster: an edge that names a composite state
+   ends at the invisible node inside its cluster, clipped at the cluster's
+   border by [lhead] or [ltail]. *)
+let anchor id = id ^ ".__anchor__"
+
 let resolve_target ids ~prefix (qi : Ast.qual_ident Ast.node) =
   let raw = raw_target qi in
   let local = node_id prefix raw in
@@ -236,6 +262,9 @@ let rec emit_composite ppf ids ~depth ~prefix (st : Ast.def_state) =
   Fmt.pf ppf {|color="#5f6368";@.|};
   indent ppf (depth + 1);
   Fmt.pf ppf {|fontname="Helvetica";@.|};
+  indent ppf (depth + 1);
+  Fmt.pf ppf {|"%s" [shape=point style=invis width=0.01 label=""];@.|}
+    (escape_dot (anchor id));
   (* Child nodes *)
   List.iter
     (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
@@ -428,12 +457,49 @@ let pp_topology tu ppf (topo : Ast.def_topology) =
 
 (* ── Public API ────────────────────────────────────────────────────── *)
 
+(* The edges, at the top level: a labelled edge between two nodes goes
+   through a node of its own, which holds the label. *)
+let emit_edges ppf composites edges =
+  let node id =
+    if SSet.mem id composites then escape_dot (anchor id) else escape_dot id
+  in
+  let clip attr id =
+    if SSet.mem id composites then
+      [ Fmt.str {|%s="cluster_%s"|} attr (escape_dot id) ]
+    else []
+  in
+  let attrs = function [] -> "" | l -> " [" ^ String.concat " " l ^ "]" in
+  let eid = ref 0 in
+  List.iter
+    (fun e ->
+      if e.label = "" then
+        Fmt.pf ppf {|  "%s" -> "%s"%s;@.|} (node e.src) (node e.dst)
+          (attrs (clip "ltail" e.src @ clip "lhead" e.dst))
+      else if e.src = e.dst then
+        (* Self-loop: inline HTML label *)
+        Fmt.pf ppf {|  "%s" -> "%s" [label=<%s>];@.|} (node e.src) (node e.dst)
+          e.label
+      else begin
+        (* Cross-node: intermediate label node *)
+        let id = Fmt.str "__e%d" !eid in
+        incr eid;
+        Fmt.pf ppf
+          {|  "%s" [shape=plaintext fontcolor="#1a1a2e" fontname="Helvetica" fontsize=9 label=<%s>];@.|}
+          id e.label;
+        Fmt.pf ppf {|  "%s" -> "%s"%s;@.|} (node e.src) id
+          (attrs ("arrowhead=none" :: clip "ltail" e.src));
+        Fmt.pf ppf {|  "%s" -> "%s"%s;@.|} id (node e.dst)
+          (attrs (clip "lhead" e.dst))
+      end)
+    edges
+
 let pp ppf (sm : Ast.def_state_machine) =
   match sm.members with
   | None -> ()
   | Some members ->
       let name = sm.name.data in
       let ids = collect_ids members in
+      let composites = collect_composites members in
       edges := [];
       pp_preamble ppf name;
       List.iter
@@ -448,27 +514,5 @@ let pp ppf (sm : Ast.def_state_machine) =
           | Ast.Def_choice c -> emit_choice_node ppf ids ~ind:1 ~prefix:"" c
           | _ -> ())
         members;
-      (* All edges at top level *)
-      let eid = ref 0 in
-      List.iter
-        (fun e ->
-          if e.label = "" then
-            Fmt.pf ppf {|  "%s" -> "%s";@.|} (escape_dot e.src)
-              (escape_dot e.dst)
-          else if e.src = e.dst then
-            (* Self-loop: inline HTML label *)
-            Fmt.pf ppf {|  "%s" -> "%s" [label=<%s>];@.|} (escape_dot e.src)
-              (escape_dot e.dst) e.label
-          else begin
-            (* Cross-node: intermediate label node *)
-            let id = Fmt.str "__e%d" !eid in
-            incr eid;
-            Fmt.pf ppf
-              {|  "%s" [shape=plaintext fontcolor="#1a1a2e" fontname="Helvetica" fontsize=9 label=<%s>];@.|}
-              id e.label;
-            Fmt.pf ppf {|  "%s" -> "%s" [arrowhead=none];@.|} (escape_dot e.src)
-              id;
-            Fmt.pf ppf {|  "%s" -> "%s";@.|} id (escape_dot e.dst)
-          end)
-        (List.rev !edges);
+      emit_edges ppf composites (List.rev !edges);
       Fmt.pf ppf "}@."

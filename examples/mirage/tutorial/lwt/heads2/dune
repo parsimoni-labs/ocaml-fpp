@@ -1,5 +1,6 @@
 (cram
  (runtest_alias false)
+ (package fpp-examples)
  (alias run-unikernels)
  (deps unix/main.exe))
 

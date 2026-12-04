@@ -16,6 +16,7 @@
   topology))
 
 (mdx
+ (package fpp)
  (files fpp.mli fpv.mli)
  (libraries fpp fmt))
 
