@@ -220,6 +220,7 @@ functor `Make` whose result has `create`, `state` and `step`. The functor
 does not compile until every action and guard of the model is implemented.
 For the thermostat:
 
+<!-- $MDX skip -->
 ```ocaml
 type _ state =
   | Idle : idle state
