@@ -1,5 +1,6 @@
 (cram
  (runtest_alias false)
+ (package fpp-examples)
  (alias run-unikernels)
  (enabled_if
   (= %{env:CI=false} false))

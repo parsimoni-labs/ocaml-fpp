@@ -21,111 +21,107 @@
 
 (package
  (name fpp)
- (synopsis "Static analysis and test generation for NASA F Prime FPP models")
+ (synopsis "Parser, checker and OCaml code generator for NASA F Prime FPP models")
  (description
-  "FPP parser, static analysis (state machine reachability, deadlock detection, topology checks), and test generation for NASA F Prime models.")
+  "ofpp parses FPP, the modelling language of NASA's F Prime flight software framework. It checks models with the errors of the upstream fpp-check and warning-level analyses of its own, renders state machines and topologies as Graphviz DOT and fprime-visual JSON, and generates OCaml from them. The fpp library gives the parser and the checks to OCaml programs.")
  (depends
   (ocaml
    (>= 5.4))
-  (dune
-   (>= 3.20))
   fmt
   jsont
-  menhir
+  (menhir (and :build (>= 20180523)))
   menhirLib
   (cmdliner (>= 2.1.0))
   console
-  conf-graphviz
   (alcotest :with-test)
   (mdx :with-test)
-  (memtrace :with-test)
-  (logs :with-test)
-  (lwt :with-test)
-  (base-unix :with-test)
-  (h1 :with-test)
-  (tls :with-test)
-  (optint :with-test)
-  (mirage-net :with-test)
-  (mirage-crypto :with-test)
-  (fpath :with-test)
-  (domain-name :with-test)
-  (h2
-   (and
-    :with-test
-    (>= 0.13.0)))
-  (bigstringaf :with-test)
-  (cstruct :with-test)
-  (macaddr :with-test)
-  (mirage-block :with-test)
-  (mirage-vnetif :with-test)
-  (ethernet :with-test)
-  (arp :with-test)
-  (conduit-mirage :with-test)
-  (cohttp-mirage :with-test)
-  (tar-mirage :with-test)
-  (tcpip :with-test)
-  (mirage-kv :with-test)
-  (mirage-kv-mem :with-test)
-  (happy-eyeballs-mirage :with-test)
-  (dns-client-mirage :with-test)
-  (mirage-runtime
-   (and
-    :with-test
-    (>= 4.10.0)))
-  (mirage-bootvar
-   (and
-    :with-test
-    (>= 1.0.1)))
-  (cmdliner-stdlib :with-test)
-  (mirage-logs :with-test)
-  (mirage-unix
-   (and
-    :with-test
-    (>= 5.0.0)))
-  (mirage-crypto-rng-mirage (and (>= 2.0.0) :with-test))
-  (mirage-crypto-rng (and (>= 2.0.0) :with-test))
-  (duration :with-test)
-  (mirage-sleep :with-test)
-  (mirage-mtime :with-test)
-  (mirage-ptime :with-test)
-  (mirage-block-ramdisk :with-test)
-  (mirage-net-unix :with-test)
-  (mirage-solo5 :with-test)
-  (mirage-net-solo5 :with-test)
-  (uri :with-test)
-  (ipaddr :with-test)
-  (charrua (and (>= 3.0.0) :with-test))
-  (charrua-server (and (>= 3.0.0) :with-test))
-  (crunch :with-test)
-  (dune-build-info :with-test)
-  (chamelon :with-test)
-  (hxd :with-test)
-  (mirage-block-unix :with-test)
-  (mirage-flow :with-test)
-  (git :with-test)
-  (git-unix :with-test)
-  (tls-mirage :with-test)
-  (paf :with-test)
-  (happy-eyeballs-lwt :with-test)
-  (digestif :with-test)
-  (ptime :with-test)
-  (mimic (and (>= 0.0.9) :with-test))
-  (mimic-happy-eyeballs (and (>= 0.0.9) :with-test))
-  (ca-certs-nss :with-test)
-  (x509 :with-test)
-  (mirage-crypto-pk :with-test)
-  (magic-mime :with-test)
-  (randomconv :with-test)
-  (cohttp :with-test)
-  (cohttp-lwt :with-test)
-  (base64 :with-test)
-  (checkseum
-   (and
-    :with-test
-    (>= 0.4.0)))
-  (httpaf :with-test)
-  (ohex :with-test)
-  (rresult :with-test)
-  (sexplib0 :with-test)
-  (chamelon-unix :with-test)
   (odoc :with-doc)))
+
+(package
+ (name fpp-examples)
+ (synopsis "The MirageOS examples and the benchmark of ofpp, not released")
+ (description
+  "The dependencies of the MirageOS examples under examples/mirage and of the benchmark under bench, which dune build and dune runtest build in a checkout: opam install . --deps-only --with-test installs them with the test dependencies of fpp.")
+ (allow_empty)
+ (depends
+  (fpp (= :version))
+  memtrace
+  logs
+  lwt
+  base-unix
+  h1
+  tls
+  optint
+  mirage-net
+  mirage-crypto
+  fpath
+  domain-name
+  (h2
+   (>= 0.13.0))
+  bigstringaf
+  cstruct
+  macaddr
+  mirage-block
+  mirage-vnetif
+  ethernet
+  arp
+  conduit-mirage
+  cohttp-mirage
+  tar-mirage
+  tcpip
+  mirage-kv
+  mirage-kv-mem
+  happy-eyeballs-mirage
+  dns-client-mirage
+  (mirage-runtime
+   (>= 4.10.0))
+  (mirage-bootvar
+   (>= 1.0.1))
+  cmdliner-stdlib
+  mirage-logs
+  (mirage-unix
+   (>= 5.0.0))
+  (mirage-crypto-rng-mirage (>= 2.0.0))
+  (mirage-crypto-rng (>= 2.0.0))
+  duration
+  mirage-sleep
+  mirage-mtime
+  mirage-ptime
+  mirage-block-ramdisk
+  mirage-net-unix
+  mirage-solo5
+  mirage-net-solo5
+  uri
+  ipaddr
+  (charrua (>= 3.0.0))
+  (charrua-server (>= 3.0.0))
+  crunch
+  dune-build-info
+  chamelon
+  hxd
+  mirage-block-unix
+  mirage-flow
+  git
+  git-unix
+  tls-mirage
+  paf
+  happy-eyeballs-lwt
+  digestif
+  ptime
+  (mimic (>= 0.0.9))
+  (mimic-happy-eyeballs (>= 0.0.9))
+  ca-certs-nss
+  x509
+  mirage-crypto-pk
+  magic-mime
+  randomconv
+  cohttp
+  cohttp-lwt
+  base64
+  (checkseum
+   (>= 0.4.0))
+  httpaf
+  ohex
+  rresult
+  sexplib0
+  chamelon-unix))

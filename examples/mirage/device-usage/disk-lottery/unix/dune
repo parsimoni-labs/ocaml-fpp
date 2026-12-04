@@ -33,4 +33,5 @@
 
 (alias
  (name runtest)
+ (package fpp-examples)
  (deps main.exe))
