@@ -50,29 +50,6 @@ let pid_inst_name = Gen_ml_topology.pid_inst_name
 
 (* ── Entry points ─────────────────────────────────────────────────── *)
 
-(** Emit a [let () = Lwt_main.run (...)] entry point. Each element is
-    [(topo_module_name, func_name)] where [func_name] is a lazy group binding.
-    Uses [@.] (print_newline) instead of [@,] because this is called outside any
-    formatting box. *)
-let pp_main_entry_multi ppf topos =
-  let wrap = List.length topos > 1 in
-  match topos with
-  | [] -> ()
-  | [ (_, func_name) ] ->
-      pf ppf "let () =@.  Lwt_main.run (Lazy.force %s |> Lwt.map ignore)@."
-        func_name
-  | _ ->
-      pf ppf "let () =@.  Lwt_main.run begin@.";
-      pf ppf "    let open Lwt.Syntax in@.";
-      List.iter
-        (fun (topo_name, func_name) ->
-          let var = Gen_ml_names.snake_of_camel topo_name in
-          let prefix = if wrap then topo_name ^ "." else "" in
-          pf ppf "    let* _%s = Lazy.force %s%s in@." var prefix func_name)
-        topos;
-      pf ppf "    Lwt.return ()@.";
-      pf ppf "  end@."
-
 (** Emit a Mirage_runtime-based entry point that registers cmdliner arguments,
     parses [Mirage_bootvar.argv], initialises RNG and logging, calls the last
     group function, and runs via [Unix_os.Main.run]. Each element of [names] is

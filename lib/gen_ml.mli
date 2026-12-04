@@ -110,9 +110,3 @@ val all_connections : (string * Ast.connection list) list -> Ast.connection list
 
 val pid_inst_name : Ast.port_instance_id -> string
 (** [pid_inst_name pid] is the dotted instance name of [pid]. *)
-
-(**/**)
-
-val pp_main_entry_multi : Format.formatter -> (string * string) list -> unit
-
-(**/**)
