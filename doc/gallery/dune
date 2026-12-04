@@ -2,6 +2,7 @@
 
 (rule
  (mode promote)
+ (enabled_if %{bin-available:dot})
  (target toggle.svg)
  (deps toggle.fpp)
  (action
@@ -9,6 +10,7 @@
 
 (rule
  (mode promote)
+ (enabled_if %{bin-available:dot})
  (target entry_exit.svg)
  (deps entry_exit.fpp)
  (action
@@ -16,6 +18,7 @@
 
 (rule
  (mode promote)
+ (enabled_if %{bin-available:dot})
  (target simple_choice.svg)
  (deps simple_choice.fpp)
  (action
@@ -23,6 +26,7 @@
 
 (rule
  (mode promote)
+ (enabled_if %{bin-available:dot})
  (target thermostat.svg)
  (deps thermostat.fpp)
  (action
@@ -30,6 +34,7 @@
 
 (rule
  (mode promote)
+ (enabled_if %{bin-available:dot})
  (target deploy.svg)
  (deps deploy.fpp)
  (action
@@ -37,6 +42,7 @@
 
 (rule
  (mode promote)
+ (enabled_if %{bin-available:dot})
  (target fan_out.svg)
  (deps fan_out.fpp)
  (action
@@ -44,6 +50,7 @@
 
 (rule
  (mode promote)
+ (enabled_if %{bin-available:dot})
  (target self_loops.svg)
  (deps self_loops.fpp)
  (action
@@ -51,6 +58,7 @@
 
 (rule
  (mode promote)
+ (enabled_if %{bin-available:dot})
  (target choice_chain.svg)
  (deps choice_chain.fpp)
  (action
@@ -58,6 +66,7 @@
 
 (rule
  (mode promote)
+ (enabled_if %{bin-available:dot})
  (target deep_nesting.svg)
  (deps deep_nesting.fpp)
  (action
@@ -65,6 +74,7 @@
 
 (rule
  (mode promote)
+ (enabled_if %{bin-available:dot})
  (target spaghetti.svg)
  (deps spaghetti.fpp)
  (action
@@ -74,6 +84,7 @@
 
 (rule
  (mode promote)
+ (enabled_if %{bin-available:dot})
  (target index.html)
  (deps
   toggle.fpp
