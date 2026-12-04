@@ -13,4 +13,4 @@ tap:
 binaries:
   - name: ofpp
     target: bin/main.exe
-    description: "FPP-to-OCaml code generator for NASA F Prime models"
+    description: "Checker, diagram renderer and OCaml generator for NASA F Prime FPP models"
