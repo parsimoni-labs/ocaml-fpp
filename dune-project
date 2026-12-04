@@ -2,7 +2,11 @@
 
 (using menhir 2.1)
 
+(using mdx 0.4)
+
 (name fpp)
+
+(implicit_transitive_deps false)
 
 (generate_opam_files true)
 
@@ -30,12 +34,26 @@
   menhir
   menhirLib
   (cmdliner (>= 2.1.0))
-  logs
   console
   conf-graphviz
   (alcotest :with-test)
+  (mdx :with-test)
   (memtrace :with-test)
+  (logs :with-test)
   (lwt :with-test)
+  (base-unix :with-test)
+  (h1 :with-test)
+  (tls :with-test)
+  (optint :with-test)
+  (mirage-net :with-test)
+  (mirage-crypto :with-test)
+  (fpath :with-test)
+  (domain-name :with-test)
+  (h2
+   (and
+    :with-test
+    (>= 0.13.0)))
+  (bigstringaf :with-test)
   (cstruct :with-test)
   (macaddr :with-test)
   (mirage-block :with-test)
@@ -50,11 +68,20 @@
   (mirage-kv-mem :with-test)
   (happy-eyeballs-mirage :with-test)
   (dns-client-mirage :with-test)
-  (mirage-runtime :with-test)
-  (mirage-bootvar :with-test)
+  (mirage-runtime
+   (and
+    :with-test
+    (>= 4.10.0)))
+  (mirage-bootvar
+   (and
+    :with-test
+    (>= 1.0.1)))
   (cmdliner-stdlib :with-test)
   (mirage-logs :with-test)
-  (mirage-unix :with-test)
+  (mirage-unix
+   (and
+    :with-test
+    (>= 5.0.0)))
   (mirage-crypto-rng-mirage (and (>= 2.0.0) :with-test))
   (mirage-crypto-rng (and (>= 2.0.0) :with-test))
   (duration :with-test)
@@ -92,7 +119,10 @@
   (cohttp :with-test)
   (cohttp-lwt :with-test)
   (base64 :with-test)
-  (checkseum :with-test)
+  (checkseum
+   (and
+    :with-test
+    (>= 0.4.0)))
   (httpaf :with-test)
   (ohex :with-test)
   (rresult :with-test)

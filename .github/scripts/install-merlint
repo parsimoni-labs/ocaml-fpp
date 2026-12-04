@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# merlint and its dependencies come from the tangled overlay, whose versions
+# need not agree with the MirageOS packages the examples are built with, so
+# merlint gets a switch of its own. It reads the project with readers the
+# project's compiler builds; its own compiler is the project's version so
+# that the .cmt files it reads are in the format it knows.
+switch=merlint
+
+if ! opam switch list --short | grep -Fx -- "$switch" >/dev/null; then
+  compiler=$(opam exec -- ocamlc -version)
+  opam switch create "$switch" "ocaml-base-compiler.$compiler" --no-switch \
+    --repositories=default,tangled=git+https://tangled.org/gazagnaire.org/opam-overlay.git
+fi
+opam update tangled
+
+# A switch kept from an earlier run can hold installed dev packages whose
+# version has not changed while their source has. Upgrade the overlay
+# packages before compiling merlint.
+packages=$(opam list --switch="$switch" --installed --short --repos=tangled)
+if [[ -n "$packages" ]]; then
+  # opam package names have no whitespace or glob characters.
+  # shellcheck disable=SC2086
+  opam upgrade --switch="$switch" $packages
+fi
+opam install --switch="$switch" merlint

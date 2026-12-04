@@ -9,7 +9,7 @@ let port =
 let alpn =
   let alpns = [ "h2"; "http/1.1" ] in
   let doc =
-    Printf.sprintf "Protocols handled by the HTTP server. Must be %s."
+    Fmt.str "Protocols handled by the HTTP server. Must be %s."
       (Arg.doc_alts alpns)
   in
   let doc = Arg.info ~doc [ "alpn" ] in

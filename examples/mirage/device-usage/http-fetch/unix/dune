@@ -1,5 +1,3 @@
-(copy_files ../unikernel.ml)
-
 (rule
  (mode promote)
  (targets main.ml main.mli)
@@ -11,7 +9,6 @@
 
 (executable
  (name main)
- (modules main unikernel)
  (libraries
   lwt
   lwt.unix
@@ -25,7 +22,6 @@
   mirage-crypto-rng
   mirage-sleep.unix
   mirage-mtime.unix
-  mirage-ptime
   mirage-ptime.unix
   logs
   fmt
@@ -38,7 +34,11 @@
   cohttp-mirage
   cohttp-lwt
   cohttp
-  sexplib0))
+  sexplib0
+  tcpip
+  tcpip.tcpv4v6-socket
+  tcpip.udpv4v6-socket
+  example_http_fetch))
 
 (alias
  (name runtest)

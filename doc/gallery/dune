@@ -1,9 +1,3 @@
-(executable
- (name gen_index)
- (public_name gen_gallery_index)
- (libraries fmt)
- (package fpp))
-
 ; --- SVG generation rules ---
 
 (rule
@@ -105,4 +99,4 @@
  (action
   (with-stdout-to
    %{target}
-   (run %{exe:gen_index.exe} .))))
+   (run %{exe:../../scripts/gallery/gen_index.exe} .))))

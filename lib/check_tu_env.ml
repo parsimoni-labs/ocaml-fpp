@@ -9,26 +9,26 @@ open Check_env
 (* ── Symbol kinds ──────────────────────────────────────────────────── *)
 
 type symbol_kind =
-  | Sk_type
-  | Sk_constant
-  | Sk_port
-  | Sk_component
-  | Sk_instance
-  | Sk_topology
-  | Sk_state_machine
-  | Sk_module
-  | Sk_interface
+  | Type
+  | Constant
+  | Port
+  | Component
+  | Instance
+  | Topology
+  | State_machine
+  | Module
+  | Interface
 
 let string_of_symbol_kind = function
-  | Sk_type -> "type"
-  | Sk_constant -> "constant"
-  | Sk_port -> "port"
-  | Sk_component -> "component"
-  | Sk_instance -> "component instance"
-  | Sk_topology -> "topology"
-  | Sk_state_machine -> "state machine"
-  | Sk_module -> "module"
-  | Sk_interface -> "interface"
+  | Type -> "type"
+  | Constant -> "constant"
+  | Port -> "port"
+  | Component -> "component"
+  | Instance -> "component instance"
+  | Topology -> "topology"
+  | State_machine -> "state machine"
+  | Module -> "module"
+  | Interface -> "interface"
 
 (* ── TU environment ────────────────────────────────────────────────── *)
 
@@ -73,15 +73,14 @@ let rec merge_modules members =
   List.iter
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Mod_def_module m ->
-          Hashtbl.add parts m.module_name.data m.module_members
+      | Ast.Def_module m -> Hashtbl.add parts m.name.data m.members
       | _ -> ())
     members;
   List.filter_map
     (fun ((pre, n, post) as member) ->
       match n.Ast.data with
-      | Ast.Mod_def_module m -> (
-          let name = m.module_name.data in
+      | Ast.Def_module m -> (
+          let name = m.name.data in
           match List.rev (Hashtbl.find_all parts name) with
           | [] -> None (* merged into an earlier part *)
           | all ->
@@ -89,67 +88,65 @@ let rec merge_modules members =
                 Hashtbl.remove parts name
               done;
               let module_members = merge_modules (List.concat all) in
-              let data = Ast.Mod_def_module { m with module_members } in
+              let data = Ast.Def_module { m with members = module_members } in
               Some (pre, { n with data }, post))
       | _ -> Some member)
     members
 
+(** [add_symbol ~path kind id env] is [env] where [id], defined in the module
+    [path], is also a symbol of kind [kind]. *)
+let add_symbol ~path kind (id : Ast.ident Ast.node) env =
+  let s = { kind; loc = id.loc; full_name = path ^ id.data } in
+  let prev = Option.value ~default:[] (SMap.find_opt id.data env.symbols) in
+  { env with symbols = SMap.add id.data (s :: prev) env.symbols }
+
+let add_type_symbol ~path (id : Ast.ident Ast.node) env =
+  let env = add_symbol ~path Type id env in
+  { env with types = SMap.add id.data (Type, id.loc) env.types }
+
 let rec build_env ~path members =
   List.fold_left
     (fun env ann ->
-      let add kind (id : Ast.ident Ast.node) env =
-        let s = { kind; loc = id.loc; full_name = path ^ id.data } in
-        let prev =
-          Option.value ~default:[] (SMap.find_opt id.data env.symbols)
-        in
-        { env with symbols = SMap.add id.data (s :: prev) env.symbols }
-      in
-      let add_type (id : Ast.ident Ast.node) env =
-        let env = add Sk_type id env in
-        { env with types = SMap.add id.data (Sk_type, id.loc) env.types }
-      in
+      let add = add_symbol ~path and add_type = add_type_symbol ~path in
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Mod_def_abs_type t -> add_type t.abs_name env
-      | Ast.Mod_def_alias_type t ->
-          let env = add_type t.alias_name env in
-          let alias_targets =
-            SMap.add t.alias_name.data t.alias_type env.alias_targets
-          in
+      | Ast.Def_abs_type t -> add_type t.name env
+      | Ast.Def_alias_type t ->
+          let env = add_type t.name env in
+          let alias_targets = SMap.add t.name.data t.type_ env.alias_targets in
           { env with alias_targets }
-      | Ast.Mod_def_array a -> add_type a.array_name env
-      | Ast.Mod_def_enum e ->
-          let env = add_type e.enum_name env in
-          { env with enums = SMap.add e.enum_name.data e env.enums }
-      | Ast.Mod_def_struct s -> add_type s.struct_name env
-      | Ast.Mod_def_constant c ->
-          let env = add Sk_constant c.const_name env in
-          { env with constants = SMap.add c.const_name.data c env.constants }
-      | Ast.Mod_def_port p ->
-          let env = add Sk_port p.port_name env in
-          { env with port_defs = SMap.add p.port_name.data p env.port_defs }
-      | Ast.Mod_def_component c ->
-          let env = add Sk_component c.comp_name env in
-          { env with components = SMap.add c.comp_name.data c env.components }
-      | Ast.Mod_def_component_instance i ->
-          let env = add Sk_instance i.inst_name env in
-          { env with instances = SMap.add i.inst_name.data i env.instances }
-      | Ast.Mod_def_topology t ->
-          let env = add Sk_topology t.topo_name env in
-          { env with topologies = SMap.add t.topo_name.data t env.topologies }
-      | Ast.Mod_def_state_machine sm ->
-          let env = add Sk_state_machine sm.sm_name env in
-          let state_machines = SMap.add sm.sm_name.data sm env.state_machines in
+      | Ast.Def_array a -> add_type a.name env
+      | Ast.Def_enum e ->
+          let env = add_type e.name env in
+          { env with enums = SMap.add e.name.data e env.enums }
+      | Ast.Def_struct s -> add_type s.name env
+      | Ast.Def_constant c ->
+          let env = add Constant c.name env in
+          { env with constants = SMap.add c.name.data c env.constants }
+      | Ast.Def_port p ->
+          let env = add Port p.name env in
+          { env with port_defs = SMap.add p.name.data p env.port_defs }
+      | Ast.Def_component c ->
+          let env = add Component c.name env in
+          { env with components = SMap.add c.name.data c env.components }
+      | Ast.Def_component_instance i ->
+          let env = add Instance i.name env in
+          { env with instances = SMap.add i.name.data i env.instances }
+      | Ast.Def_topology t ->
+          let env = add Topology t.name env in
+          { env with topologies = SMap.add t.name.data t env.topologies }
+      | Ast.Def_state_machine sm ->
+          let env = add State_machine sm.name env in
+          let state_machines = SMap.add sm.name.data sm env.state_machines in
           { env with state_machines }
-      | Ast.Mod_def_module m ->
-          let env = add Sk_module m.module_name env in
-          let name = m.module_name.data in
-          let sub = build_env ~path:(path ^ name ^ ".") m.module_members in
+      | Ast.Def_module m ->
+          let env = add Module m.name env in
+          let name = m.name.data in
+          let sub = build_env ~path:(path ^ name ^ ".") m.members in
           { env with modules = SMap.add name sub env.modules }
-      | Ast.Mod_def_interface i ->
-          let env = add Sk_interface i.intf_name env in
-          { env with interfaces = SMap.add i.intf_name.data i env.interfaces }
-      | Ast.Mod_def_system _ | Ast.Mod_spec_loc _ | Ast.Mod_spec_include _ ->
-          env)
+      | Ast.Def_interface i ->
+          let env = add Interface i.name env in
+          { env with interfaces = SMap.add i.name.data i env.interfaces }
+      | Ast.Def_system _ | Ast.Spec_loc _ | Ast.Spec_include _ -> env)
     empty_tu_env members
 
 let build_tu_env members = build_env ~path:"" (merge_modules members)
@@ -195,18 +192,18 @@ let find env field (qi : Ast.qual_ident) =
             walk ~scope:(overlay_env ~parent:scope ~child:sub) sub rest
         | None -> None)
   in
-  walk ~scope:env env (Ast.qual_ident_to_list qi)
+  walk ~scope:env env (Ast.list_of_qual_ident qi)
 
 (** Whether a definition of one kind hides those of another kind in the
     enclosing modules, because they share a name space. *)
 let hides kind other =
   match (kind, other) with
-  | Sk_module, _ -> true
-  | (Sk_component | Sk_state_machine), (Sk_type | Sk_constant) -> true
-  | Sk_topology, Sk_instance | Sk_instance, Sk_topology -> true
+  | Module, _ -> true
+  | (Component | State_machine), (Type | Constant) -> true
+  | Topology, Instance | Instance, Topology -> true
   | _ -> false
 
-let find_symbol ?(want = []) env qi =
+let symbol ?(want = []) env qi =
   match find env (fun env -> env.symbols) qi with
   | None | Some (_, []) -> None
   | Some (_, (first :: _ as symbols)) -> (
@@ -216,7 +213,7 @@ let find_symbol ?(want = []) env qi =
       | None -> Some first)
 
 let resolve_symbol ?want env qi =
-  Option.map (fun s -> (s.kind, s.loc)) (find_symbol ?want env qi)
+  Option.map (fun s -> (s.kind, s.loc)) (symbol ?want env qi)
 
 let article kind =
   match (string_of_symbol_kind kind).[0] with
@@ -224,63 +221,63 @@ let article kind =
   | _ -> "a"
 
 let check_symbol_as_type ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Sk_type ] tu_env qi.data with
-  | Some (Sk_type, _) -> []
-  | Some (Sk_module, _) ->
+  match resolve_symbol ~want:[ Type ] tu_env qi.data with
+  | Some (Type, _) -> []
+  | Some (Module, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a module, not a type"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
-  | Some (Sk_constant, _) ->
+  | Some (Constant, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a constant, not a type"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a type"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
   | None -> []
 
 let check_symbol_as_constant ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Sk_constant ] tu_env qi.data with
-  | Some (Sk_constant, _) -> []
-  | Some (Sk_type, _) ->
+  match resolve_symbol ~want:[ Constant ] tu_env qi.data with
+  | Some (Constant, _) -> []
+  | Some (Type, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a type, not a constant"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a constant"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
   | None -> []
 
 let check_symbol_as_component ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Sk_component ] tu_env qi.data with
-  | Some (Sk_component, _) -> []
-  | Some (Sk_module, _) ->
+  match resolve_symbol ~want:[ Component ] tu_env qi.data with
+  | Some (Component, _) -> []
+  | Some (Module, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a module, not a component"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a component"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -288,24 +285,24 @@ let check_symbol_as_component ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "undefined component '%s'"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
 
 let check_symbol_as_topology ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Sk_topology ] tu_env qi.data with
-  | Some (Sk_topology, _) -> []
+  match resolve_symbol ~want:[ Topology ] tu_env qi.data with
+  | Some (Topology, _) -> []
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a topology"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
   | None ->
       [
         error ~sm_name:scope qi.loc
-          (Fmt.str "undefined topology '%s'" (Ast.qual_ident_to_string qi.data));
+          (Fmt.str "undefined topology '%s'" (Ast.string_of_qual_ident qi.data));
       ]
 
 let is_builtin_port (qi : Ast.qual_ident) =
@@ -314,42 +311,42 @@ let is_builtin_port (qi : Ast.qual_ident) =
 let check_symbol_as_port ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   if is_builtin_port qi.data then []
   else
-    match resolve_symbol ~want:[ Sk_port ] tu_env qi.data with
-    | Some (Sk_port, _) -> []
-    | Some (Sk_module, _) ->
+    match resolve_symbol ~want:[ Port ] tu_env qi.data with
+    | Some (Port, _) -> []
+    | Some (Module, _) ->
         [
           error ~sm_name:scope qi.loc
             (Fmt.str "'%s' is a module, not a port"
-               (Ast.qual_ident_to_string qi.data));
+               (Ast.string_of_qual_ident qi.data));
         ]
     | Some (kind, _) ->
         [
           error ~sm_name:scope qi.loc
             (Fmt.str "'%s' is %s %s, not a port"
-               (Ast.qual_ident_to_string qi.data)
+               (Ast.string_of_qual_ident qi.data)
                (article kind)
                (string_of_symbol_kind kind));
         ]
     | None ->
         [
           error ~sm_name:scope qi.loc
-            (Fmt.str "undefined port '%s'" (Ast.qual_ident_to_string qi.data));
+            (Fmt.str "undefined port '%s'" (Ast.string_of_qual_ident qi.data));
         ]
 
 let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Sk_state_machine ] tu_env qi.data with
-  | Some (Sk_state_machine, _) -> []
-  | Some (Sk_module, _) ->
+  match resolve_symbol ~want:[ State_machine ] tu_env qi.data with
+  | Some (State_machine, _) -> []
+  | Some (Module, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a module, not a state machine"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a state machine"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -357,23 +354,23 @@ let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "undefined state machine '%s'"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
 
 let check_symbol_as_instance ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Sk_instance; Sk_topology ] tu_env qi.data with
-  | Some ((Sk_instance | Sk_topology), _) -> []
-  | Some (Sk_module, _) ->
+  match resolve_symbol ~want:[ Instance; Topology ] tu_env qi.data with
+  | Some ((Instance | Topology), _) -> []
+  | Some (Module, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a module, not a component instance"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a component instance"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -381,62 +378,62 @@ let check_symbol_as_instance ~scope tu_env (qi : Ast.qual_ident Ast.node) =
 
 let check_type_name ~scope tu_env (tn : Ast.type_name Ast.node) =
   match tn.data with
-  | Ast.Type_qual qi -> check_symbol_as_type ~scope tu_env qi
+  | Ast.Qual qi -> check_symbol_as_type ~scope tu_env qi
   | _ -> []
 
 (* ── Expression evaluation ─────────────────────────────────────────── *)
 
 type eval_result =
-  | Val_int of int
-  | Val_float of float
-  | Val_string of string
-  | Val_bool of bool
-  | Val_array of eval_result list
-  | Val_struct of (string * eval_result) list
-  | Val_unknown
+  | Int of int
+  | Float of float
+  | String of string
+  | Bool of bool
+  | Array of eval_result list
+  | Struct of (string * eval_result) list
+  | Unknown
 
 let eval_dot_access ~scope expr_loc v field diags =
   match v with
-  | Val_struct members -> (
+  | Struct members -> (
       match List.assoc_opt field.Ast.data members with
       | Some v -> (v, diags)
       | None ->
-          ( Val_unknown,
+          ( Unknown,
             diags
             @ [
                 error ~sm_name:scope field.loc
                   (Fmt.str "struct has no member '%s'" field.data);
               ] ))
-  | Val_int _ | Val_float _ | Val_string _ | Val_bool _ ->
-      ( Val_unknown,
+  | Int _ | Float _ | String _ | Bool _ ->
+      ( Unknown,
         diags
         @ [
             error ~sm_name:scope expr_loc
               "cannot access member of non-struct expression";
           ] )
-  | _ -> (Val_unknown, diags)
+  | _ -> (Unknown, diags)
 
 let eval_subscript_access ~scope arr_val idx_val arr_loc idx_loc diags =
   match idx_val with
-  | Val_bool _ | Val_string _ ->
-      ( Val_unknown,
+  | Bool _ | String _ ->
+      ( Unknown,
         diags
         @ [
             error ~sm_name:scope idx_loc
               "array index must be a numeric expression";
           ] )
-  | Val_int n -> (
+  | Int n -> (
       match arr_val with
-      | Val_array elts ->
+      | Array elts ->
           if n < 0 then
-            ( Val_unknown,
+            ( Unknown,
               diags
               @ [
                   error ~sm_name:scope idx_loc
                     (Fmt.str "array index %d is negative" n);
                 ] )
           else if n >= List.length elts then
-            ( Val_unknown,
+            ( Unknown,
               diags
               @ [
                   error ~sm_name:scope idx_loc
@@ -444,65 +441,110 @@ let eval_subscript_access ~scope arr_val idx_val arr_loc idx_loc diags =
                        (List.length elts));
                 ] )
           else (List.nth elts n, diags)
-      | Val_struct _ ->
-          ( Val_unknown,
+      | Struct _ ->
+          ( Unknown,
             diags
             @ [
                 error ~sm_name:scope arr_loc "cannot index a struct expression";
               ] )
-      | _ -> (Val_unknown, diags))
-  | _ -> (Val_unknown, diags)
+      | _ -> (Unknown, diags))
+  | _ -> (Unknown, diags)
 
 let eval_visiting = Hashtbl.create 16
 
+let eval_binop ~scope loc op lv rv diags =
+  match (lv, rv) with
+  | Int a, Int b -> (
+      match op with
+      | Ast.Add -> (Int (a + b), diags)
+      | Ast.Sub -> (Int (a - b), diags)
+      | Ast.Mul -> (Int (a * b), diags)
+      | Ast.Div ->
+          if b = 0 then
+            ( Unknown,
+              diags
+              @ [ error ~sm_name:scope loc "division by zero in constant" ] )
+          else (Int (a / b), diags))
+  | Float a, Float b -> (
+      match op with
+      | Ast.Add -> (Float (a +. b), diags)
+      | Ast.Sub -> (Float (a -. b), diags)
+      | Ast.Mul -> (Float (a *. b), diags)
+      | Ast.Div -> (Float (a /. b), diags))
+  | Int a, Float b -> (
+      match op with
+      | Ast.Add -> (Float (Float.of_int a +. b), diags)
+      | Ast.Sub -> (Float (Float.of_int a -. b), diags)
+      | Ast.Mul -> (Float (Float.of_int a *. b), diags)
+      | Ast.Div -> (Float (Float.of_int a /. b), diags))
+  | Float a, Int b -> (
+      match op with
+      | Ast.Add -> (Float (a +. Float.of_int b), diags)
+      | Ast.Sub -> (Float (a -. Float.of_int b), diags)
+      | Ast.Mul -> (Float (a *. Float.of_int b), diags)
+      | Ast.Div ->
+          if b = 0 then
+            ( Unknown,
+              diags
+              @ [ error ~sm_name:scope loc "division by zero in constant" ] )
+          else (Float (a /. Float.of_int b), diags))
+  | String _, _ | _, String _ ->
+      ( Unknown,
+        diags
+        @ [
+            error ~sm_name:scope loc
+              "invalid arithmetic operation on string type";
+          ] )
+  | _ -> (Unknown, diags)
+
 let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
   match e.data with
-  | Ast.Expr_literal (Ast.Lit_int s) -> (
+  | Ast.Literal (Ast.Int s) -> (
       match int_of_string_opt s with
-      | Some n -> (Val_int n, [])
+      | Some n -> (Int n, [])
       | None ->
-          ( Val_unknown,
+          ( Unknown,
             [
               error ~sm_name:scope e.loc
                 (Fmt.str "integer literal '%s' out of range" s);
             ] ))
-  | Ast.Expr_literal (Ast.Lit_float s) -> (
+  | Ast.Literal (Ast.Float s) -> (
       match float_of_string_opt s with
-      | Some f -> (Val_float f, [])
-      | None -> (Val_unknown, []))
-  | Ast.Expr_literal (Ast.Lit_string s) -> (Val_string s, [])
-  | Ast.Expr_literal (Ast.Lit_bool b) -> (Val_bool b, [])
-  | Ast.Expr_paren inner -> eval_expr ~scope tu_env inner
-  | Ast.Expr_sizeof t -> (
+      | Some f -> (Float f, [])
+      | None -> (Unknown, []))
+  | Ast.Literal (Ast.String s) -> (String s, [])
+  | Ast.Literal (Ast.Bool b) -> (Bool b, [])
+  | Ast.Paren inner -> eval_expr ~scope tu_env inner
+  | Ast.Sizeof t -> (
       match t.data with
-      | Type_bool | Type_int (I8 | U8) -> (Val_int 1, [])
-      | Type_int (I16 | U16) -> (Val_int 2, [])
-      | Type_int (I32 | U32) | Type_float F32 -> (Val_int 4, [])
-      | Type_int (I64 | U64) | Type_float F64 -> (Val_int 8, [])
-      | Type_string _ | Type_qual _ -> (Val_unknown, []))
-  | Ast.Expr_unop (Ast.Minus, inner) -> (
+      | Bool | Int (I8 | U8) -> (Int 1, [])
+      | Int (I16 | U16) -> (Int 2, [])
+      | Int (I32 | U32) | Float F32 -> (Int 4, [])
+      | Int (I64 | U64) | Float F64 -> (Int 8, [])
+      | String _ | Qual _ -> (Unknown, []))
+  | Ast.Unop (Ast.Minus, inner) -> (
       let v, diags = eval_expr ~scope tu_env inner in
       match v with
-      | Val_int n -> (Val_int (-n), diags)
-      | Val_float f -> (Val_float (-.f), diags)
-      | Val_struct _ | Val_array _ ->
-          ( Val_unknown,
+      | Int n -> (Int (-n), diags)
+      | Float f -> (Float (-.f), diags)
+      | Struct _ | Array _ ->
+          ( Unknown,
             diags
             @ [
                 error ~sm_name:scope e.loc
                   "cannot negate a struct or array expression";
               ] )
-      | _ -> (Val_unknown, diags))
-  | Ast.Expr_binop (l, op, r) ->
+      | _ -> (Unknown, diags))
+  | Ast.Binop (l, op, r) ->
       let lv, ld = eval_expr ~scope tu_env l in
       let rv, rd = eval_expr ~scope tu_env r in
       let diags = ld @ rd in
       eval_binop ~scope e.loc op lv rv diags
-  | Ast.Expr_ident id -> (
+  | Ast.Ident id -> (
       match SMap.find_opt id.data tu_env.constants with
       | Some c -> (fst (eval_constant ~scope tu_env c), [])
-      | None -> (Val_unknown, []))
-  | Ast.Expr_array es ->
+      | None -> (Unknown, []))
+  | Ast.Array es ->
       let vals =
         List.map
           (fun e ->
@@ -510,29 +552,28 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
             v)
           es
       in
-      (Val_array vals, [])
-  | Ast.Expr_struct ms ->
+      (Array vals, [])
+  | Ast.Struct ms ->
       let vals =
         List.map
           (fun (m : Ast.struct_member Ast.node) ->
-            let v, _ = eval_expr ~scope tu_env m.data.sm_value in
-            (m.data.sm_name.data, v))
+            let v, _ = eval_expr ~scope tu_env m.data.value in
+            (m.data.name.data, v))
           ms
       in
-      (Val_struct vals, [])
-  | Ast.Expr_dot (inner, field) ->
-      eval_qual_or_dot ~scope tu_env e.loc inner field
-  | Ast.Expr_subscript (arr, idx) ->
+      (Struct vals, [])
+  | Ast.Dot (inner, field) -> eval_qual_or_dot ~scope tu_env e.loc inner field
+  | Ast.Subscript (arr, idx) ->
       let av, ad = eval_expr ~scope tu_env arr in
       let iv, id = eval_expr ~scope tu_env idx in
       eval_subscript_access ~scope av iv arr.loc idx.loc (ad @ id)
 
 and eval_constant ~scope tu_env (c : Ast.def_constant) =
-  let key = c.const_name.loc in
-  if Hashtbl.mem eval_visiting key then (Val_unknown, [])
+  let key = c.name.loc in
+  if Hashtbl.mem eval_visiting key then (Unknown, [])
   else (
     Hashtbl.replace eval_visiting key ();
-    let r = eval_expr ~scope tu_env c.const_value in
+    let r = eval_expr ~scope tu_env c.value in
     Hashtbl.remove eval_visiting key;
     r)
 
@@ -540,8 +581,8 @@ and eval_qual_or_dot ~scope tu_env loc inner field =
   (* Try qualified constant resolution first (e.g. M.a) *)
   let rec expr_ids (e : Ast.expr Ast.node) =
     match e.data with
-    | Ast.Expr_ident id -> Some [ id ]
-    | Ast.Expr_dot (inner, f) -> (
+    | Ast.Ident id -> Some [ id ]
+    | Ast.Dot (inner, f) -> (
         match expr_ids inner with
         | Some ids -> Some (ids @ [ f ])
         | None -> None)
@@ -563,20 +604,22 @@ and eval_qual_or_dot ~scope tu_env loc inner field =
             let rec go prev = function
               | [] -> None
               | ann :: rest -> (
-                  let c = (Ast.unannotate ann).Ast.data in
+                  let c : Ast.def_enum_constant =
+                    (Ast.unannotate ann).Ast.data
+                  in
                   let v =
-                    match c.Ast.enum_const_value with
+                    match c.Ast.value with
                     | Some x -> (
                         match eval_expr ~scope env x with
-                        | Val_int n, _ -> Some n
+                        | Int n, _ -> Some n
                         | _ -> None)
                     | None -> Option.map succ prev
                   in
-                  if c.enum_const_name.data = field.Ast.data then
-                    Option.map (fun n -> (Val_int n, [])) v
+                  if c.name.data = field.Ast.data then
+                    Option.map (fun n -> (Int n, [])) v
                   else match v with None -> None | v -> go v rest)
             in
-            go (Some (-1)) e.enum_constants))
+            go (Some (-1)) e.constants))
   in
   match qual_result with
   | Some r -> r
@@ -587,51 +630,6 @@ and eval_qual_or_dot ~scope tu_env loc inner field =
           let v, diags = eval_expr ~scope tu_env inner in
           eval_dot_access ~scope loc v field diags)
 
-and eval_binop ~scope loc op lv rv diags =
-  match (lv, rv) with
-  | Val_int a, Val_int b -> (
-      match op with
-      | Ast.Add -> (Val_int (a + b), diags)
-      | Ast.Sub -> (Val_int (a - b), diags)
-      | Ast.Mul -> (Val_int (a * b), diags)
-      | Ast.Div ->
-          if b = 0 then
-            ( Val_unknown,
-              diags
-              @ [ error ~sm_name:scope loc "division by zero in constant" ] )
-          else (Val_int (a / b), diags))
-  | Val_float a, Val_float b -> (
-      match op with
-      | Ast.Add -> (Val_float (a +. b), diags)
-      | Ast.Sub -> (Val_float (a -. b), diags)
-      | Ast.Mul -> (Val_float (a *. b), diags)
-      | Ast.Div -> (Val_float (a /. b), diags))
-  | Val_int a, Val_float b -> (
-      match op with
-      | Ast.Add -> (Val_float (Float.of_int a +. b), diags)
-      | Ast.Sub -> (Val_float (Float.of_int a -. b), diags)
-      | Ast.Mul -> (Val_float (Float.of_int a *. b), diags)
-      | Ast.Div -> (Val_float (Float.of_int a /. b), diags))
-  | Val_float a, Val_int b -> (
-      match op with
-      | Ast.Add -> (Val_float (a +. Float.of_int b), diags)
-      | Ast.Sub -> (Val_float (a -. Float.of_int b), diags)
-      | Ast.Mul -> (Val_float (a *. Float.of_int b), diags)
-      | Ast.Div ->
-          if b = 0 then
-            ( Val_unknown,
-              diags
-              @ [ error ~sm_name:scope loc "division by zero in constant" ] )
-          else (Val_float (a /. Float.of_int b), diags))
-  | Val_string _, _ | _, Val_string _ ->
-      ( Val_unknown,
-        diags
-        @ [
-            error ~sm_name:scope loc
-              "invalid arithmetic operation on string type";
-          ] )
-  | _ -> (Val_unknown, diags)
-
 let check_expr ~scope tu_env (e : Ast.expr Ast.node) =
   let _, diags = eval_expr ~scope tu_env e in
   diags
@@ -639,13 +637,13 @@ let check_expr ~scope tu_env (e : Ast.expr Ast.node) =
 let check_numeric_expr ~scope tu_env (e : Ast.expr Ast.node) what =
   let v, diags = eval_expr ~scope tu_env e in
   match v with
-  | Val_string _ ->
+  | String _ ->
       diags
       @ [
           error ~sm_name:scope e.loc
             (Fmt.str "%s must be a numeric expression" what);
         ]
-  | Val_bool _ ->
+  | Bool _ ->
       diags
       @ [
           error ~sm_name:scope e.loc
@@ -656,10 +654,10 @@ let check_numeric_expr ~scope tu_env (e : Ast.expr Ast.node) what =
 let check_nonneg_id ~scope tu_env (e : Ast.expr Ast.node) what =
   let v, diags = eval_expr ~scope tu_env e in
   match v with
-  | Val_int n when n < 0 ->
+  | Int n when n < 0 ->
       diags
       @ [ error ~sm_name:scope e.loc (Fmt.str "%s must be non-negative" what) ]
-  | Val_string _ ->
+  | String _ ->
       diags
       @ [
           error ~sm_name:scope e.loc
@@ -674,8 +672,8 @@ let check_array_mixed_elements ~scope tu_env (es : Ast.expr Ast.node list) loc =
     (fun e ->
       let v, _ = eval_expr ~scope tu_env e in
       match v with
-      | Val_struct _ -> has_struct := true
-      | Val_array _ -> has_array := true
+      | Struct _ -> has_struct := true
+      | Array _ -> has_array := true
       | _ -> ())
     es;
   if !has_struct && !has_array then
@@ -687,14 +685,14 @@ let check_array_mixed_elements ~scope tu_env (es : Ast.expr Ast.node list) loc =
 
 let check_array_expr ~scope tu_env (e : Ast.expr Ast.node) =
   match e.data with
-  | Ast.Expr_array [] -> [ error ~sm_name:scope e.loc "empty array expression" ]
-  | Ast.Expr_array es ->
+  | Ast.Array [] -> [ error ~sm_name:scope e.loc "empty array expression" ]
+  | Ast.Array es ->
       let v_diags =
         let _, diags = eval_expr ~scope tu_env e in
         diags
       in
       v_diags @ check_array_mixed_elements ~scope tu_env es e.loc
-  | Ast.Expr_struct _ ->
+  | Ast.Struct _ ->
       let _, diags = eval_expr ~scope tu_env e in
       diags
   | _ ->
@@ -703,16 +701,16 @@ let check_array_expr ~scope tu_env (e : Ast.expr Ast.node) =
 
 let check_struct_expr_dupes ~scope (e : Ast.expr Ast.node) =
   match e.data with
-  | Ast.Expr_struct ms ->
+  | Ast.Struct ms ->
       let seen = Hashtbl.create 8 in
       let diags = ref [] in
       List.iter
         (fun (m : Ast.struct_member Ast.node) ->
-          let name = m.data.sm_name.data in
+          let name = m.data.name.data in
           match Hashtbl.find_opt seen name with
           | Some _ ->
               diags :=
-                error ~sm_name:scope m.data.sm_name.loc
+                error ~sm_name:scope m.data.name.loc
                   (Fmt.str "duplicate member '%s' in struct expression" name)
                 :: !diags
           | None -> Hashtbl.replace seen name true)
@@ -722,15 +720,13 @@ let check_struct_expr_dupes ~scope (e : Ast.expr Ast.node) =
 
 (* ── Type helpers ──────────────────────────────────────────────────── *)
 
-let is_numeric_type = function
-  | Ast.Type_int _ | Ast.Type_float _ -> true
-  | _ -> false
+let is_numeric_type = function Ast.Int _ | Ast.Float _ -> true | _ -> false
 
 (** Follow type aliases. *)
 let resolve_alias env (tn : Ast.type_name) =
   let rec go visited env (tn : Ast.type_name) =
     match tn with
-    | Ast.Type_qual qi -> (
+    | Ast.Qual qi -> (
         match find env (fun env -> env.alias_targets) qi.data with
         | Some (_, target) when List.memq target visited -> tn
         | Some (env, target) -> go (target :: visited) env target.data
@@ -741,24 +737,24 @@ let resolve_alias env (tn : Ast.type_name) =
 
 let is_numeric_resolved_tu _tu_env (tn : Ast.type_name Ast.node) =
   match tn.data with
-  | Ast.Type_int _ | Ast.Type_float _ -> true
-  | Ast.Type_bool -> true
-  | Ast.Type_qual _ ->
+  | Ast.Int _ | Ast.Float _ -> true
+  | Ast.Bool -> true
+  | Ast.Qual _ ->
       (* Qualified types might alias numeric types; be conservative *)
       true
   | _ -> false
 
 let is_integer_type (tn : Ast.type_name) =
-  match tn with Ast.Type_int _ -> true | _ -> false
+  match tn with Ast.Int _ -> true | _ -> false
 
 let is_integer_type_resolved env (tn : Ast.type_name Ast.node) =
-  match resolve_alias env tn.data with Ast.Type_int _ -> true | _ -> false
+  match resolve_alias env tn.data with Ast.Int _ -> true | _ -> false
 
 let is_float_type (tn : Ast.type_name) =
-  match tn with Ast.Type_float _ -> true | _ -> false
+  match tn with Ast.Float _ -> true | _ -> false
 
 let is_float_type_resolved env (tn : Ast.type_name Ast.node) =
-  match resolve_alias env tn.data with Ast.Type_float _ -> true | _ -> false
+  match resolve_alias env tn.data with Ast.Float _ -> true | _ -> false
 
 let count_format_repls s =
   let n = ref 0 in
@@ -778,34 +774,34 @@ let count_format_repls s =
   done;
   !n
 
-type format_spec_kind = Fmt_default | Fmt_integer | Fmt_float of int option
+type format_spec_kind = Default | Integer | Float of int option
 
 let classify_format_spec spec =
   let len = String.length spec in
-  if len = 0 then Fmt_default
+  if len = 0 then Default
   else
     let last = spec.[len - 1] in
     match last with
-    | 'd' | 'x' | 'o' -> Fmt_integer
+    | 'd' | 'x' | 'o' -> Integer
     | 'e' | 'f' | 'g' ->
         if len > 1 && spec.[0] = '.' then
           let prec_str = String.sub spec 1 (len - 2) in
           match int_of_string_opt prec_str with
-          | Some n -> Fmt_float (Some n)
-          | None -> Fmt_float None
-        else Fmt_float None
-    | _ -> Fmt_default
+          | Some n -> Float (Some n)
+          | None -> Float None
+        else Float None
+    | _ -> Default
 
 let extract_format_spec fmt =
   let len = String.length fmt in
   let rec scan i =
-    if i >= len then Fmt_default
+    if i >= len then Default
     else if fmt.[i] = '{' then (
       let j = ref (i + 1) in
       while !j < len && fmt.[!j] <> '}' do
         incr j
       done;
-      if !j >= len then Fmt_default
+      if !j >= len then Default
       else
         let spec = String.sub fmt (i + 1) (!j - i - 1) in
         classify_format_spec spec)

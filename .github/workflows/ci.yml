@@ -44,8 +44,47 @@ jobs:
       - name: CLI tests
         run: opam exec -- dune runtest test/cli/
 
+      - name: Rendering through Graphviz
+        run: opam exec -- dune build @test/cli/run-graphviz
+
       - name: Upstream tests
         run: opam exec -- dune runtest test/upstream/
 
       - name: Mirage examples
-        run: opam exec -- dune runtest examples/mirage/
+        run: opam exec -- dune build @examples/mirage/run-unikernels
+
+  merlint:
+    name: Merlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up OCaml
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: '5.4'
+          opam-pin: false
+          dune-cache: true
+
+      - name: Pin local packages
+        run: opam pin add fpp.dev . --no-action
+
+      - name: Cache opam dependencies
+        uses: actions/cache@v4
+        with:
+          path: _opam
+          key: opam-${{ runner.os }}-${{ hashFiles('fpp.opam') }}
+
+      - name: Install dependencies
+        run: opam install --deps-only --with-test ./fpp.opam
+
+      - name: Install merlint
+        run: bash .github/scripts/install-merlint
+
+      # merlint --build runs this itself but reports only the exit code, so
+      # run it here first to get the compiler error on its own line.
+      - run: opam exec -- dune build @check
+
+      # merlint runs from the switch install-merlint builds it in, with the
+      # project switch's dune and compiler.
+      - run: opam exec -- "$(opam var --switch=merlint bin)/merlint" --build

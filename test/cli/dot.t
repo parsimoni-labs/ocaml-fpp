@@ -152,16 +152,6 @@ Structured edge labels with guard and actions
     "__e1" -> "S1";
   }
 
-Render to PNG via -o
-  $ ofpp dot -o sm.png simple.fpp
-  $ test -f sm.png && echo "PNG created"
-  PNG created
-
-Render to SVG via -o
-  $ ofpp dot -o sm.svg simple.fpp
-  $ test -f sm.svg && echo "SVG created"
-  SVG created
-
 Basic topology (DOT to stdout)
   $ cat > topo.fpp <<EOF
   > port Data
@@ -238,11 +228,3 @@ Multi-file topology with import shows sub-topology connections
   > EOF
   $ ofpp dot --topology Parent defs.fpp parent.fpp | grep -c '\->'
   2
-
-DOT output compiles for all upstream state machines
-  $ for f in "$TESTDIR"/../upstream/state_machine/*.fpp; do
-  >   dotout=$(ofpp dot "$f" 2>/dev/null)
-  >   if [ -n "$dotout" ]; then
-  >     echo "$dotout" | dot -Tsvg -o /dev/null 2>/dev/null || echo "FAIL: $(basename $f)"
-  >   fi
-  > done

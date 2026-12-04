@@ -31,7 +31,7 @@ let parse files =
         | tu ->
             incr parsed;
             Some tu
-        | exception _ ->
+        | exception Fpp.Parse_error _ ->
             incr failed;
             Fmt.pr "  FAIL: %s@." file;
             None)

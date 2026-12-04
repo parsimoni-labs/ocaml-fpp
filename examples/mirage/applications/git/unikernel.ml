@@ -37,20 +37,22 @@ module Make (Store : Git.S) (_ : sig end) = struct
 
   let failwith pp = function
     | Ok v -> Lwt.return v
-    | Error err -> Lwt.fail (Failure (Fmt.str "%a" pp err))
+    | Error err -> Fmt.kstr (fun s -> Lwt.fail (Failure s)) "%a" pp err
 
   let empty_commit branch git = function
     | None ->
         Store.write git empty_tree >>? fun (tree, _) ->
         Store.write git (commit ~tree ~author:(author ()) None)
         >>? fun (hash, _) -> Store.Ref.write git branch (Git.Reference.uid hash)
-    | Some (_, _) ->
+    | Some (_, _) -> (
         Store.Ref.resolve git branch >>= failwith Store.pp_error >>= fun hash ->
-        Store.read_exn git hash >>= fun obj ->
-        let[@warning "-8"] (Git.Value.Commit parent) = obj in
-        let tree = Store.Value.Commit.tree parent in
-        Store.write git (commit ~parent:hash ~tree ~author:(author ()) None)
-        >>? fun (hash, _) -> Store.Ref.write git branch (Git.Reference.uid hash)
+        Store.read_exn git hash >>= function
+        | Git.Value.Commit parent ->
+            let tree = Store.Value.Commit.tree parent in
+            Store.write git (commit ~parent:hash ~tree ~author:(author ()) None)
+            >>? fun (hash, _) ->
+            Store.Ref.write git branch (Git.Reference.uid hash)
+        | _ -> Fmt.failwith "%a is not a commit" Git.Reference.pp branch)
 
   let capabilities =
     [

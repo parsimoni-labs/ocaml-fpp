@@ -1,5 +1,3 @@
-(copy_files ../unikernel.ml)
-
 (rule
  (mode promote)
  (targets main.ml main.mli)
@@ -11,10 +9,8 @@
 
 (executable
  (name main)
- (modules main unikernel)
  (libraries
   lwt
-  lwt.unix
   duration
   mirage-runtime
   mirage-bootvar
@@ -25,14 +21,10 @@
   mirage-crypto-rng
   mirage-sleep.unix
   mirage-mtime.unix
-  mirage-ptime
   mirage-ptime.unix
   logs
-  fmt
-  randomconv
-  mirage-crypto-pk
-  ohex
-  digestif))
+  digestif
+  example_crypto))
 
 (alias
  (name runtest)

@@ -48,8 +48,8 @@ val pp_main_entry_multi : Format.formatter -> (string * string) list -> unit
 val topology_active_instance_names :
   Ast.translation_unit -> Ast.def_topology -> (string * string) list
 (** [topology_active_instance_names tu topo] returns [(lazy_name, lazy_name)]
-    pairs for lazy group bindings in [topo]. Used by [pp_entry_point] to force
-    the last group binding. *)
+    pairs for lazy group bindings in [topo]. Used by {!val-pp_entry_point} to
+    force the last group binding. *)
 
 val pp_entry_point :
   Format.formatter ->

@@ -1,2 +1,21 @@
 (cram
+ (runtest_alias false)
+ (alias run-unikernels)
  (deps unix/main.exe))
+
+(library
+ (name example_dhcp)
+ (wrapped false)
+ (libraries
+  lwt
+  duration
+  logs
+  ethernet
+  charrua-server
+  cstruct
+  macaddr
+  ipaddr
+  charrua
+  mirage-net
+  arp.mirage
+  mirage-mtime))

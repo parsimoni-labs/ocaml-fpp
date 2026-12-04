@@ -66,66 +66,52 @@ let add_enum_constants env (e : Ast.def_enum) =
   List.fold_left
     (fun m ann ->
       let (c : Ast.def_enum_constant) = (Ast.unannotate ann).Ast.data in
-      SMap.add c.enum_const_name.data c.enum_const_name.loc m)
-    env.constants e.enum_constants
+      SMap.add c.name.data c.name.loc m)
+    env.constants e.constants
 
 let env_add_sm_member env = function
-  | Ast.Sm_def_action a ->
+  | Ast.Def_action a ->
       {
         env with
-        actions = SMap.add a.action_name.data a.action_name.loc env.actions;
-        action_types =
-          SMap.add a.action_name.data a.action_type env.action_types;
+        actions = SMap.add a.name.data a.name.loc env.actions;
+        action_types = SMap.add a.name.data a.type_ env.action_types;
       }
-  | Ast.Sm_def_guard g ->
+  | Ast.Def_guard g ->
       {
         env with
-        guards = SMap.add g.guard_name.data g.guard_name.loc env.guards;
-        guard_types = SMap.add g.guard_name.data g.guard_type env.guard_types;
+        guards = SMap.add g.name.data g.name.loc env.guards;
+        guard_types = SMap.add g.name.data g.type_ env.guard_types;
       }
-  | Ast.Sm_def_signal s ->
+  | Ast.Def_signal s ->
       {
         env with
-        signals = SMap.add s.signal_name.data s.signal_name.loc env.signals;
-        signal_types =
-          SMap.add s.signal_name.data s.signal_type env.signal_types;
+        signals = SMap.add s.name.data s.name.loc env.signals;
+        signal_types = SMap.add s.name.data s.type_ env.signal_types;
       }
-  | Ast.Sm_def_state s ->
+  | Ast.Def_state s ->
+      { env with states = SMap.add s.name.data s.name.loc env.states }
+  | Ast.Def_choice c ->
+      { env with choices = SMap.add c.name.data c.name.loc env.choices }
+  | Ast.Def_constant c ->
+      { env with constants = SMap.add c.name.data c.name.loc env.constants }
+  | Ast.Def_abs_type t ->
+      { env with types = SMap.add t.name.data t.name.loc env.types }
+  | Ast.Def_alias_type t ->
       {
         env with
-        states = SMap.add s.state_name.data s.state_name.loc env.states;
+        types = SMap.add t.name.data t.name.loc env.types;
+        type_aliases = SMap.add t.name.data t.type_ env.type_aliases;
       }
-  | Ast.Sm_def_choice c ->
+  | Ast.Def_array a ->
+      { env with types = SMap.add a.name.data a.name.loc env.types }
+  | Ast.Def_enum e ->
       {
         env with
-        choices = SMap.add c.choice_name.data c.choice_name.loc env.choices;
-      }
-  | Ast.Sm_def_constant c ->
-      {
-        env with
-        constants = SMap.add c.const_name.data c.const_name.loc env.constants;
-      }
-  | Ast.Sm_def_abs_type t ->
-      { env with types = SMap.add t.abs_name.data t.abs_name.loc env.types }
-  | Ast.Sm_def_alias_type t ->
-      {
-        env with
-        types = SMap.add t.alias_name.data t.alias_name.loc env.types;
-        type_aliases = SMap.add t.alias_name.data t.alias_type env.type_aliases;
-      }
-  | Ast.Sm_def_array a ->
-      { env with types = SMap.add a.array_name.data a.array_name.loc env.types }
-  | Ast.Sm_def_enum e ->
-      {
-        env with
-        types = SMap.add e.enum_name.data e.enum_name.loc env.types;
+        types = SMap.add e.name.data e.name.loc env.types;
         constants = add_enum_constants env e;
       }
-  | Ast.Sm_def_struct s ->
-      {
-        env with
-        types = SMap.add s.struct_name.data s.struct_name.loc env.types;
-      }
+  | Ast.Def_struct s ->
+      { env with types = SMap.add s.name.data s.name.loc env.types }
   | _ -> env
 
 let build_sm_env members =
@@ -135,20 +121,14 @@ let build_sm_env members =
 
 let build_state_env (st : Ast.def_state) parent_env =
   List.fold_left
-    (fun env ann ->
+    (fun env (ann : Ast.state_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_def_state s ->
-          {
-            env with
-            states = SMap.add s.state_name.data s.state_name.loc env.states;
-          }
-      | Ast.State_def_choice c ->
-          {
-            env with
-            choices = SMap.add c.choice_name.data c.choice_name.loc env.choices;
-          }
+      | Ast.Def_state s ->
+          { env with states = SMap.add s.name.data s.name.loc env.states }
+      | Ast.Def_choice c ->
+          { env with choices = SMap.add c.name.data c.name.loc env.choices }
       | _ -> env)
-    parent_env st.state_members
+    parent_env st.members
 
 (* ── Target helpers ─────────────────────────────────────────────────── *)
 
@@ -169,34 +149,34 @@ let special_port_type = function
 
 let general_of_special (s : Ast.port_instance_special) :
     Ast.port_instance_general =
-  let loc = s.special_name.loc in
+  let loc = s.name.loc in
   let port =
-    match String.split_on_char '.' (special_port_type s.special_kind) with
+    match String.split_on_char '.' (special_port_type s.kind) with
     | [ m; p ] ->
         Ast.Qualified
           (Ast.node loc (Ast.Unqualified (Ast.node loc m)), Ast.node loc p)
     | _ -> assert false
   in
   let gen_kind : Ast.general_port_kind =
-    match (s.special_kind, s.special_input_kind) with
+    match (s.kind, s.input_kind) with
     | Command_recv, _ | Product_recv, (None | Some Sync) -> Sync_input
     | Product_recv, Some Async -> Async_input
     | Product_recv, Some Guarded -> Guarded_input
     | _ -> Output
   in
   {
-    gen_kind;
-    gen_name = s.special_name;
-    gen_size = None;
-    gen_port = Some (Ast.node loc port);
-    gen_priority = s.special_priority;
-    gen_queue_full = s.special_queue_full;
+    kind = gen_kind;
+    name = s.name;
+    size = None;
+    port = Some (Ast.node loc port);
+    priority = s.priority;
+    queue_full = s.queue_full;
   }
 
 let target_name (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ -> Ast.qual_ident_to_string qi.data
+  | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
 
 let is_qualified_target (qi : Ast.qual_ident Ast.node) =
   match qi.data with Ast.Qualified _ -> true | Ast.Unqualified _ -> false
@@ -209,25 +189,25 @@ let qualify_name scope name = if scope = "" then name else scope ^ "." ^ name
 let sm_names members =
   let names = Hashtbl.create 16 in
   let choice scope (c : Ast.def_choice) =
-    let name = qualify_name scope c.choice_name.data in
+    let name = qualify_name scope c.name.data in
     Hashtbl.replace names name (Choice (scope, c))
   in
   let rec state scope (st : Ast.def_state) =
-    let name = qualify_name scope st.state_name.data in
+    let name = qualify_name scope st.name.data in
     Hashtbl.replace names name (State st);
     List.iter
-      (fun ann ->
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.State_def_state sub -> state name sub
-        | Ast.State_def_choice c -> choice name c
+        | Ast.Def_state sub -> state name sub
+        | Ast.Def_choice c -> choice name c
         | _ -> ())
-      st.state_members
+      st.members
   in
   List.iter
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_state st -> state "" st
-      | Ast.Sm_def_choice c -> choice "" c
+      | Ast.Def_state st -> state "" st
+      | Ast.Def_choice c -> choice "" c
       | _ -> ())
     members;
   names
@@ -246,9 +226,7 @@ let rec resolve_name names ~scope name =
       resolve_name names ~scope name
 
 let choice_transitions (c : Ast.def_choice) =
-  List.map
-    (fun (Ast.Choice_if (_, te) | Ast.Choice_else te) -> te)
-    c.choice_members
+  List.map (fun (Ast.If (_, te) | Ast.Else te) -> te) c.members
 
 (* ── State introspection ────────────────────────────────────────────── *)
 
@@ -256,30 +234,30 @@ let state_direct_signals (st : Ast.def_state) =
   List.fold_left
     (fun acc ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_transition tr -> SSet.add tr.st_signal.data acc
+      | Ast.Transition tr -> SSet.add tr.signal.data acc
       | _ -> acc)
-    SSet.empty st.state_members
+    SSet.empty st.members
 
 let state_has_substates (st : Ast.def_state) =
   List.exists
-    (fun ann ->
+    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_def_state _ -> true
+      | Ast.Def_state _ -> true
       | _ -> false)
-    st.state_members
+    st.members
 
 let collect_substates (st : Ast.def_state) =
   List.filter_map
-    (fun ann ->
+    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_def_state sub -> Some sub
+      | Ast.Def_state sub -> Some sub
       | _ -> None)
-    st.state_members
+    st.members
 
 let collect_sm_states members =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_state st -> Some st
+      | Ast.Def_state st -> Some st
       | _ -> None)
     members

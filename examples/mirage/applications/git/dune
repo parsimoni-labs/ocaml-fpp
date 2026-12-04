@@ -1,4 +1,22 @@
 (cram
+ (runtest_alias false)
+ (alias run-unikernels)
  (enabled_if
   (= %{env:CI=false} false))
  (deps unix/main.exe))
+
+(library
+ (name example_git)
+ (wrapped false)
+ (libraries
+  lwt
+  mirage-ptime
+  fmt
+  cmdliner
+  git
+  git-unix
+  ptime
+  mimic
+  happy-eyeballs-lwt
+  fpath
+  git.nss.git))

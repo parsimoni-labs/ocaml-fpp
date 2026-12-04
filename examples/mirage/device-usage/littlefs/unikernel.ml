@@ -1,4 +1,5 @@
 open Lwt.Infix
+module Log = (val Logs.src_log Logs.default : Logs.LOG)
 
 let identity x = x
 
@@ -21,5 +22,5 @@ module Make (Store : Mirage_kv.RW) = struct
     >|= Result.map_error (Fmt.str "%a" Store.pp_error)
     >|= Result.fold ~ok:identity ~error:failwith
     >|= fun str ->
-    Logs.info (fun m -> m "foo: @[<hov>%a@]" (Hxd_string.pp Hxd.default) str)
+    Log.info (fun m -> m "foo: @[<hov>%a@]" (Hxd_string.pp Hxd.default) str)
 end

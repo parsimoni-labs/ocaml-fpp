@@ -1,0 +1,8 @@
+; Under flambda, a dependency installed without its .cmx files (the
+; backend of mirage-bootvar) raises warning 58 in each unikernel that links
+; it, and our code cannot change that.
+
+(env
+ (_
+  (flags
+   (:standard -w -58))))

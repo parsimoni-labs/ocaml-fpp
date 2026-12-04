@@ -16,27 +16,26 @@ let node_id prefix name = match prefix with "" -> name | p -> p ^ "." ^ name
 let raw_target (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ -> Ast.qual_ident_to_string qi.data
+  | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
 
 let collect_ids members =
   let ids = ref SSet.empty in
   let rec from_state ~prefix (st : Ast.def_state) =
-    let id = node_id prefix st.state_name.data in
+    let id = node_id prefix st.name.data in
     ids := SSet.add id !ids;
     List.iter
-      (fun ann ->
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.State_def_state sub -> from_state ~prefix:id sub
-        | Ast.State_def_choice c ->
-            ids := SSet.add (node_id id c.choice_name.data) !ids
+        | Ast.Def_state sub -> from_state ~prefix:id sub
+        | Ast.Def_choice c -> ids := SSet.add (node_id id c.name.data) !ids
         | _ -> ())
-      st.state_members
+      st.members
   in
   List.iter
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Sm_def_state st -> from_state ~prefix:"" st
-      | Ast.Sm_def_choice c -> ids := SSet.add c.choice_name.data !ids
+      | Ast.Def_state st -> from_state ~prefix:"" st
+      | Ast.Def_choice c -> ids := SSet.add c.name.data !ids
       | _ -> ())
     members;
   !ids
@@ -74,13 +73,13 @@ let escape_html s =
 (* ── Label formatting ─────────────────────────────────────────────── *)
 
 let actions_of_transition (tr : Ast.spec_state_transition) =
-  match tr.st_action with
+  match tr.action with
   | Ast.Transition te ->
-      List.map (fun (a : Ast.ident Ast.node) -> a.data) te.data.trans_actions
+      List.map (fun (a : Ast.ident Ast.node) -> a.data) te.data.actions
   | Ast.Do acts -> List.map (fun (a : Ast.ident Ast.node) -> a.data) acts
 
 let actions_of_trans_expr (te : Ast.transition_expr) =
-  List.map (fun (a : Ast.ident Ast.node) -> a.data) te.trans_actions
+  List.map (fun (a : Ast.ident Ast.node) -> a.data) te.actions
 
 (** Build a unified HTML edge label. Components are omitted when empty. The
     signal is bold; all parts appear on a single line: [<b>x</b> [ y ] / z]. *)
@@ -139,7 +138,7 @@ let action_names members tag =
       | m when tag m ->
           let acts =
             match m with
-            | Ast.State_entry acts | Ast.State_exit acts ->
+            | Ast.Entry acts | Ast.Exit acts ->
                 List.map (fun (a : Ast.ident Ast.node) -> a.data) acts
             | _ -> []
           in
@@ -148,21 +147,17 @@ let action_names members tag =
     members
   |> List.concat
 
-let state_annotations st =
+let state_annotations (st : Ast.def_state) =
   let entry =
     let acts =
-      action_names st.Ast.state_members (function
-        | Ast.State_entry _ -> true
-        | _ -> false)
+      action_names st.Ast.members (function Ast.Entry _ -> true | _ -> false)
     in
     if acts = [] then []
     else [ "<b>entry</b> / " ^ String.concat ", " (List.map escape_html acts) ]
   in
   let exit_ =
     let acts =
-      action_names st.Ast.state_members (function
-        | Ast.State_exit _ -> true
-        | _ -> false)
+      action_names st.Ast.members (function Ast.Exit _ -> true | _ -> false)
     in
     if acts = [] then []
     else [ "<b>exit</b> / " ^ String.concat ", " (List.map escape_html acts) ]
@@ -172,31 +167,29 @@ let state_annotations st =
 (** Build an HTML table label for a state with entry/exit actions. *)
 let html_state_label name extras =
   let buf = Buffer.create 128 in
-  Buffer.add_string buf
+  let ppf = Fmt.with_buffer buf in
+  Fmt.pf ppf
     {|<<table border="0" cellborder="0" cellspacing="0" cellpadding="4">|};
-  Buffer.add_string buf (Fmt.str {|<tr><td>%s</td></tr>|} (escape_html name));
-  Buffer.add_string buf {|<tr><td height="2"></td></tr><HR/>|};
+  Fmt.pf ppf {|<tr><td>%s</td></tr>|} (escape_html name);
+  Fmt.pf ppf {|<tr><td height="2"></td></tr><HR/>|};
   List.iter
-    (fun line ->
-      Buffer.add_string buf
-        (Fmt.str
-           {|<tr><td align="left"><font point-size="9">%s</font></td></tr>|}
-           line))
+    (Fmt.pf ppf
+       {|<tr><td align="left"><font point-size="9">%s</font></td></tr>|})
     extras;
-  Buffer.add_string buf {|</table>>|};
+  Fmt.pf ppf {|</table>>|};
+  Fmt.flush ppf ();
   Buffer.contents buf
 
 let emit_leaf ppf ~ind ~prefix (st : Ast.def_state) =
-  let id = node_id prefix st.state_name.data in
+  let id = node_id prefix st.name.data in
   let extras = state_annotations st in
   indent ppf ind;
   if extras = [] then
     Fmt.pf ppf
       {|"%s" [shape=box style="rounded,filled" fillcolor="#e8f0fe" color="#4285f4" fontcolor="#1a1a2e" label="%s"];@.|}
-      (escape_dot id)
-      (escape_dot st.state_name.data)
+      (escape_dot id) (escape_dot st.name.data)
   else
-    let label = html_state_label st.state_name.data extras in
+    let label = html_state_label st.name.data extras in
     Fmt.pf ppf
       {|"%s" [shape=box style="rounded,filled" fillcolor="#e8f0fe" color="#4285f4" fontcolor="#1a1a2e" label=%s];@.|}
       (escape_dot id) label
@@ -204,38 +197,37 @@ let emit_leaf ppf ~ind ~prefix (st : Ast.def_state) =
 (* ── Choice nodes ─────────────────────────────────────────────────── *)
 
 let emit_choice_node ppf ids ~ind ~prefix (c : Ast.def_choice) =
-  let id = node_id prefix c.choice_name.data in
+  let id = node_id prefix c.name.data in
   indent ppf ind;
   Fmt.pf ppf
     {|"%s" [shape=diamond style=filled fillcolor="#fff8e1" color="#f9ab00" fontcolor="#1a1a2e" label="%s"];@.|}
-    (escape_dot id)
-    (escape_dot c.choice_name.data);
+    (escape_dot id) (escape_dot c.name.data);
   List.iter
     (fun cm ->
       match cm with
-      | Ast.Choice_if (guard_opt, te) ->
+      | Ast.If (guard_opt, te) ->
           let guard_str =
             match guard_opt with
             | Some (g : Ast.ident Ast.node) -> Some g.data
             | None -> Some "true"
           in
-          let target = resolve_target ids ~prefix te.data.trans_target in
+          let target = resolve_target ids ~prefix te.data.target in
           let acts = actions_of_trans_expr te.data in
           add_edge id target (edge_label "" guard_str acts)
-      | Ast.Choice_else te ->
-          let target = resolve_target ids ~prefix te.data.trans_target in
+      | Ast.Else te ->
+          let target = resolve_target ids ~prefix te.data.target in
           let acts = actions_of_trans_expr te.data in
           add_edge id target (edge_label "else" None acts))
-    c.choice_members
+    c.members
 
 (* ── State nodes ──────────────────────────────────────────────────── *)
 
 let rec emit_composite ppf ids ~depth ~prefix (st : Ast.def_state) =
-  let id = node_id prefix st.state_name.data in
+  let id = node_id prefix st.name.data in
   indent ppf depth;
   Fmt.pf ppf {|subgraph "cluster_%s" {@.|} (escape_dot id);
   indent ppf (depth + 1);
-  Fmt.pf ppf {|label="%s";@.|} (escape_dot st.state_name.data);
+  Fmt.pf ppf {|label="%s";@.|} (escape_dot st.name.data);
   indent ppf (depth + 1);
   Fmt.pf ppf {|style="rounded,filled";@.|};
   indent ppf (depth + 1);
@@ -246,31 +238,31 @@ let rec emit_composite ppf ids ~depth ~prefix (st : Ast.def_state) =
   Fmt.pf ppf {|fontname="Helvetica";@.|};
   (* Child nodes *)
   List.iter
-    (fun ann ->
+    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_def_state sub ->
+      | Ast.Def_state sub ->
           emit_state_node ppf ids ~depth:(depth + 1) ~prefix:id sub
-      | Ast.State_def_choice c ->
+      | Ast.Def_choice c ->
           emit_choice_node ppf ids ~ind:(depth + 1) ~prefix:id c
       | _ -> ())
-    st.state_members;
+    st.members;
   (* Initial transition inside composite *)
   List.iter
-    (fun ann ->
+    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_initial te ->
-          let target = resolve_target ids ~prefix:id te.data.trans_target in
+      | Ast.Initial te ->
+          let target = resolve_target ids ~prefix:id te.data.target in
           let acts = actions_of_trans_expr te.data in
           let init_id = id ^ ".__init__" in
           emit_initial ppf ~ind:(depth + 1) init_id;
           add_edge init_id target (edge_label "" None acts)
       | _ -> ())
-    st.state_members;
+    st.members;
   indent ppf depth;
   Fmt.pf ppf "}@."
 
 and emit_state_node ppf ids ~depth ~prefix (st : Ast.def_state) =
-  let id = node_id prefix st.state_name.data in
+  let id = node_id prefix st.name.data in
   if Check_env.state_has_substates st then
     emit_composite ppf ids ~depth ~prefix st
   else emit_leaf ppf ~ind:depth ~prefix st;
@@ -278,19 +270,19 @@ and emit_state_node ppf ids ~depth ~prefix (st : Ast.def_state) =
   List.iter
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.State_transition tr -> (
-          let signal = tr.st_signal.data in
+      | Ast.Transition tr -> (
+          let signal = tr.signal.data in
           let guard =
-            match tr.st_guard with Some g -> Some g.data | None -> None
+            match tr.guard with Some g -> Some g.data | None -> None
           in
           let acts = actions_of_transition tr in
-          match tr.st_action with
+          match tr.action with
           | Ast.Transition te ->
-              let target = resolve_target ids ~prefix te.data.trans_target in
+              let target = resolve_target ids ~prefix te.data.target in
               add_edge id target (edge_label signal guard acts)
           | Ast.Do _ -> add_edge id id (edge_label signal guard acts))
       | _ -> ())
-    st.state_members
+    st.members
 
 (* ── Topology rendering ────────────────────────────────────────────── *)
 
@@ -328,36 +320,38 @@ let import_names (topo : Ast.def_topology) =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Topo_spec_top_import qi -> (
+      | Ast.Top_import qi -> (
           match qi.data with
           | Ast.Unqualified id -> Some id.data
-          | Ast.Qualified _ -> Some (Ast.qual_ident_to_string qi.data))
+          | Ast.Qualified _ -> Some (Ast.string_of_qual_ident qi.data))
       | _ -> None)
-    topo.Ast.topo_members
+    topo.Ast.members
 
 (** Collect public instance names from a sub-topology (after flattening). *)
 let sub_topology_instances tu name =
   let topos = Gen_ml.collect_topologies tu in
-  match List.find_opt (fun t -> t.Ast.topo_name.data = name) topos with
+  match
+    List.find_opt (fun (t : Ast.def_topology) -> t.Ast.name.data = name) topos
+  with
   | None -> SSet.empty
   | Some sub ->
       let flat = Gen_ml.flatten_topology tu sub in
       List.fold_left
         (fun acc ann ->
           match (Ast.unannotate ann).Ast.data with
-          | Ast.Topo_spec_comp_instance ci -> (
-              match ci.ci_instance.data with
+          | Ast.Comp_instance ci -> (
+              match ci.instance.data with
               | Ast.Unqualified id -> SSet.add id.data acc
               | Ast.Qualified _ ->
-                  SSet.add (Ast.qual_ident_to_string ci.ci_instance.data) acc)
+                  SSet.add (Ast.string_of_qual_ident ci.instance.data) acc)
           | _ -> acc)
-        SSet.empty flat.Ast.topo_members
+        SSet.empty flat.Ast.members
 
 let connected_instances connections =
   List.fold_left
     (fun acc (conn : Ast.connection) ->
-      let from = Gen_ml.pid_inst_name conn.conn_from_port.data in
-      let to_ = Gen_ml.pid_inst_name conn.conn_to_port.data in
+      let from = Gen_ml.pid_inst_name conn.from_port.data in
+      let to_ = Gen_ml.pid_inst_name conn.to_port.data in
       SSet.add from (SSet.add to_ acc))
     SSet.empty connections
 
@@ -375,8 +369,8 @@ let pp_import_cluster ppf instances connected inst_import imp_name =
     Fmt.pf ppf {|    color="#5f6368";@.|};
     Fmt.pf ppf {|    fontname="Helvetica";@.|};
     List.iter
-      (fun (n, _inst, comp) ->
-        emit_instance ppf ~ind:2 n comp.Ast.comp_name.data comp.comp_kind)
+      (fun (n, _inst, (comp : Ast.def_component)) ->
+        emit_instance ppf ~ind:2 n comp.Ast.name.data comp.kind)
       imp_instances;
     Fmt.pf ppf "  }@."
   end
@@ -384,19 +378,19 @@ let pp_import_cluster ppf instances connected inst_import imp_name =
 let add_connection_edges connections =
   List.iter
     (fun (conn : Ast.connection) ->
-      let from_inst = Gen_ml.pid_inst_name conn.conn_from_port.data in
-      let to_inst = Gen_ml.pid_inst_name conn.conn_to_port.data in
-      let from_port = conn.conn_from_port.data.pid_port.data in
-      let to_port = conn.conn_to_port.data.pid_port.data in
+      let from_inst = Gen_ml.pid_inst_name conn.from_port.data in
+      let to_inst = Gen_ml.pid_inst_name conn.to_port.data in
+      let from_port = conn.from_port.data.port.data in
+      let to_port = conn.to_port.data.port.data in
       add_edge from_inst to_inst
         (Fmt.str "%s → %s" (escape_html from_port) (escape_html to_port)))
     connections
 
 let emit_top_level_instances ppf instances connected inst_import =
   List.iter
-    (fun (n, _inst, comp) ->
+    (fun (n, _inst, (comp : Ast.def_component)) ->
       if inst_import n = None && SSet.mem n connected then
-        emit_instance ppf ~ind:1 n comp.Ast.comp_name.data comp.comp_kind)
+        emit_instance ppf ~ind:1 n comp.Ast.name.data comp.kind)
     instances
 
 let emit_topology_edges ppf =
@@ -420,7 +414,7 @@ let pp_topology tu ppf (topo : Ast.def_topology) =
   let connections = Gen_ml.all_connections groups in
   let connected = connected_instances connections in
   edges := [];
-  pp_topo_preamble ppf topo.Ast.topo_name.data;
+  pp_topo_preamble ppf topo.Ast.name.data;
   let inst_import name =
     List.find_map
       (fun (imp, set) -> if SSet.mem name set then Some imp else None)
@@ -435,24 +429,23 @@ let pp_topology tu ppf (topo : Ast.def_topology) =
 (* ── Public API ────────────────────────────────────────────────────── *)
 
 let pp ppf (sm : Ast.def_state_machine) =
-  match sm.sm_members with
+  match sm.members with
   | None -> ()
   | Some members ->
-      let name = sm.sm_name.data in
+      let name = sm.name.data in
       let ids = collect_ids members in
       edges := [];
       pp_preamble ppf name;
       List.iter
         (fun ann ->
           match (Ast.unannotate ann).Ast.data with
-          | Ast.Sm_initial te ->
-              let target = resolve_target ids ~prefix:"" te.data.trans_target in
+          | Ast.Initial te ->
+              let target = resolve_target ids ~prefix:"" te.data.target in
               let acts = actions_of_trans_expr te.data in
               emit_initial ppf ~ind:1 "__init__";
               add_edge "__init__" target (edge_label "" None acts)
-          | Ast.Sm_def_state st ->
-              emit_state_node ppf ids ~depth:1 ~prefix:"" st
-          | Ast.Sm_def_choice c -> emit_choice_node ppf ids ~ind:1 ~prefix:"" c
+          | Ast.Def_state st -> emit_state_node ppf ids ~depth:1 ~prefix:"" st
+          | Ast.Def_choice c -> emit_choice_node ppf ids ~ind:1 ~prefix:"" c
           | _ -> ())
         members;
       (* All edges at top level *)

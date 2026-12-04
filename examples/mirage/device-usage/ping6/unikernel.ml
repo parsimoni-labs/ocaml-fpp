@@ -1,4 +1,5 @@
 open Lwt.Infix
+module Log = (val Logs.src_log Logs.default : Logs.LOG)
 
 module Main
     (N : Mirage_net.S)
@@ -7,25 +8,25 @@ module Main
 struct
   let start n e i =
     let handler s ~src ~dst _data =
-      Logs.warn (fun m -> m "%a > %a %s" Ipaddr.V6.pp src Ipaddr.V6.pp dst s);
+      Log.warn (fun m -> m "%a > %a %s" Ipaddr.V6.pp src Ipaddr.V6.pp dst s);
       Lwt.return_unit
     in
     N.listen n ~header_size:Ethernet.Packet.sizeof_ethernet
       (E.input
          ~arpv4:(fun _ ->
-           Logs.err (fun m -> m "ARP4");
+           Log.err (fun m -> m "ARP4");
            Lwt.return_unit)
          ~ipv4:(fun _ ->
-           Logs.err (fun m -> m "IP4");
+           Log.err (fun m -> m "IP4");
            Lwt.return_unit)
          ~ipv6:
            (I.input ~tcp:(handler "TCP") ~udp:(handler "UDP")
               ~default:(fun ~proto ~src:_ ~dst:_ _data ->
-                Logs.err (fun m -> m "%d DEFAULT" proto);
+                Log.err (fun m -> m "%d DEFAULT" proto);
                 Lwt.return_unit)
               i)
          e)
     >|= function
-    | Result.Ok () -> Logs.info (fun m -> m "done!")
-    | Result.Error _ -> Logs.err (fun m -> m "ipv6 ping failed!")
+    | Result.Ok () -> Log.info (fun m -> m "done!")
+    | Result.Error _ -> Log.err (fun m -> m "ipv6 ping failed!")
 end

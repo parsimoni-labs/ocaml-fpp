@@ -6,16 +6,17 @@
 
     {1:kinds Symbol kinds} *)
 
+(** The kind of a symbol in the TU namespace. *)
 type symbol_kind =
-  | Sk_type
-  | Sk_constant
-  | Sk_port
-  | Sk_component
-  | Sk_instance
-  | Sk_topology
-  | Sk_state_machine
-  | Sk_module
-  | Sk_interface  (** The kind of a symbol in the TU namespace. *)
+  | Type
+  | Constant
+  | Port
+  | Component
+  | Instance
+  | Topology
+  | State_machine
+  | Module
+  | Interface
 
 val string_of_symbol_kind : symbol_kind -> string
 (** [string_of_symbol_kind k] is the human-readable name of [k]. *)
@@ -71,10 +72,9 @@ val find :
 (** [find env field qi] is the definition of [qi] in the maps that [field]
     selects, with the environment to resolve the names that it uses. *)
 
-val find_symbol :
-  ?want:symbol_kind list -> tu_env -> Ast.qual_ident -> symbol option
-(** [find_symbol ~want env qi] is the innermost definition of [qi] whose kind is
-    in [want], or else its innermost definition. *)
+val symbol : ?want:symbol_kind list -> tu_env -> Ast.qual_ident -> symbol option
+(** [symbol ~want env qi] is the innermost definition of [qi] whose kind is in
+    [want], or else its innermost definition. *)
 
 val resolve_symbol :
   ?want:symbol_kind list ->
@@ -82,7 +82,7 @@ val resolve_symbol :
   Ast.qual_ident ->
   (symbol_kind * Ast.loc) option
 (** [resolve_symbol ~want env qi] is the kind and location of
-    {!find_symbol}[ ~want env qi]. *)
+    {!symbol}[ ~want env qi]. *)
 
 val check_symbol_as_type :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
@@ -124,14 +124,15 @@ val check_type_name :
 
 (** {1:eval Expression evaluation} *)
 
+(** The value of a constant expression. *)
 type eval_result =
-  | Val_int of int
-  | Val_float of float
-  | Val_string of string
-  | Val_bool of bool
-  | Val_array of eval_result list
-  | Val_struct of (string * eval_result) list
-  | Val_unknown  (** Result of constant expression evaluation. *)
+  | Int of int
+  | Float of float
+  | String of string
+  | Bool of bool
+  | Array of eval_result list
+  | Struct of (string * eval_result) list
+  | Unknown  (** A value that cannot be computed. *)
 
 val eval_expr :
   scope:string ->
@@ -202,13 +203,11 @@ val is_float_type_resolved : tu_env -> Ast.type_name Ast.node -> bool
 val count_format_repls : string -> int
 (** [count_format_repls s] counts the number of replacement fields in [s]. *)
 
+(** The kind of a format specifier. *)
 type format_spec_kind =
-  | Fmt_default
-  | Fmt_integer
-  | Fmt_float of int option
-      (** Format specifier kind: default (['{}'] — any numeric), integer (['d'],
-          ['x'], ['o']), or float (['e'], ['f'], ['g'], optionally with
-          precision). *)
+  | Default  (** [{}], for any numeric type. *)
+  | Integer  (** [d], [x] or [o]. *)
+  | Float of int option  (** [e], [f] or [g], with an optional precision. *)
 
 val extract_format_spec : string -> format_spec_kind
 (** [extract_format_spec fmt] returns the kind of the first format specifier

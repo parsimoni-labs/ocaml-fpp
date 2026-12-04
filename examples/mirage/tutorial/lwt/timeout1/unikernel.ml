@@ -1,4 +1,5 @@
 open Lwt.Infix
+module Log = (val Logs.src_log Logs.default : Logs.LOG)
 
 let timeout delay t =
   Mirage_sleep.ns delay >>= fun () ->
@@ -15,5 +16,5 @@ let start () =
     Mirage_sleep.ns (Duration.of_ms r) >|= fun () -> "Heads"
   in
   timeout (Duration.of_sec 2) t >|= function
-  | None -> Logs.info (fun m -> m "Cancelled")
-  | Some v -> Logs.info (fun m -> m "Returned %S" v)
+  | None -> Log.info (fun m -> m "Cancelled")
+  | Some v -> Log.info (fun m -> m "Returned %S" v)

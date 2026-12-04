@@ -1,2 +1,9 @@
 (cram
+ (runtest_alias false)
+ (alias run-unikernels)
  (deps unix/main.exe))
+
+(library
+ (name example_heads1)
+ (wrapped false)
+ (libraries lwt duration logs mirage-sleep))

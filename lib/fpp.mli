@@ -11,9 +11,15 @@
     {2 Example}
 
     {[
-      let tu = Fpp.parse_file "Led.fpp" in
-      let comp = Fpp.component tu in
-      Printf.printf "Component: %s\n" (Ast.unnode comp.comp_name)
+    let tu =
+      Fpp.parse_string
+        {|port Toggle
+            passive component Led {
+              sync input port toggle: Toggle
+            }|}
+
+    let comp = Fpp.component tu
+    let () = assert (Fpp.Ast.unnode comp.name = "Led")
     ]} *)
 
 module Ast = Ast
@@ -64,8 +70,8 @@ val component_namespace : Ast.translation_unit -> Ast.def_component -> string
     i.e., the "::" separated parent module path. Returns "" if at top level. *)
 
 val require_components : Ast.translation_unit -> Ast.def_component list
-(** [require_components tu] is all components in [tu], raising [Parse_error] if
-    none. *)
+(** [require_components tu] is all components in [tu].
+    @raise Parse_error if there is none. *)
 
 val component : ?name:string -> Ast.translation_unit -> Ast.def_component
 (** [component ?name tu] is the component named [name] in [tu], or the only one.
@@ -103,6 +109,44 @@ val flatten : Ast.translation_unit -> (string * connection list) list
     once the topologies that it contains are expanded into it and its patterns
     into connections, as [fpp-to-layout] lays them out. *)
 
+(** {2:queues Message queues} *)
+
+type async_kind = Topology.async_kind =
+  | Port  (** An asynchronous input port, general or special. *)
+  | Command  (** An asynchronous command. *)
+  | Internal  (** An internal port. *)
+  | State_machine  (** A state machine instance. *)
+
+type async_input = Topology.async_input = {
+  kind : async_kind;
+  name : string;  (** The port, command or state machine instance. *)
+  port : string option;
+      (** The input port its messages arrive on: {!field-name} for a port, the
+          command receive port for a command, [None] for the others, which the
+          component sends to itself. *)
+  size : int option;  (** The number of ports, [None] if it is not known. *)
+  priority : int option;  (** The priority, if one is given. *)
+  queue_full : Ast.queue_full;
+      (** What a full queue does: [Assert] if nothing is given. *)
+}
+(** An input that puts a message on its component's queue. *)
+
+type queue = Topology.queue = {
+  instance : string;  (** The instance, by full name. *)
+  component : string;  (** Its component, by full name. *)
+  component_kind : Ast.component_kind;
+  queue_size : int option;
+      (** The [queue size] of the instance, [None] if it has none or if it is
+          not a constant. *)
+  inputs : async_input list;  (** In the order of the component. *)
+}
+(** The queue of an active or queued component instance. *)
+
+val queues : Ast.translation_unit -> (string * queue list) list
+(** [queues tu] is each topology of [tu], by full name, with the queue of each
+    active or queued instance once the topology is expanded, as {!flatten}
+    expands it. Sizes, priorities and queue sizes are evaluated. *)
+
 val instances : Ast.translation_unit -> Ast.def_component_instance list
 (** [instances tu] is all component instance definitions in [tu]. *)
 
@@ -123,17 +167,17 @@ val state_machines : Ast.translation_unit -> Ast.def_state_machine list
 
 (** {1 AST Helpers} *)
 
-val type_to_string : Ast.type_name -> string
-(** [type_to_string t] is the string representation of FPP type [t]. *)
+val string_of_type : Ast.type_name -> string
+(** [string_of_type t] is the string representation of FPP type [t]. *)
 
-val expr_to_int : Ast.expr -> int option
-(** [expr_to_int e] is the integer value of literal expression [e], if any. *)
+val int_of_expr : Ast.expr -> int option
+(** [int_of_expr e] is the integer value of literal expression [e], if any. *)
 
-val expr_to_string : Ast.expr -> string
-(** [expr_to_string e] is the string representation of expression [e]. *)
+val string_of_expr : Ast.expr -> string
+(** [string_of_expr e] is the string representation of expression [e]. *)
 
-val qual_ident_to_string : Ast.qual_ident -> string
-(** [qual_ident_to_string q] is qualified identifier [q] as a dotted string. *)
+val string_of_qual_ident : Ast.qual_ident -> string
+(** [string_of_qual_ident q] is qualified identifier [q] as a dotted string. *)
 
 (** {1 Component Member Extractors} *)
 

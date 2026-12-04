@@ -1,0 +1,76 @@
+open Cmdliner
+open Console
+
+let setup_t =
+  let setup style_renderer = Console_tty.setup ?style_renderer () in
+  Term.(const setup $ Fmt_cli.style_renderer ())
+
+let mark role glyph ppf () =
+  View.pp ppf (View.role role (View.styled Style.bold (View.text glyph)))
+
+let pp_ok = mark `Succeeded "✓"
+let pp_err = mark `Failed "✗"
+let pp_warn = mark `Warning "!"
+
+let write_file path text =
+  let oc = open_out path in
+  Fun.protect
+    ~finally:(fun () -> close_out oc)
+    (fun () -> output_string oc text)
+
+let files_t ~doc = Arg.(non_empty & pos_all file [] & info [] ~docv:"FILE" ~doc)
+
+let output_t ~doc =
+  Arg.(
+    value & opt (some string) None & info [ "o"; "output" ] ~doc ~docv:"FILE")
+
+let sm_name_t =
+  Arg.(
+    value
+    & opt (some string) None
+    & info [ "sm" ] ~docv:"NAME"
+        ~doc:"Only output the state machine named $(docv).")
+
+let topology_name_t =
+  Arg.(
+    value
+    & opt (some string) None
+    & info [ "topology" ] ~docv:"NAME"
+        ~doc:"Only output the topology named $(docv).")
+
+let parse_files files =
+  let tus = ref [] in
+  let ok = ref true in
+  List.iter
+    (fun file ->
+      match Fpp.parse_file file with
+      | tu -> tus := (file, tu) :: !tus
+      | exception Fpp.Parse_error e ->
+          Fmt.epr "%a %a@." pp_err () Fpp.pp_error e;
+          ok := false)
+    files;
+  if not !ok then None else Some (List.rev !tus)
+
+let merge per_file =
+  let members =
+    List.concat_map
+      (fun (_, (tu : Fpp.Ast.translation_unit)) -> tu.tu_members)
+      per_file
+  in
+  { Fpp.Ast.tu_members = members }
+
+let state_machines ~name tu =
+  let sms = Fpp.state_machines tu in
+  match name with
+  | None -> sms
+  | Some name ->
+      List.filter
+        (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data = name)
+        sms
+
+let topologies ~name tu =
+  let topos = Fpp.topologies tu in
+  match name with
+  | None -> topos
+  | Some name ->
+      List.filter (fun (t : Fpp.Ast.def_topology) -> t.name.data = name) topos

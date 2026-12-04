@@ -1,9 +1,3 @@
-(copy_files ../unikernel.ml)
-
-(copy_files ../server.ml)
-
-(copy_files ../connect.ml)
-
 (rule
  (targets certs_data.ml certs_data.mli)
  (deps
@@ -29,7 +23,7 @@
 
 (executable
  (name main)
- (modules main unikernel server connect certs_data keys_data)
+ (modules main certs_data keys_data)
  (libraries
   lwt
   lwt.unix
@@ -43,21 +37,16 @@
   mirage-crypto-rng
   mirage-sleep.unix
   mirage-mtime.unix
-  mirage-ptime
   mirage-ptime.unix
   logs
   fmt
   cmdliner
   ipaddr
-  uri
   adapters
   tcpip
   tcpip.stack-socket
-  conduit-mirage
-  cohttp-mirage
   tls-mirage
   x509
-  ca-certs-nss
   mimic
   mimic-happy-eyeballs
   happy-eyeballs-mirage
@@ -65,19 +54,20 @@
   paf
   paf.mirage
   paf.alpn
+  h1
   h2
-  httpaf
   digestif
-  hxd.core
-  hxd.string
-  base64
-  base64.rfc2045
-  rresult
   mirage-kv
   mirage-kv-mem
   cstruct
   bigstringaf
-  sexplib0))
+  ptime
+  tls
+  domain-name
+  mirage-flow
+  tcpip.tcpv4v6-socket
+  tcpip.udpv4v6-socket
+  example_http))
 
 (alias
  (name runtest)

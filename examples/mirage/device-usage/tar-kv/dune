@@ -1,2 +1,9 @@
 (cram
+ (runtest_alias false)
+ (alias run-unikernels)
  (deps unix/main.exe))
+
+(library
+ (name example_tar_kv)
+ (wrapped false)
+ (libraries lwt logs mirage-kv))

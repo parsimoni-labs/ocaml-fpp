@@ -1,2 +1,9 @@
 (cram
+ (runtest_alias false)
+ (alias run-unikernels)
  (deps unix/main.exe))
+
+(library
+ (name example_clock)
+ (wrapped false)
+ (libraries lwt duration mirage-ptime logs ptime mirage-sleep mirage-mtime))

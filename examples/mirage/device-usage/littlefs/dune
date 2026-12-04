@@ -1,2 +1,9 @@
 (cram
+ (runtest_alias false)
+ (alias run-unikernels)
  (deps unix/main.exe))
+
+(library
+ (name example_littlefs)
+ (wrapped false)
+ (libraries lwt logs fmt cmdliner mirage-kv hxd.core hxd.string))

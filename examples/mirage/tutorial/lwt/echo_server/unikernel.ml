@@ -1,4 +1,5 @@
 open Lwt.Infix
+module Log = (val Logs.src_log Logs.default : Logs.LOG)
 
 let generate n = Mirage_crypto_rng.generate n
 
@@ -11,7 +12,7 @@ let start () =
     | 0 -> Lwt.return ()
     | n ->
         read_line () >>= fun s ->
-        Logs.info (fun m -> m "%s" s);
+        Log.info (fun m -> m "%s" s);
         echo_server (n - 1)
   in
   echo_server 10

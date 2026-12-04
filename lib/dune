@@ -15,6 +15,10 @@
   check_topo
   topology))
 
+(mdx
+ (files fpp.mli fpv.mli)
+ (libraries fpp fmt))
+
 (ocamllex lexer)
 
 (menhir

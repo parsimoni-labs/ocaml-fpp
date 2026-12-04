@@ -1,5 +1,3 @@
-(copy_files ../unikernel.ml)
-
 (rule
  (targets static_t.ml static_t.mli)
  (deps
@@ -18,10 +16,9 @@
 
 (executable
  (name main)
- (modules main unikernel static_t)
+ (modules main static_t)
  (libraries
   lwt
-  lwt.unix
   duration
   mirage-runtime
   mirage-bootvar
@@ -32,13 +29,14 @@
   mirage-crypto-rng
   mirage-sleep.unix
   mirage-mtime.unix
-  mirage-ptime
   mirage-ptime.unix
   logs
   fmt
   cmdliner
   mirage-kv
-  mirage-kv-mem))
+  mirage-kv-mem
+  ptime
+  example_docteur))
 
 (alias
  (name runtest)

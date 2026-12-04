@@ -1,5 +1,3 @@
-(copy_files ../unikernel.ml)
-
 (rule
  (mode promote)
  (targets main.ml main.mli)
@@ -11,7 +9,6 @@
 
 (library
  (name hello_hvt)
- (modules main unikernel)
  (libraries
   lwt
   duration
@@ -24,10 +21,10 @@
   mirage-crypto-rng
   mirage-sleep.solo5
   mirage-mtime.solo5
-  mirage-ptime
   mirage-ptime.solo5
   logs
-  fmt))
+  fmt
+  example_hello))
 
 (alias
  (name runtest)

@@ -16,12 +16,23 @@ depends: [
   "menhir" {>= "20180523"}
   "menhirLib"
   "cmdliner" {>= "2.1.0"}
-  "logs"
   "console"
   "conf-graphviz"
   "alcotest" {with-test}
+  "mdx" {with-test}
   "memtrace" {with-test}
+  "logs" {with-test}
   "lwt" {with-test}
+  "base-unix" {with-test}
+  "h1" {with-test}
+  "tls" {with-test}
+  "optint" {with-test}
+  "mirage-net" {with-test}
+  "mirage-crypto" {with-test}
+  "fpath" {with-test}
+  "domain-name" {with-test}
+  "h2" {with-test & >= "0.13.0"}
+  "bigstringaf" {with-test}
   "cstruct" {with-test}
   "macaddr" {with-test}
   "mirage-block" {with-test}
@@ -36,11 +47,11 @@ depends: [
   "mirage-kv-mem" {with-test}
   "happy-eyeballs-mirage" {with-test}
   "dns-client-mirage" {with-test}
-  "mirage-runtime" {with-test}
-  "mirage-bootvar" {with-test}
+  "mirage-runtime" {with-test & >= "4.10.0"}
+  "mirage-bootvar" {with-test & >= "1.0.1"}
   "cmdliner-stdlib" {with-test}
   "mirage-logs" {with-test}
-  "mirage-unix" {with-test}
+  "mirage-unix" {with-test & >= "5.0.0"}
   "mirage-crypto-rng-mirage" {>= "2.0.0" & with-test}
   "mirage-crypto-rng" {>= "2.0.0" & with-test}
   "duration" {with-test}
@@ -78,7 +89,7 @@ depends: [
   "cohttp" {with-test}
   "cohttp-lwt" {with-test}
   "base64" {with-test}
-  "checkseum" {with-test}
+  "checkseum" {with-test & >= "0.4.0"}
   "httpaf" {with-test}
   "ohex" {with-test}
   "rresult" {with-test}

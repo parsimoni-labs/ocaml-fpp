@@ -1,2 +1,9 @@
 (cram
+ (runtest_alias false)
+ (alias run-unikernels)
  (deps unix/main.exe))
+
+(library
+ (name example_timeout1)
+ (wrapped false)
+ (libraries lwt duration mirage-crypto-rng logs randomconv mirage-sleep))

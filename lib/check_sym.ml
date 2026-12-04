@@ -21,13 +21,13 @@ let resolve_in ~want ~tu_env ~root_env (qi : Ast.qual_ident Ast.node) =
 
 let check_as_type_with_root ~scope tu_env root_env
     (qi : Ast.qual_ident Ast.node) =
-  match resolve_in ~want:[ Sk_type ] ~tu_env ~root_env qi with
-  | Some (Sk_type, _) -> []
+  match resolve_in ~want:[ Type ] ~tu_env ~root_env qi with
+  | Some (Type, _) -> []
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a type"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -35,19 +35,19 @@ let check_as_type_with_root ~scope tu_env root_env
 
 let check_as_constant_with_root ~scope tu_env root_env
     (qi : Ast.qual_ident Ast.node) =
-  match resolve_in ~want:[ Sk_constant ] ~tu_env ~root_env qi with
-  | Some (Sk_constant, _) -> []
-  | Some (Sk_type, _) ->
+  match resolve_in ~want:[ Constant ] ~tu_env ~root_env qi with
+  | Some (Constant, _) -> []
+  | Some (Type, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is a type, not a constant"
-             (Ast.qual_ident_to_string qi.data));
+             (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a constant"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -55,13 +55,13 @@ let check_as_constant_with_root ~scope tu_env root_env
 
 let check_as_component_with_root ~scope tu_env root_env
     (qi : Ast.qual_ident Ast.node) =
-  match resolve_in ~want:[ Sk_component ] ~tu_env ~root_env qi with
-  | Some (Sk_component, _) -> []
+  match resolve_in ~want:[ Component ] ~tu_env ~root_env qi with
+  | Some (Component, _) -> []
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
           (Fmt.str "'%s' is %s %s, not a component"
-             (Ast.qual_ident_to_string qi.data)
+             (Ast.string_of_qual_ident qi.data)
              (article kind)
              (string_of_symbol_kind kind));
       ]
@@ -70,7 +70,20 @@ let check_as_component_with_root ~scope tu_env root_env
 let check_type_name_with_root ~scope tu_env root_env
     (tn : Ast.type_name Ast.node) =
   match tn.data with
-  | Ast.Type_qual qi -> check_as_type_with_root ~scope tu_env root_env qi
+  | Ast.Qual qi -> check_as_type_with_root ~scope tu_env root_env qi
+  | _ -> []
+
+let rec check_expr_symbol_kinds ~scope ~root_env tu_env (e : Ast.expr Ast.node)
+    =
+  match e.data with
+  | Ast.Ident id ->
+      let qi = Ast.node id.loc (Ast.Unqualified id) in
+      check_as_constant_with_root ~scope tu_env root_env qi
+  | Ast.Paren inner -> check_expr_symbol_kinds ~scope ~root_env tu_env inner
+  | Ast.Unop (_, inner) -> check_expr_symbol_kinds ~scope ~root_env tu_env inner
+  | Ast.Binop (l, _, r) ->
+      check_expr_symbol_kinds ~scope ~root_env tu_env l
+      @ check_expr_symbol_kinds ~scope ~root_env tu_env r
   | _ -> []
 
 let rec check_symbol_kinds ~scope ~root_env tu_env members =
@@ -78,62 +91,48 @@ let rec check_symbol_kinds ~scope ~root_env tu_env members =
     (fun ann ->
       let n = Ast.unannotate ann in
       match n.Ast.data with
-      | Ast.Mod_def_alias_type t ->
-          check_type_name_with_root ~scope tu_env root_env t.alias_type
-      | Ast.Mod_def_array a ->
-          check_type_name_with_root ~scope tu_env root_env a.array_elt_type
-      | Ast.Mod_def_enum e -> (
-          match e.enum_type with
+      | Ast.Def_alias_type t ->
+          check_type_name_with_root ~scope tu_env root_env t.type_
+      | Ast.Def_array a ->
+          check_type_name_with_root ~scope tu_env root_env a.elt_type
+      | Ast.Def_enum e -> (
+          match e.type_ with
           | Some t -> check_type_name_with_root ~scope tu_env root_env t
           | None -> [])
-      | Ast.Mod_def_struct s ->
+      | Ast.Def_struct s ->
           List.concat_map
             (fun ann ->
               let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
-              check_type_name_with_root ~scope tu_env root_env m.struct_mem_type)
-            s.struct_members
-      | Ast.Mod_def_port p -> (
+              check_type_name_with_root ~scope tu_env root_env m.type_)
+            s.members
+      | Ast.Def_port p -> (
           List.concat_map
             (fun ann ->
               let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
-              check_type_name_with_root ~scope tu_env root_env fp.fp_type)
-            p.port_params
+              check_type_name_with_root ~scope tu_env root_env fp.type_)
+            p.params
           @
-          match p.port_return with
+          match p.return with
           | Some t -> check_type_name_with_root ~scope tu_env root_env t
           | None -> [])
-      | Ast.Mod_def_constant c ->
-          check_expr_symbol_kinds ~scope ~root_env tu_env c.const_value
-      | Ast.Mod_def_component_instance i ->
-          check_as_component_with_root ~scope tu_env root_env i.inst_component
-      | Ast.Mod_def_module m ->
-          let sub_env = enter_module tu_env m.module_name.data in
+      | Ast.Def_constant c ->
+          check_expr_symbol_kinds ~scope ~root_env tu_env c.value
+      | Ast.Def_component_instance i ->
+          check_as_component_with_root ~scope tu_env root_env i.component
+      | Ast.Def_module m ->
+          let sub_env = enter_module tu_env m.name.data in
           check_symbol_kinds
-            ~scope:(scope ^ "." ^ m.module_name.data)
-            ~root_env sub_env m.module_members
+            ~scope:(scope ^ "." ^ m.name.data)
+            ~root_env sub_env m.members
       | _ -> [])
     members
-
-and check_expr_symbol_kinds ~scope ~root_env tu_env (e : Ast.expr Ast.node) =
-  match e.data with
-  | Ast.Expr_ident id ->
-      let qi = Ast.node id.loc (Ast.Unqualified id) in
-      check_as_constant_with_root ~scope tu_env root_env qi
-  | Ast.Expr_paren inner ->
-      check_expr_symbol_kinds ~scope ~root_env tu_env inner
-  | Ast.Expr_unop (_, inner) ->
-      check_expr_symbol_kinds ~scope ~root_env tu_env inner
-  | Ast.Expr_binop (l, _, r) ->
-      check_expr_symbol_kinds ~scope ~root_env tu_env l
-      @ check_expr_symbol_kinds ~scope ~root_env tu_env r
-  | _ -> []
 
 (* ── Dependency cycle detection ────────────────────────────────────── *)
 
 let rec expr_to_qual_name (e : Ast.expr Ast.node) =
   match e.data with
-  | Ast.Expr_ident id -> Some id.data
-  | Ast.Expr_dot (inner, field) -> (
+  | Ast.Ident id -> Some id.data
+  | Ast.Dot (inner, field) -> (
       match expr_to_qual_name inner with
       | Some prefix -> Some (prefix ^ "." ^ field.data)
       | None -> None)
@@ -141,65 +140,64 @@ let rec expr_to_qual_name (e : Ast.expr Ast.node) =
 
 let rec expr_refs (e : Ast.expr Ast.node) =
   match e.data with
-  | Ast.Expr_ident id -> [ id.data ]
-  | Ast.Expr_literal _ -> []
-  | Ast.Expr_paren inner -> expr_refs inner
-  | Ast.Expr_sizeof { data = Type_qual qi; _ } ->
-      [ Ast.qual_ident_to_string qi.data ]
-  | Ast.Expr_sizeof _ -> []
-  | Ast.Expr_unop (_, inner) -> expr_refs inner
-  | Ast.Expr_binop (l, _, r) -> expr_refs l @ expr_refs r
-  | Ast.Expr_array es -> List.concat_map expr_refs es
-  | Ast.Expr_struct ms ->
+  | Ast.Ident id -> [ id.data ]
+  | Ast.Literal _ -> []
+  | Ast.Paren inner -> expr_refs inner
+  | Ast.Sizeof { data = Qual qi; _ } -> [ Ast.string_of_qual_ident qi.data ]
+  | Ast.Sizeof _ -> []
+  | Ast.Unop (_, inner) -> expr_refs inner
+  | Ast.Binop (l, _, r) -> expr_refs l @ expr_refs r
+  | Ast.Array es -> List.concat_map expr_refs es
+  | Ast.Struct ms ->
       List.concat_map
-        (fun (m : Ast.struct_member Ast.node) -> expr_refs m.data.sm_value)
+        (fun (m : Ast.struct_member Ast.node) -> expr_refs m.data.value)
         ms
-  | Ast.Expr_dot _ -> (
+  | Ast.Dot _ -> (
       match expr_to_qual_name e with Some name -> [ name ] | None -> [])
-  | Ast.Expr_subscript (e1, e2) -> expr_refs e1 @ expr_refs e2
+  | Ast.Subscript (e1, e2) -> expr_refs e1 @ expr_refs e2
 
 let type_name_ref (tn : Ast.type_name Ast.node) =
   match tn.data with
-  | Ast.Type_qual qi -> Some (Ast.qual_ident_to_string qi.data)
+  | Ast.Qual qi -> Some (Ast.string_of_qual_ident qi.data)
   | _ -> None
 
 let register_def_deps ~prefix graph locs (n : Ast.module_member Ast.node) =
   let qname s = if prefix = "" then s else prefix ^ "." ^ s in
   match n.Ast.data with
-  | Ast.Mod_def_constant c ->
-      let name = qname c.const_name.data in
-      Hashtbl.replace locs name c.const_name.loc;
-      Hashtbl.replace graph name (expr_refs c.const_value)
-  | Ast.Mod_def_alias_type t ->
-      let name = qname t.alias_name.data in
-      Hashtbl.replace locs name t.alias_name.loc;
+  | Ast.Def_constant c ->
+      let name = qname c.name.data in
+      Hashtbl.replace locs name c.name.loc;
+      Hashtbl.replace graph name (expr_refs c.value)
+  | Ast.Def_alias_type t ->
+      let name = qname t.name.data in
+      Hashtbl.replace locs name t.name.loc;
       let deps =
-        match type_name_ref t.alias_type with Some r -> [ r ] | None -> []
+        match type_name_ref t.type_ with Some r -> [ r ] | None -> []
       in
       Hashtbl.replace graph name deps
-  | Ast.Mod_def_array a ->
-      let name = qname a.array_name.data in
-      Hashtbl.replace locs name a.array_name.loc;
+  | Ast.Def_array a ->
+      let name = qname a.name.data in
+      Hashtbl.replace locs name a.name.loc;
       let deps =
-        match type_name_ref a.array_elt_type with Some r -> [ r ] | None -> []
+        match type_name_ref a.elt_type with Some r -> [ r ] | None -> []
       in
       Hashtbl.replace graph name deps
-  | Ast.Mod_def_struct s ->
-      let name = qname s.struct_name.data in
-      Hashtbl.replace locs name s.struct_name.loc;
+  | Ast.Def_struct s ->
+      let name = qname s.name.data in
+      Hashtbl.replace locs name s.name.loc;
       let deps =
         List.filter_map
           (fun ann ->
             let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
-            type_name_ref m.struct_mem_type)
-          s.struct_members
+            type_name_ref m.type_)
+          s.members
       in
       Hashtbl.replace graph name deps
-  | Ast.Mod_def_enum e ->
-      let name = qname e.enum_name.data in
-      Hashtbl.replace locs name e.enum_name.loc;
+  | Ast.Def_enum e ->
+      let name = qname e.name.data in
+      Hashtbl.replace locs name e.name.loc;
       let type_deps =
-        match e.enum_type with
+        match e.type_ with
         | Some t -> ( match type_name_ref t with Some r -> [ r ] | None -> [])
         | None -> []
       in
@@ -207,8 +205,8 @@ let register_def_deps ~prefix graph locs (n : Ast.module_member Ast.node) =
         List.concat_map
           (fun ann ->
             let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-            match c.enum_const_value with Some e -> expr_refs e | None -> [])
-          e.enum_constants
+            match c.value with Some e -> expr_refs e | None -> [])
+          e.constants
       in
       Hashtbl.replace graph name (type_deps @ const_deps)
   | _ -> ()
@@ -221,12 +219,11 @@ let build_dep_graph members =
       (fun ann ->
         let n = Ast.unannotate ann in
         match n.Ast.data with
-        | Ast.Mod_def_module m ->
+        | Ast.Def_module m ->
             let p =
-              if prefix = "" then m.module_name.data
-              else prefix ^ "." ^ m.module_name.data
+              if prefix = "" then m.name.data else prefix ^ "." ^ m.name.data
             in
-            walk ~prefix:p m.module_members
+            walk ~prefix:p m.members
         | _ -> register_def_deps ~prefix graph locs n)
       members
   in

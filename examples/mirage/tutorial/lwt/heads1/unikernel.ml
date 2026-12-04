@@ -1,11 +1,12 @@
 open Lwt.Infix
+module Log = (val Logs.src_log Logs.default : Logs.LOG)
 
 let start () =
   Lwt.join
     [
       ( Mirage_sleep.ns (Duration.of_sec 1) >|= fun () ->
-        Logs.info (fun m -> m "Heads") );
+        Log.info (fun m -> m "Heads") );
       ( Mirage_sleep.ns (Duration.of_sec 2) >|= fun () ->
-        Logs.info (fun m -> m "Tails") );
+        Log.info (fun m -> m "Tails") );
     ]
-  >|= fun () -> Logs.info (fun m -> m "Finished")
+  >|= fun () -> Log.info (fun m -> m "Finished")

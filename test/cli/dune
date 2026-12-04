@@ -4,3 +4,8 @@
   (source_tree data)
   (source_tree ../../examples/mirage))
  (setup_scripts ../setup.sh))
+
+(cram
+ (applies_to dot-render)
+ (runtest_alias false)
+ (alias run-graphviz))

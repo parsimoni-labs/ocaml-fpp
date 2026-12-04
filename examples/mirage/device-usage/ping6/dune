@@ -1,2 +1,9 @@
 (cram
+ (runtest_alias false)
+ (alias run-unikernels)
  (deps unix/main.exe))
+
+(library
+ (name example_ping6)
+ (wrapped false)
+ (libraries lwt logs ethernet ipaddr mirage-net tcpip))

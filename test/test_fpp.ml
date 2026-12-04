@@ -204,8 +204,7 @@ let test_includes () =
       in
       let names =
         List.map
-          (fun (c : Fpp.Ast.def_constant) ->
-            (c.const_name.data, pos c.const_name))
+          (fun (c : Fpp.Ast.def_constant) -> (c.name.data, pos c.name))
           (Fpp.constants tu)
       in
       Alcotest.(check (list (pair string (pair string int))))
