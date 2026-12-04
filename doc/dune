@@ -1,0 +1,17 @@
+; The images of the README, drawn by ofpp dot.
+
+(rule
+ (mode promote)
+ (enabled_if %{bin-available:dot})
+ (target thermostat.svg)
+ (deps Thermostat.fpp)
+ (action
+  (run %{bin:ofpp} dot -o %{target} %{deps})))
+
+(rule
+ (mode promote)
+ (enabled_if %{bin-available:dot})
+ (target deploy.svg)
+ (deps DeploySequence.fpp)
+ (action
+  (run %{bin:ofpp} dot -o %{target} %{deps})))
