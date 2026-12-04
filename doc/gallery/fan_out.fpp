@@ -1,4 +1,4 @@
-@ Fan-out: one source state with many guarded transitions to different targets.
+@ Fan-out: one signal leads through a chain of choices to many targets.
 state machine FanOut {
   action log
   guard hot
@@ -7,12 +7,11 @@ state machine FanOut {
   guard rainy
   signal weather
   initial enter Center
-  state Center {
-    on weather if hot do { log } enter Hot
-    on weather if cold do { log } enter Cold
-    on weather if windy do { log } enter Windy
-    on weather if rainy do { log } enter Rainy
-  }
+  state Center { on weather do { log } enter IsHot }
+  choice IsHot { if hot enter Hot else enter IsCold }
+  choice IsCold { if cold enter Cold else enter IsWindy }
+  choice IsWindy { if windy enter Windy else enter IsRainy }
+  choice IsRainy { if rainy enter Rainy else enter Center }
   state Hot { on weather enter Center }
   state Cold { on weather enter Center }
   state Windy { on weather enter Center }
