@@ -1,10 +1,9 @@
-(** FPP topology to F Prime Visual JSON.
+(** fprime-visual rendering.
 
-    Produces JSON files compatible with
+    [Fpv] formats FPP topologies as the JSON of
     {{:https://github.com/fprime-community/fprime-visual}fprime-visual}, the
-    browser-based topology visualiser for F Prime. Component instances are
-    assigned to columns via longest-path layering, with their ports and
-    connections encoded as index-based tuples.
+    browser-based topology visualiser of F Prime. Instances sit in columns by
+    longest path, and connections refer to instances and ports by index.
 
     {2 Example}
 
@@ -35,7 +34,7 @@
     ]} *)
 
 val pp_topology : Ast.translation_unit -> Ast.def_topology Fmt.t
-(** [pp_topology tu] is a pretty-printer for topology definitions as
-    FPV-compatible JSON. The topology is flattened (imports resolved) before
-    rendering. Instances are laid out in columns using longest-path layering;
-    connections reference instances and ports by index. *)
+(** [pp_topology tu] formats a topology of [tu], its imports resolved, as
+    fprime-visual JSON. It holds the connections of the direct graphs other than
+    [Dataflow], and the instances that these connections reach. Pattern
+    connections are left out. *)

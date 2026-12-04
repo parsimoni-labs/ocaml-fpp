@@ -1,17 +1,15 @@
 (** Warning-level analyses for state machines.
 
-    These optional checks detect suspicious patterns that may indicate bugs but
-    are not necessarily errors. Each analysis can be individually disabled via
-    {!Check.skip}. Warnings never affect the exit code.
+    These analyses find patterns that may be bugs but are not errors. Each
+    analysis has a level in {!Check.config}.
 
     This module is internal to the [fpp] library. *)
 
 (** {1 Signal coverage}
 
-    For each leaf state (no substates), checks whether every signal declared in
-    the state machine has a handler -- either directly via [on signal ...] or
-    inherited from an ancestor state. A missing handler means the state silently
-    ignores that signal. *)
+    For each leaf state (a state with no substate), checks that every signal of
+    the state machine has a handler, either an [on signal ...] of the state or
+    one of an ancestor. A state without a handler ignores the signal. *)
 
 val signal_coverage :
   sm_name:string ->
@@ -25,9 +23,9 @@ val signal_coverage :
 (** {1 Liveness}
 
     Detects groups of states that form a cycle with no exit path to a terminal
-    state. Uses Tarjan's strongly-connected-component algorithm on the state
-    transition graph. A cycle with no exit means the state machine can enter a
-    livelock -- it keeps transitioning but can never reach a quiescent state. *)
+    state: the strongly connected components of the transition graph. A state
+    machine in such a cycle keeps transitioning and never reaches a quiescent
+    state. *)
 
 val liveness :
   sm_name:string ->
@@ -56,9 +54,8 @@ val unused_declarations :
 (** {1 Transition shadowing}
 
     Warns when a child state handles a signal that an ancestor state already
-    handles. The child's handler shadows (overrides) the parent's. This is valid
-    in hierarchical state machines but may indicate an accidental conflict.
-    Inspired by SCADE and Stateflow linting. *)
+    handles. The child's handler overrides the ancestor's. This is valid FPP but
+    may be accidental. *)
 
 val transition_shadowing :
   sm_name:string ->
@@ -70,11 +67,10 @@ val transition_shadowing :
 
 (** {1 Guard completeness}
 
-    Warns when a choice definition has no [else] branch. A missing else means
-    that if no guard evaluates to true, the choice silently fails to transition.
-    The UML specification considers models without else branches "ill-formed".
-    Only the structural presence of an else branch is checked -- guard semantics
-    are opaque. *)
+    Warns when a choice has no [else] branch. Such a choice does not transition
+    when no guard holds. UML calls a model ill-formed when no guard of a choice
+    holds, and recommends an [else] branch. Only the presence of an [else]
+    branch is checked; guards are not evaluated. *)
 
 val guard_completeness :
   sm_name:string ->
@@ -85,10 +81,9 @@ val guard_completeness :
 
 (** {1 Deadlock detection}
 
-    Warns about leaf states that have no outgoing transitions and no ancestor
-    with a signal handler. Such states can never react to any event once entered
-    -- they are potential deadlocks. Only reported when the state machine
-    declares at least one signal. *)
+    Warns about leaf states that have no outgoing transition and no ancestor
+    with a signal handler. Once entered, such a state reacts to no signal. It is
+    reported only when the state machine declares a signal. *)
 
 val deadlock_states :
   sm_name:string ->

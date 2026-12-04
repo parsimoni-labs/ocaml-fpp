@@ -11,7 +11,6 @@ val run :
   Check_tu_env.tu_env ->
   Ast.module_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
-(** [run ~scope ~unconnected ~sync_cycle env members] validates all component
-    instances and topologies within [members]. The [unconnected] and
-    [sync_cycle] parameters control the severity of the corresponding
-    warning-level analyses. *)
+(** [run ~scope ~unconnected ~sync_cycle env members] is the diagnostics of the
+    component instances and topologies of [members]. [unconnected] and
+    [sync_cycle] are the levels of the two topology analyses. *)

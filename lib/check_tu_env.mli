@@ -1,12 +1,12 @@
-(** Shared types and utilities for translation-unit-level checks.
+(** Environments of translation-unit checks.
 
-    Provides the TU environment type, symbol resolution, expression evaluation,
-    and other helpers used across the TU check modules. This module is internal
-    to the [fpp] library.
+    [Check_tu_env] holds the symbol environment of a translation unit, symbol
+    resolution and constant evaluation, which the translation-unit check modules
+    share. This module is internal to the [fpp] library.
 
     {1:kinds Symbol kinds} *)
 
-(** The kind of a symbol in the TU namespace. *)
+(** The type for kinds of symbols of a translation unit. *)
 type symbol_kind =
   | Type
   | Constant
@@ -21,7 +21,7 @@ type symbol_kind =
 val string_of_symbol_kind : symbol_kind -> string
 (** [string_of_symbol_kind k] is the human-readable name of [k]. *)
 
-(** {1:env TU environment} *)
+(** {1:env Environment} *)
 
 type symbol = { kind : symbol_kind; loc : Ast.loc; full_name : string }
 (** A definition. [full_name] is its name qualified by all its modules. *)
@@ -42,7 +42,7 @@ type tu_env = {
   alias_targets : Ast.type_name Ast.node Check_env.SMap.t;
   enums : Ast.def_enum Check_env.SMap.t;
 }
-(** Translation-unit symbol environment. *)
+(** The type for symbol environments of a translation unit. *)
 
 val build_tu_env : Ast.module_member Ast.node Ast.annotated list -> tu_env
 (** [build_tu_env members] walks all module members and builds a symbol
@@ -82,7 +82,7 @@ val resolve_symbol :
   Ast.qual_ident ->
   (symbol_kind * Ast.loc) option
 (** [resolve_symbol ~want env qi] is the kind and location of
-    {!symbol}[ ~want env qi]. *)
+    [symbol ~want env qi]. *)
 
 val check_symbol_as_type :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
@@ -184,7 +184,7 @@ val resolve_alias : tu_env -> Ast.type_name -> Ast.type_name
 
 val is_numeric_resolved_tu : tu_env -> Ast.type_name Ast.node -> bool
 (** [is_numeric_resolved_tu env tn] is [true] if [tn] resolves to a numeric type
-    in the TU environment. *)
+    in [env]. *)
 
 val is_integer_type : Ast.type_name -> bool
 (** [is_integer_type tn] is [true] if [tn] is an integer type. *)

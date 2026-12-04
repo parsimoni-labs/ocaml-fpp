@@ -21,6 +21,9 @@ val write_file : string -> string -> unit
 
 (** {1 Arguments} *)
 
+val exits : Cmdliner.Cmd.Exit.info list
+(** [exits] is the exit statuses of [ofpp] and its subcommands. *)
+
 val files_t : doc:string -> string list Cmdliner.Term.t
 (** [files_t ~doc] is the non-empty list of positional FPP files, described by
     [doc]. *)
@@ -28,8 +31,9 @@ val files_t : doc:string -> string list Cmdliner.Term.t
 val output_t : doc:string -> string option Cmdliner.Term.t
 (** [output_t ~doc] is the [-o]/[--output] option, described by [doc]. *)
 
-val sm_name_t : string option Cmdliner.Term.t
-(** [sm_name_t] is the [--sm] option naming one state machine. *)
+val sm_name_t : doc:string -> string option Cmdliner.Term.t
+(** [sm_name_t ~doc] is the [--sm] option naming one state machine, described by
+    [doc]. *)
 
 val topology_name_t : string option Cmdliner.Term.t
 (** [topology_name_t] is the [--topology] option naming one topology. *)

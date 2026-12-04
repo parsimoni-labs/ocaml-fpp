@@ -165,9 +165,9 @@ let topologies_t =
     value & opt_all topo_conv []
     & info [ "topologies" ] ~docv:"NAMES"
         ~doc:
-          "Output only the named topologies and their entry points. \
-           Comma-separated names (e.g. $(b,--topologies T1,T2)). Module prefix \
-           for entry points is inferred from the input filename.")
+          "Generate only the topologies in $(docv), a comma-separated list, \
+           and one $(b,Mirage_runtime) entry point for them. With several \
+           names, each topology is wrapped in a module named after it.")
 
 let target_t =
   let parse s =
@@ -194,9 +194,10 @@ let target_t =
     & opt target_conv Fpp.Gen_ml.Unix
     & info [ "target"; "t" ] ~docv:"TARGET"
         ~doc:
-          "Deployment target. Determines the OS main loop module. One of \
+          "Target of the entry point that $(b,--topologies) generates: \
            $(b,unix), $(b,macosx), $(b,xen), $(b,qubes), $(b,hvt), $(b,spt), \
-           $(b,virtio), $(b,muen), $(b,genode). Defaults to $(b,unix).")
+           $(b,virtio), $(b,muen) or $(b,genode). It selects the main loop \
+           module.")
 
 let term =
   let main () output sm_name target topologies_lists files =
@@ -206,32 +207,40 @@ let term =
   Term.(
     const main $ Common.setup_t
     $ Common.output_t
-        ~doc:"Output file. If omitted, OCaml code is written to stdout."
-    $ Common.sm_name_t $ target_t $ topologies_t
+        ~doc:
+          "Output file. If omitted, the code is written to stdout, or to \
+           $(b,main.ml) with $(b,--topologies). With $(b,--topologies) the \
+           interface is also written next to it, with the $(b,.mli) extension."
+    $ Common.sm_name_t
+        ~doc:
+          "Only output the state machine named $(docv), and no other state \
+           machine. Topologies are still output. Ignored with \
+           $(b,--topologies)."
+    $ target_t $ topologies_t
     $ Common.files_t ~doc:"FPP files to generate OCaml from.")
 
 let cmd =
   let info =
-    Cmd.info "to-ml"
+    Cmd.info "to-ml" ~exits:Common.exits
       ~doc:"Generate OCaml modules from state machines and topologies."
       ~man:
         [
           `S "DESCRIPTION";
           `P
-            "Parse FPP files and generate idiomatic OCaml code for state \
-             machines and topologies. State machines use GADTs for typed \
-             signals, module types for actions and guards, and functors for \
-             dependency injection. Topologies become OCaml functors with typed \
-             wiring.";
+            "Parse FPP files and generate OCaml from their state machines and \
+             topologies. A state machine becomes a module with a state GADT \
+             and a $(b,Make) functor over its actions and guards. A topology \
+             becomes the functor applications of its instances and one lazy \
+             binding per connection graph.";
           `S "EXAMPLES";
           `P "$(iname) model.fpp                        # everything to stdout";
           `P
-            "$(iname) --topologies T1 model.fpp         # one topology + entry \
-             point";
+            "$(iname) --topologies T1 model.fpp         # one topology and its \
+             entry point, in main.ml and main.mli";
           `P "$(iname) --topologies T1,T2 model.fpp      # multiple topologies";
           `P
             "$(iname) -t hvt --topologies T1 model.fpp  # Solo5/hvt entry point";
-          `P "$(iname) --sm Thermostat model.fpp        # select one SM";
+          `P "$(iname) --sm Thermostat model.fpp        # one state machine";
         ]
   in
   Cmd.v info term

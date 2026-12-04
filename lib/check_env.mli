@@ -11,10 +11,9 @@ module SSet : Set.S with type elt = string
 
 (** {1:diagnostics Diagnostics}
 
-    A diagnostic carries a severity, a source location, the name of the
-    enclosing state machine, and a human-readable message. Errors indicate
-    semantic violations that must be fixed; warnings indicate suspicious
-    patterns that may be intentional. *)
+    A diagnostic has a severity, a source location, a scope and a message. The
+    scope is the state machine the diagnostic is about or, for a definition
+    check, its module scope (["<tu>"] at top level). *)
 
 type diagnostic = {
   severity : [ `Error | `Warning ];
@@ -24,7 +23,8 @@ type diagnostic = {
 }
 
 val pp_diagnostic : diagnostic Fmt.t
-(** Formats a diagnostic as [file:line:col: severity in SM 'name': message]. *)
+(** [pp_diagnostic] formats a diagnostic as
+    [file:line:col: severity in SM 'sm_name': msg]. *)
 
 val error : sm_name:string -> Ast.loc -> string -> diagnostic
 (** [error ~sm_name loc msg] is an error diagnostic. *)
@@ -101,11 +101,10 @@ val general_of_special : Ast.port_instance_special -> Ast.port_instance_general
 (** {1:targets Transition target helpers} *)
 
 val target_name : Ast.qual_ident Ast.node -> string
-(** [target_name qi] extracts the simple or qualified name from a transition
-    target. *)
+(** [target_name qi] is the dotted name of the transition target [qi]. *)
 
 val is_qualified_target : Ast.qual_ident Ast.node -> bool
-(** [is_qualified_target qi] is [true] when [qi] is a dotted path. *)
+(** [is_qualified_target qi] is [true] iff [qi] is a dotted path. *)
 
 (** A state, or a choice with the name of the state that encloses it. *)
 type sm_node = State of Ast.def_state | Choice of string * Ast.def_choice
@@ -130,17 +129,16 @@ val choice_transitions : Ast.def_choice -> Ast.transition_expr Ast.node list
 (** {1:state_introspection State introspection} *)
 
 val state_direct_signals : Ast.def_state -> SSet.t
-(** [state_direct_signals st] returns the set of signal names handled directly
-    by [st] (via [on signal ...] transitions). *)
+(** [state_direct_signals st] is the signals that an [on signal ...] of [st]
+    handles. *)
 
 val state_has_substates : Ast.def_state -> bool
-(** [state_has_substates st] is [true] when [st] contains nested state
-    definitions. *)
+(** [state_has_substates st] is [true] iff [st] defines a nested state. *)
 
 val collect_substates : Ast.def_state -> Ast.def_state list
-(** [collect_substates st] returns the immediate child states of [st]. *)
+(** [collect_substates st] is the states defined directly in [st]. *)
 
 val collect_sm_states :
   Ast.state_machine_member Ast.node Ast.annotated list -> Ast.def_state list
-(** [collect_sm_states members] returns the top-level states of a state machine
-    body. *)
+(** [collect_sm_states members] is the top-level states of the state machine
+    body [members]. *)

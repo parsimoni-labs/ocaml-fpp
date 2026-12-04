@@ -1,24 +1,25 @@
 # MirageOS Example
 
 This example models the MirageOS module composition layer in FPP.  The FPP
-topology graph drives functor application order and `connect` call wiring —
-the same job `functoria` does today, but expressed as a typed connection
-graph instead of a combinator DSL.
+topology graph drives functor application order and `connect` call wiring,
+the job that `functoria` does with a combinator DSL, as a typed connection
+graph.
 
 ## Two-layer design
 
 FPP models MirageOS in two layers, both expressed in the same topology:
 
-### Layer 1: Construction (`connections Connect`)
+### Layer 1: construction (every graph except `Dataflow`)
 
-Construction connections drive the OCaml codegen:
+Construction graphs, such as `connections Connect` and `connections Start`,
+drive the OCaml code generator.
 
-- **Functor application** — `module Arp = Arp.Make(Ethernet)` from
-  output port → `connect` connections
-- **Assembly order** — topological sort determines `connect` call
-  sequence via lazy bindings
-- **Connect signatures** — port types encode function parameters
-  (labeled, positional, typed)
+- **Functor application.** A connection from an output port to a `connect`
+  port gives `module Arp = Arp.Make(Ethernet)`.
+- **Assembly order.** A topological sort of the connections orders the
+  `connect` calls, through lazy bindings.
+- **Connect signatures.** Port types give the parameters of `connect`,
+  labelled or positional.
 
 | FPP construct | OCaml codegen |
 |---|---|
@@ -29,7 +30,7 @@ Construction connections drive the OCaml codegen:
 
 ### Layer 2: Dataflow (`connections Dataflow`)
 
-Dataflow connections model runtime callback wiring — which component
+Dataflow connections model runtime callback wiring: which component
 sends data to which.  These are validated by the checker (port names
 must exist, instances must be declared) but skipped by the OCaml codegen.
 
@@ -67,7 +68,7 @@ topology TcpipStack {
 ```
 
 Construction connections generate OCaml code.  Dataflow connections are
-structural documentation validated by the checker — future backends may
+structural documentation that the checker validates. A backend could
 generate callback registration code from them.
 
 ## File layout
@@ -77,7 +78,7 @@ generate callback registration code from them.
 | `mirage.fpp` | Shared device catalogue: types, ports, components, device instances, sub-topologies |
 | `*/config.fpp` | Per-app config: unikernel component, app instances, deployment topology |
 | `*/unikernel.ml` | User code: the unikernel implementation |
-| `*/main.ml` | Generated entry point (`ofpp to-ml --topologies T mirage.fpp config.fpp`) |
+| `*/unix/main.ml`, `*/unix/main.mli` | Entry point that the `dune` rule generates with `ofpp to-ml --topologies T mirage.fpp config.fpp` |
 
 ## Port types
 
@@ -91,12 +92,12 @@ port BlockConnect(name: string)
 port NetifConnect(_0: string)
 ```
 
-| FPP param | Generated OCaml | C++ (future) |
+| FPP param | Generated OCaml | F Prime C++ |
 |---|---|---|
-| `name: Type` | `~name:value` (labeled) | `name = value` |
+| `name: Type` | `~name:value` (labelled) | `name = value` |
 | `_N: Type` | positional arg | positional arg |
-| struct-typed param | expand fields as labeled args | expand fields |
-| struct field with default | optional labeled (omitted if unset) | has default |
+| struct-typed param | expand fields as labelled args | expand fields |
+| struct field with default | optional labelled (omitted if unset) | has default |
 | `external param key: T` | Cmdliner runtime term | runtime config |
 
 ### Device operations (Layer 2)
@@ -126,8 +127,8 @@ passive component Netif {
 ```
 
 The component declares what data it produces (output port).  The
-topology wires who receives it (connection).  No higher-order types
-needed — the graph is a defunctionalised representation of the
+topology wires who receives it (connection).  No higher-order type is
+needed: the graph is a defunctionalised representation of the
 callback program.
 
 ## Instance param overrides
@@ -154,15 +155,19 @@ silently omitted.
 
 | FPP annotation | Effect | Example |
 |---|---|---|
-| `@ ocaml.type T` | Map FPP type to OCaml type | `@ ocaml.type Ipaddr.V4.Prefix.t` on `type Cidr` |
+| `@ ocaml.type T` on a top-level abstract type, enum or struct | The FPP type is the OCaml type `T` | `@ ocaml.type Ipaddr.V4.Prefix.t` on `type Cidr` |
+| `@ ocaml.type T` on a `sync input port` | The port is a value of type `T` in the module type | |
+| `@ ocaml.name n` on such a port | The value is called `n` | |
+| `@ ocaml.sig P` on an `import` | The module type is `P` | `@ ocaml.sig Cohttp_lwt.S.Client` on `import Cohttp_mirage.Client.S` |
+| `@ ocaml.optional` on a `param`, or on an output port of a `Runtime` component | An optional argument, left out when unset | |
+| `@ ocaml.positional` on a `param` | A positional argument | |
 
-This is the only annotation needed.  Module names and signatures are
-derived from FPP structure directly:
+Other module names and signatures come from the FPP structure:
 
-- Instance name → OCaml module name (capitalised: `instance ethernet` → `Ethernet`)
-- Component path → functor path (`instance ipv4: Static_ipv4.Make` → `Static_ipv4.Make(...)`)
-- `import Mirage_block.S` → `module type Ramdisk = Mirage_block.S` (from interface path)
-- Unqualified component → default `Instance_name.Make`
+- An instance name gives the OCaml module name, capitalised: `instance ethernet` gives `Ethernet`.
+- A component path gives the functor path: `instance ipv4: Static_ipv4.Make` gives `Static_ipv4.Make(...)`.
+- `import Mirage_block.S` gives `module type Ramdisk = Mirage_block.S`.
+- An unqualified component gives `Instance_name.Make`.
 
 ## Topology composition
 
@@ -193,16 +198,16 @@ topology UnixNetwork {
 
 FPP provides three mechanisms for configuration:
 
-1. **Instance param overrides** `instance name(param = value)` —
-   build-time values, target-independent.
-2. **Init spec** (`phase N "code"`) — target-specific code string.
-3. **`external param`** — runtime-configurable value (Cmdliner term).
+1. **Instance param overrides.** `instance name(param = value)` gives
+   a build-time value that does not depend on the target.
+2. **Init specs.** `phase N "code"` gives a target-specific code string.
+3. **`external param`.** A value set at run time, through a Cmdliner term.
 
 ### F Prime param protocol
 
-Components with `external param` declare `param get port` and
-`param set port` as required by the F Prime spec.  The OCaml backend
-implements this via Cmdliner CLI arguments; a C++ backend would use
+F Prime gives a component with parameters a `param get port` and a
+`param set port`.  The OCaml backend reads `external param` values from
+Cmdliner arguments and does not use those ports.  A C++ backend would use
 the F Prime parameter database.
 
 ```fpp
@@ -240,12 +245,11 @@ ofpp to-ml --topologies UnixNetwork,UnixDns mirage.fpp \
 | Aspect | Mirage | ofpp |
 |---|---|---|
 | Input format | OCaml combinator DSL (`config.ml`) | FPP: `mirage.fpp` + `config.fpp` |
-| Module naming | Mangled (`Tcpip_stack_socket_v4v6__13`) | Clean (`Socket_stack`) |
+| Module naming | Generated with a counter (`Tcpip_stack_socket_v4v6__13`) | The instance name (`Socket_stack`) |
 | Async style | `Lwt.Infix` (`>>=`) | `Lwt.Syntax` (`let*`) |
 | Runtime args | `Mirage_runtime.register_arg` | `external param` |
 | Connect params | Hardcoded in combinator | Port types + instance overrides |
 | Callbacks | Not modeled | Output ports + `Dataflow` connections |
-| Boilerplate | ~90 lines per example | ~10-20 lines per example |
 
 ## Adapters
 
@@ -256,14 +260,14 @@ upstream module look like a standard FPP device (functor with
 
 | Adapter | Wraps | Why |
 |---|---|---|
-| `conduit_tcp.ml` | `Conduit_mirage.TCP(S)` | Adds `start` (identity — the stack value IS the conduit value) so the codegen can wire it as a normal device |
+| `conduit_tcp.ml` | `Conduit_mirage.TCP(S)` | Adds `start`, the identity since the stack value is the conduit value, so the code generator can wire it as a normal device |
 | `conduit_tls.ml` | `Conduit_mirage.TLS(Conduit_mirage.TCP(S))` | Like `conduit_tcp` but adds TLS support so the server can accept both TCP and TLS listeners |
-| `stackv4v6.ml` | `Tcpip_stack_socket.V4V6` | Provides a functor shell — the upstream module is not a functor but the codegen expects one |
+| `stackv4v6.ml` | `Tcpip_stack_socket.V4V6` | Provides a functor shell: the upstream module is not a functor but the code generator expects one |
 | `dns_resolver.ml` | `Dns_client_mirage.Make(S)(H)` | Unpacks the `(S.t * H.t)` tuple that `connect` expects into separate arguments for the connection graph |
 | `resolver_unix.ml` | `Resolver_mirage.Make(S)` | Adds `connect` that calls `v` and unwraps the result so the codegen can use it as a device constructor |
 | `backend.ml` | `Basic_backend.Make` | Wraps the synchronous `create` as `connect` returning `Lwt.t` for the in-memory Vnetif backend |
 
-Adapters are local to the examples — they are not part of the `fpp`
+Adapters are local to the examples and are not part of the `fpp`
 library.  Application-specific adapters (like `git_store.ml` and
 `git_ctx.ml` in the git example) live alongside the unikernel code.
 
@@ -271,9 +275,10 @@ library.  Application-specific adapters (like `git_store.ml` and
 
 - **Option types.** FPP lacks option types, so optional positional args
   must use identifier values like `None` in instance overrides.
-- **`connect` signature assumption.** Libraries with non-standard
-  lifecycle functions (e.g. `connect_device`, `start`) declare
-  the appropriate `sync input port` name.
+- **`connect` signature assumption.** The code generator calls the
+  first `sync input port` or `async input port` of a component as its
+  constructor.  A library whose constructor is not `connect` (for
+  example `connect_device` or `start`) names that port after it.
 - **Dataflow codegen.** `connections Dataflow` is structural
   documentation validated by the checker.  The OCaml backend does not
-  yet generate callback registration code from dataflow connections.
+  generate callback registration code from dataflow connections.
