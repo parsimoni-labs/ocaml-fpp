@@ -34,6 +34,12 @@ module Fpv = Fpv
 module Gen_ml = Gen_ml
 (** OCaml code generation. *)
 
+module Print = Print
+(** FPP source from an AST. *)
+
+module Noloc = Noloc
+(** ASTs compared without their locations. *)
+
 (** {1:errors Errors} *)
 
 type error = { msg : string; file : string; line : int; col : int }
