@@ -20,4 +20,5 @@ let () =
       Test_gen_ml.suite;
       Test_fpv.suite;
       Test_print.suite;
+      Test_model.suite;
     ]

@@ -40,6 +40,9 @@ module Print = Print
 module Noloc = Noloc
 (** ASTs compared without their locations. *)
 
+module Model = Model
+(** The resolved model of a topology, for code generators. *)
+
 (** {1:errors Errors} *)
 
 type error = { msg : string; file : string; line : int; col : int }

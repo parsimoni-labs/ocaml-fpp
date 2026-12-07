@@ -10,6 +10,7 @@ module Fpv = Fpv
 module Gen_ml = Gen_ml
 module Print = Print
 module Noloc = Noloc
+module Model = Model
 
 (** {1 Parse Errors} *)
 
