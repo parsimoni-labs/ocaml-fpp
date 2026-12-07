@@ -23,21 +23,27 @@ let term =
   let main () output topo_name files = run ~output ~topo_name files in
   Term.(
     const main $ Common.setup_t
-    $ Common.output_t ~doc:"Output file. If omitted, JSON is written to stdout."
+    $ Common.output_t
+        ~doc:
+          "Output file. The file holds one topology, the last one, so select \
+           it with $(b,--topology). If omitted, the JSON of every topology is \
+           written to stdout."
     $ Common.topology_name_t
     $ Common.files_t ~doc:"FPP files to render.")
 
 let cmd =
   let info =
-    Cmd.info "fpv" ~doc:"Export topologies as F Prime Visual JSON."
+    Cmd.info "fpv" ~exits:Common.exits
+      ~doc:"Export topologies as F Prime Visual JSON."
       ~man:
         [
           `S "DESCRIPTION";
           `P
-            "Parse FPP files and output topology connection graphs as JSON \
-             compatible with fprime-visual, the browser-based F Prime topology \
-             visualiser. Instances are laid out in columns using longest-path \
-             layering.";
+            "Parse FPP files and print their topologies as the JSON of \
+             fprime-visual, the browser-based F Prime topology visualiser. A \
+             topology holds the connections of its direct graphs other than \
+             $(b,Dataflow) and the instances that they reach, in columns by \
+             longest path. Pattern connections are left out.";
           `S "EXAMPLES";
           `P "$(iname) model.fpp                        # JSON to stdout";
           `P "$(iname) -o topo.json model.fpp           # write to file";

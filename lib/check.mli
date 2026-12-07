@@ -1,126 +1,116 @@
-(** State machine static analysis.
+(** Static checks of FPP models.
 
-    Runs semantic checks on FPP state machines and reports diagnostics. Checks
-    are split into two categories:
+    [Check] reports errors, which always run, and the optional analyses below,
+    each at the level that a {!config} gives it. Errors cover redefinitions,
+    undefined or misused names, invalid types and constants, component and
+    instance rules, topologies, and state machine structure. *)
 
-    - {b Core checks} always run and detect semantic errors that must be fixed:
-      name redefinition, missing or duplicate initial transitions, undefined
-      references, unreachable states, choice cycles, scope violations, and type
-      mismatches. See {!Check_core} for details.
-
-    - {b Warning-level analyses} are optional and detect suspicious patterns:
-      missing signal handlers, livelock cycles, unused declarations, transition
-      shadowing, and potential deadlocks. See {!Check_warn} for details. Each
-      analysis can be individually controlled via {!make_config}. *)
-
-(** {1 Analysis categories} *)
+(** {1:analyses Analyses} *)
 
 type analysis =
   | Coverage
       (** Signal coverage: warns when a leaf state has no handler for a declared
-          signal (directly or inherited from an ancestor). *)
+          signal, directly or from an ancestor. *)
   | Liveness
       (** Liveness: warns when a group of states forms a cycle with no exit path
           to a terminal state. *)
   | Unused
-      (** Unused declarations: warns when an action, guard, or signal is
-          declared but never referenced. *)
+      (** Unused declarations: warns when an action, guard or signal is declared
+          but never referenced. *)
   | Shadowing
       (** Transition shadowing: warns when a child state handles a signal that
-          an ancestor already handles, overriding the parent's handler. *)
+          an ancestor already handles. *)
   | Deadlock
-      (** Deadlock detection: warns when a leaf state has no outgoing
-          transitions and no ancestor provides a handler. *)
+      (** Deadlock detection: warns when a leaf state has no outgoing transition
+          and no ancestor provides a handler. *)
   | Completeness
-      (** Guard completeness: warns when a choice definition has no [else]
-          branch. A missing else means the choice may fail to transition if no
-          guard evaluates to true. *)
+      (** Guard completeness: warns when a choice has no [else] branch, so that
+          it may fail to transition when no guard holds. *)
   | Unconnected
-      (** Unconnected port detection: warns when a general input port has no
-          incoming connection (direct or pattern-generated) in a topology. *)
+      (** Unconnected ports: warns when a sync or async input port of an
+          instance has no incoming connection, direct or from a pattern, in a
+          topology. *)
   | Sync_cycle
-      (** Synchronous cycle detection: warns when a cycle exists where every
-          connection targets a synchronous input port, indicating potential
-          deadlock via unbounded recursion. *)
+      (** Synchronous cycles: warns when the connections of a topology form a
+          cycle in which every connection targets a synchronous input port,
+          which can recurse without bound. *)
 
 val all_analyses : analysis list
-(** All optional analyses. *)
+(** [all_analyses] is every analysis, in declaration order. *)
 
 val analysis_of_string : string -> analysis option
-(** [analysis_of_string s] parses an analysis name or 3-letter abbreviation.
-    Recognises both full names (["coverage"]) and abbreviations (["cov"]).
-    Returns [None] for unrecognised names. *)
+(** [analysis_of_string s] is the analysis named [s], by its full name
+    (["coverage"]) or its three-letter abbreviation (["cov"]), and [None] if
+    there is none. *)
 
 val string_of_analysis : analysis -> string
-(** [string_of_analysis a] is the canonical name of [a]. *)
+(** [string_of_analysis a] is the full name of [a]. *)
 
 val analyses : string list
-(** Names of all optional analyses, for CLI documentation. *)
+(** [analyses] is [List.map string_of_analysis all_analyses]. *)
 
-(** {1 Severity levels} *)
+(** {1:levels Levels} *)
 
 type level =
-  | Off  (** Analysis disabled. *)
-  | Warning  (** Analysis reports warnings (default). *)
-  | Error  (** Analysis reports errors; warnings promoted to errors. *)
+  | Off  (** The analysis does not run. *)
+  | Warning  (** The analysis reports warnings. *)
+  | Error  (** The analysis reports errors. *)
 
-(** {1 Warning and error specs} *)
+(** {1:specs Warning and error specs} *)
 
 type directive =
-  | Enable of analysis  (** Enable a single analysis. *)
-  | Disable of analysis  (** Disable a single analysis. *)
-  | Enable_all  (** Enable all analyses. *)
-  | Disable_all  (** Disable all analyses. *)
+  | Enable of analysis  (** Enable one analysis. *)
+  | Disable of analysis  (** Disable one analysis. *)
+  | Enable_all  (** Enable every analysis. *)
+  | Disable_all  (** Disable every analysis. *)
 
 val parse_spec : string -> (directive list, string) result
-(** [parse_spec s] parses a warning/error specification string. The spec is
-    comma-separated. Each item is optionally prefixed with [+] (enable) or [-]
-    (disable); bare names enable. The special names ["all"] and ["A"] target
-    every analysis. Analysis names and 3-letter abbreviations are accepted.
+(** [parse_spec s] is the directives of the comma-separated spec [s]. Each item
+    is an analysis name or abbreviation, or ["all"] or ["A"] for every analysis,
+    prefixed with [+] to enable it or [-] to disable it; a bare name enables.
+    This is [Error msg] on an unknown name. Examples: ["A"], ["-cov,-liv"],
+    ["+coverage,-unused"], ["-all,+deadlock"]. *)
 
-    Examples: ["A"], ["-cov,-liv"], ["+coverage,-unused"], ["-all,+deadlock"].
-*)
-
-(** {1 Configuration} *)
+(** {1:config Configuration} *)
 
 type config
-(** Analysis configuration controlling which optional analyses run and at what
-    severity level. *)
+(** The type for configurations: the level of each analysis. *)
 
 val default : config
-(** Default configuration: all analyses enabled at warning level. *)
+(** [default] is the configuration with every analysis at {!Warning}. *)
 
 val config : warning_spec:directive list -> error_spec:directive list -> config
-(** [config ~warning_spec ~error_spec] builds a configuration from parsed specs.
-    The warning spec controls on/off (default: all on). The error spec promotes
-    enabled analyses to error level (default: none). An analysis disabled by the
-    warning spec cannot be promoted by the error spec. *)
+(** [config ~warning_spec ~error_spec] is {!default} with [warning_spec] turning
+    analyses on and off, then [error_spec] raising enabled analyses to {!Error}
+    or lowering them back to {!Warning}. An analysis that [warning_spec]
+    disables stays {!Off}. *)
 
 val level_of : config -> analysis -> level
-(** [level_of config analysis] is the effective level of [analysis] in [config].
-*)
+(** [level_of config a] is the level of [a] in [config]. *)
 
-(** {1 Diagnostics} *)
+(** {1:diagnostics Diagnostics} *)
 
 type diagnostic = {
   severity : [ `Error | `Warning ];
   loc : Ast.loc;
   sm_name : string;
+      (** The state machine the diagnostic is about or, for a definition check,
+          its module scope (["<tu>"] at top level). *)
   msg : string;
 }
-(** A diagnostic message produced by the analysis. Errors indicate semantic
-    violations; warnings indicate suspicious patterns. *)
+(** The type for diagnostics. An error is a violation of the FPP rules; a
+    warning is a pattern that may be intended. *)
 
 val pp_diagnostic : diagnostic Fmt.t
-(** Formats a diagnostic as [file:line:col: severity in SM 'name': message]. *)
+(** [pp_diagnostic] formats a diagnostic as
+    [file:line:col: severity in SM 'sm_name': msg]. *)
 
-(** {1 Running checks} *)
+(** {1:running Running checks} *)
 
 val state_machine : config -> Ast.def_state_machine -> diagnostic list
-(** [state_machine config sm] runs all enabled checks on a single state machine
-    definition. Returns errors followed by warnings. External state machines (no
-    body) produce no diagnostics. *)
+(** [state_machine config sm] is the diagnostics of [sm]: its errors, then those
+    of each enabled state machine analysis. It is [[]] if [sm] has no body. *)
 
 val run : config -> Ast.translation_unit -> diagnostic list
-(** [run config tu] runs checks on every state machine in [tu], including those
-    nested inside modules. *)
+(** [run config tu] is the diagnostics of [tu]: those of its definitions, then
+    those of each state machine in [tu], its modules and its components. *)

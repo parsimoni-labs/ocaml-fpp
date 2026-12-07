@@ -96,6 +96,74 @@ let test_hierarchical () =
     "nested init" true
     (contains ~substr:{|"P.__init__"|} dot)
 
+(* The quoted identifiers of a DOT line: its first, and the one after [->]
+   when it is an edge. *)
+let quoted line =
+  match String.index_opt line '"' with
+  | None -> None
+  | Some i -> (
+      match String.index_from_opt line (i + 1) '"' with
+      | None -> None
+      | Some j -> Some (String.sub line (i + 1) (j - i - 1), j + 1))
+
+let edge_ends line =
+  match quoted line with
+  | Some (src, k) -> (
+      let rest = String.sub line k (String.length line - k) in
+      match String.trim rest with
+      | r when String.length r > 2 && String.sub r 0 2 = "->" -> (
+          match quoted r with Some (dst, _) -> Some (src, dst) | None -> None)
+      | _ -> None)
+  | None -> None
+
+let declared_nodes dot =
+  List.filter_map
+    (fun l ->
+      match quoted l with
+      | Some (id, k) when String.length l > k + 1 && l.[k + 1] = '[' -> Some id
+      | _ -> None)
+    (String.split_on_char '\n' dot)
+
+(* A transition to or from a composite state ends at the border of its
+   cluster: Graphviz has no edge to a cluster, and an edge to the
+   composite's name would draw a node of its own. *)
+let test_composite_edges () =
+  let dot =
+    render
+      {|
+    state machine M {
+      signal s
+      signal t
+      initial enter P
+      state P {
+        initial enter A
+        state A
+        on t enter Q
+      }
+      state Q { on s enter P }
+    }
+  |}
+  in
+  let nodes = declared_nodes dot in
+  List.iter
+    (fun l ->
+      match edge_ends l with
+      | Some (src, dst) ->
+          List.iter
+            (fun id ->
+              if not (List.mem id nodes) then
+                Alcotest.failf "edge %s -> %s names %S, a node never declared"
+                  src dst id)
+            [ src; dst ]
+      | None -> ())
+    (String.split_on_char '\n' dot);
+  Alcotest.(check bool)
+    "edge into P clipped" true
+    (contains ~substr:{|lhead="cluster_P"|} dot);
+  Alcotest.(check bool)
+    "edge out of P clipped" true
+    (contains ~substr:{|ltail="cluster_P"|} dot)
+
 let test_entry_exit_actions () =
   let dot =
     render
@@ -268,6 +336,7 @@ let suite =
       Alcotest.test_case "external_sm" `Quick test_external_sm;
       Alcotest.test_case "choice_node" `Quick test_choice_node;
       Alcotest.test_case "hierarchical" `Quick test_hierarchical;
+      Alcotest.test_case "composite_edges" `Quick test_composite_edges;
       Alcotest.test_case "entry_exit_actions" `Quick test_entry_exit_actions;
       Alcotest.test_case "structured_labels" `Quick test_structured_labels;
       Alcotest.test_case "choice_with_actions" `Quick test_choice_with_actions;

@@ -35,5 +35,6 @@
 
 (alias
  (name runtest)
+ (package fpp-examples)
  (deps
   (alias_rec all)))

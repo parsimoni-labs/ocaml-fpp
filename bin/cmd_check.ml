@@ -131,7 +131,12 @@ let run ~verbose ~warning_spec ~error_spec files =
 (* --- Arguments --- *)
 
 let verbose_t =
-  Arg.(value & flag & info [ "v"; "verbose" ] ~doc:"Show detailed output.")
+  Arg.(
+    value & flag
+    & info [ "v"; "verbose" ]
+        ~doc:
+          "With one $(b,FILE), print the number of components, state machines \
+           and topologies it defines.")
 
 let spec_conv =
   let parse s =
@@ -183,15 +188,15 @@ let term =
 
 let cmd =
   let info =
-    Cmd.info "check" ~doc:"Parse and validate FPP files."
+    Cmd.info "check" ~exits:Common.exits ~doc:"Parse and validate FPP files."
       ~man:
         [
           `S "DESCRIPTION";
           `P
-            "Parse one or more FPP files and run static analysis. Reports \
-             errors (duplicate names, missing initial transitions, undefined \
-             references, unreachable states, choice cycles, type mismatches) \
-             and warnings (signal coverage gaps, liveness issues).";
+            "Parse FPP files and check them. Errors cover redefinitions, \
+             undefined or misused names, types, constants, components, \
+             instances, topologies and state machine structure. Warnings come \
+             from the analyses that $(b,-w) lists.";
           `P
             "When multiple files are given, they are merged into a single \
              translation unit before checking, so cross-file references \

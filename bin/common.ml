@@ -18,18 +18,24 @@ let write_file path text =
     ~finally:(fun () -> close_out oc)
     (fun () -> output_string oc text)
 
+let exits =
+  Cmd.Exit.
+    [
+      info 0 ~doc:"on success.";
+      info 1
+        ~doc:
+          "on a parse error, a check error, a failed $(b,dot) run or a command \
+           line error.";
+    ]
+
 let files_t ~doc = Arg.(non_empty & pos_all file [] & info [] ~docv:"FILE" ~doc)
 
 let output_t ~doc =
   Arg.(
     value & opt (some string) None & info [ "o"; "output" ] ~doc ~docv:"FILE")
 
-let sm_name_t =
-  Arg.(
-    value
-    & opt (some string) None
-    & info [ "sm" ] ~docv:"NAME"
-        ~doc:"Only output the state machine named $(docv).")
+let sm_name_t ~doc =
+  Arg.(value & opt (some string) None & info [ "sm" ] ~docv:"NAME" ~doc)
 
 let topology_name_t =
   Arg.(

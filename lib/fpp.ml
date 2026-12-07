@@ -8,6 +8,9 @@ module Check = Check
 module Dot = Dot
 module Fpv = Fpv
 module Gen_ml = Gen_ml
+module Print = Print
+module Noloc = Noloc
+module Model = Model
 
 (** {1 Parse Errors} *)
 
@@ -286,8 +289,7 @@ let component ?name tu =
                {
                  msg =
                    Fmt.str
-                     "Multiple components found: %s.\n\
-                      Use --component <name> to specify which one."
+                     "Multiple components found: %s. Pass ~name to choose one."
                      (String.concat ", " names);
                  file = "<input>";
                  line = 0;

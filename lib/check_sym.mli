@@ -9,5 +9,5 @@ val run :
   Check_tu_env.tu_env ->
   Ast.module_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
-(** [run ~scope env members] checks symbol kind validity and dependency cycles
-    within [members]. *)
+(** [run ~scope env members] is the diagnostics of the symbol kinds and
+    definition cycles of [members]. *)

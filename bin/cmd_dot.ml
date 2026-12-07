@@ -65,33 +65,41 @@ let run ~output ~sm_name ~topo_name files =
 let output_t =
   Common.output_t
     ~doc:
-      "Output file. For image formats ($(b,.svg), $(b,.png), $(b,.pdf)), \
-       invokes $(b,dot) automatically. For other extensions, writes DOT text. \
-       If omitted, DOT text is written to stdout."
+      "Output file. With a $(b,.svg), $(b,.png) or $(b,.pdf) extension the \
+       diagram is rendered through $(b,dot); otherwise DOT text is written. \
+       The file holds one diagram, the last one, so select it with $(b,--sm) \
+       or $(b,--topology). If omitted, the DOT text of every diagram is \
+       written to stdout."
 
 let term =
   let main () output sm_name topo_name files =
     run ~output ~sm_name ~topo_name files
   in
   Term.(
-    const main $ Common.setup_t $ output_t $ Common.sm_name_t
+    const main $ Common.setup_t $ output_t
+    $ Common.sm_name_t ~doc:"Only output the state machine named $(docv)."
     $ Common.topology_name_t
     $ Common.files_t ~doc:"FPP files to render.")
 
 let cmd =
   let info =
-    Cmd.info "dot" ~doc:"Render state machines and topologies as diagrams."
+    Cmd.info "dot" ~exits:Common.exits
+      ~doc:"Render state machines and topologies as diagrams."
       ~man:
         [
           `S "DESCRIPTION";
           `P
-            "Parse FPP files and output state machine and topology diagrams in \
-             Graphviz DOT format. With $(b,-o), renders directly to SVG, PNG, \
-             or PDF (requires $(b,dot) to be installed).";
+            "Parse FPP files and print their state machines and topologies as \
+             Graphviz DOT. With $(b,-o) and an image extension, render the \
+             diagram through $(b,dot), which must be installed.";
           `P
-            "By default, all state machines and topologies are rendered. Use \
-             $(b,--sm) to render only a named state machine, or \
-             $(b,--topology) to render only a named topology.";
+            "Every state machine and topology is printed, except the state \
+             machines defined inside a component. A topology diagram shows the \
+             connections of its direct graphs other than $(b,Dataflow) and the \
+             instances that they reach; pattern connections are not drawn.";
+          `P
+            "$(b,--sm) selects one state machine and $(b,--topology) one \
+             topology. They cannot be combined.";
           `S "EXAMPLES";
           `P "$(iname) model.fpp                    # DOT to stdout";
           `P "$(iname) -o sm.svg model.fpp          # render to SVG";

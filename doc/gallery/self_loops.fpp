@@ -9,10 +9,10 @@ state machine SelfLoops {
   signal poll
   initial enter Busy
   state Busy {
-    on tick if ok do { process } enter Busy
+    on tick enter Tick
     on ping do { validate } enter Busy
     on poll do { retry, process } enter Busy
-    on tick enter Done
   }
+  choice Tick { if ok do { process } enter Busy else enter Done }
   state Done
 }

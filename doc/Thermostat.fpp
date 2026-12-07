@@ -1,37 +1,40 @@
-@ A thermostat controller with heating and cooling modes.
 state machine Thermostat {
-
   action startHeating
   action startCooling
   action stopHvac
-  action logTransition
 
   guard tooHot
   guard tooCold
 
   signal tempReading
-  signal modeSwitch
   signal shutdown
 
-  initial do { logTransition } enter Idle
+  initial enter Idle
 
   state Idle {
-    on tempReading if tooCold do { startHeating, logTransition } enter Heating
-    on tempReading if tooHot do { startCooling, logTransition } enter Cooling
+    on tempReading enter Check
     on shutdown enter Off
+  }
+
+  choice Check {
+    if tooCold enter Heating
+    else enter CheckHot
+  }
+
+  choice CheckHot {
+    if tooHot enter Cooling
+    else enter Idle
   }
 
   state Heating {
     entry do { startHeating }
-    on tempReading if tooHot do { stopHvac, startCooling, logTransition } enter Cooling
-    on tempReading do { stopHvac, logTransition } enter Idle
+    on tempReading do { stopHvac } enter Idle
     on shutdown do { stopHvac } enter Off
   }
 
   state Cooling {
     entry do { startCooling }
-    on tempReading if tooCold do { stopHvac, startHeating, logTransition } enter Heating
-    on tempReading do { stopHvac, logTransition } enter Idle
+    on tempReading do { stopHvac } enter Idle
     on shutdown do { stopHvac } enter Off
   }
 
