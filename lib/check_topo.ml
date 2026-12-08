@@ -206,27 +206,6 @@ let check_member_refs ~scope tu_env members =
       | _ -> [])
     members
 
-let check_duplicate_topo_instances ~scope members =
-  let seen = Hashtbl.create 8 in
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Comp_instance ci -> (
-          let name = Ast.string_of_qual_ident ci.instance.data in
-          match Hashtbl.find_opt seen name with
-          | Some (prev_loc : Ast.loc) ->
-              [
-                error ~scope n.loc
-                  (Fmt.str "duplicate instance '%s' in topology (first at %a)"
-                     name Ast.pp_loc prev_loc);
-              ]
-          | None ->
-              Hashtbl.replace seen name n.loc;
-              [])
-      | _ -> [])
-    members
-
 let check_duplicate_patterns ~scope members =
   let seen = Hashtbl.create 8 in
   List.concat_map
@@ -244,27 +223,6 @@ let check_duplicate_patterns ~scope members =
               ]
           | None ->
               Hashtbl.replace seen kind_str n.loc;
-              [])
-      | _ -> [])
-    members
-
-let check_duplicate_topo_imports ~scope members =
-  let seen = Hashtbl.create 8 in
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Top_import qi -> (
-          let name = Ast.string_of_qual_ident qi.data in
-          match Hashtbl.find_opt seen name with
-          | Some (prev_loc : Ast.loc) ->
-              [
-                error ~scope n.loc
-                  (Fmt.str "duplicate import of topology '%s' (first at %a)"
-                     name Ast.pp_loc prev_loc);
-              ]
-          | None ->
-              Hashtbl.replace seen name n.loc;
               [])
       | _ -> [])
     members
@@ -1214,9 +1172,7 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
   let core =
     check_member_refs ~scope env topo.members
     @ check_implements ~scope env x
-    @ check_duplicate_topo_instances ~scope topo.members
     @ check_duplicate_patterns ~scope x.own
-    @ check_duplicate_topo_imports ~scope topo.members
     @ List.map (fun (loc, msg) -> error ~scope loc msg) x.errors
     @ check_connection_instance_refs ~scope topo_instances x.own
     @ check_topology_port_kinds ~scope x.env x.own
