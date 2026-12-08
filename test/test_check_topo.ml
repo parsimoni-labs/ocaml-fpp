@@ -540,6 +540,35 @@ let test_queues () =
     [ "M.Sub M.r Q 4 " ^ inputs; "T M.r Q 4 " ^ inputs; "T M.q Q 10 " ^ inputs ]
     got
 
+(* An unmatched connection goes from or to a matched port, at either end. *)
+let test_unmatched_either_end () =
+  let src connections =
+    Fmt.str
+      {|
+      port P
+      passive component CMatch {
+        sync input port pIn: [2] P
+        output port pOut: [2] P
+        match pIn with pOut
+      }
+      passive component C {
+        sync input port pIn: P
+        output port pOut: P
+      }
+      instance cm: CMatch base id 0x100
+      instance c: C base id 0x200
+      topology Top {
+        instance cm
+        instance c
+        connections P { %s }
+      }
+      |}
+      connections
+  in
+  expect_no_errors
+    (src "unmatched cm.pOut[1] -> c.pIn\n unmatched c.pOut -> cm.pIn[1]");
+  expect_error ~substr:"'unmatched'" (src "unmatched c.pOut -> c.pIn")
+
 let suite =
   ( "check_topo",
     [
@@ -580,4 +609,5 @@ let suite =
       Alcotest.test_case "numbering_import" `Quick test_numbering_import;
       Alcotest.test_case "numbering_matched" `Quick test_numbering_matched;
       Alcotest.test_case "queues" `Quick test_queues;
+      Alcotest.test_case "unmatched_either_end" `Quick test_unmatched_either_end;
     ] )
