@@ -22,6 +22,27 @@ let test_locate_system () =
   expect_error ~substr:"location path 'other.fpp'"
     (src {|module M { locate system S at "other.fpp" }|})
 
+(* The path of a located definition is checked at its first location
+   specifier; the others must give the same path. *)
+let test_locate_once () =
+  let lines src =
+    List.map (fun (d : Fpp.Check.diagnostic) -> d.loc.line) (errors src)
+  in
+  Alcotest.(check (list int))
+    "two specifiers" [ 1 ]
+    (lines
+       "locate constant c at \"wrong.fpp\"\n\
+        locate constant c at \"wrong.fpp\"\n\
+        constant c = 0\n");
+  Alcotest.(check (list int))
+    "a template and its expansion" [ 2 ]
+    (lines
+       "module template T {\n\
+       \  locate constant c at \"wrong.fpp\"\n\
+       \  constant c = 0\n\
+        }\n\
+        expand T\n")
+
 (* ── Array pass cases ────────────────────────────────────────────────── *)
 
 let test_array_valid () = expect_no_errors {| array A = [3] U32 |}
@@ -319,6 +340,7 @@ let test_default_conversions () =
 let suite =
   ( "check_def",
     [
+      Alcotest.test_case "locate_once" `Quick test_locate_once;
       Alcotest.test_case "array_valid" `Quick test_array_valid;
       Alcotest.test_case "array_with_default" `Quick test_array_with_default;
       Alcotest.test_case "array_negative_size" `Quick test_array_negative_size;
