@@ -107,10 +107,14 @@ let validate_sm_initial ~sm_name ~sm_loc members =
       members
   in
   match initials with
-  | [] -> [ error ~sm_name sm_loc "state machine has no initial transition" ]
+  | [] -> [ error ~sm_name sm_loc "state machine must have initial transition" ]
   | [ _ ] -> []
-  | _ ->
-      [ error ~sm_name sm_loc "state machine has multiple initial transitions" ]
+  | l ->
+      [
+        errorf ~sm_name sm_loc
+          "state machine has %d initial transitions; only one is allowed"
+          (List.length l);
+      ]
 
 let rec validate_state_initial ~sm_name ~loc (st : Ast.def_state) =
   let has_substates =
@@ -136,13 +140,15 @@ let rec validate_state_initial ~sm_name ~loc (st : Ast.def_state) =
       | [] ->
           [
             errorf ~sm_name loc
-              "state '%s' has substates but no initial transition" st.name.data;
+              "state '%s' with substates must have initial transition"
+              st.name.data;
           ]
       | [ _ ] -> []
-      | _ ->
+      | l ->
           [
-            errorf ~sm_name loc "state '%s' has multiple initial transitions"
-              st.name.data;
+            errorf ~sm_name loc
+              "state '%s' has %d initial transitions; only one is allowed"
+              st.name.data (List.length l);
           ]
   in
   let nested =
