@@ -92,7 +92,8 @@ let alpha = ['a'-'z' 'A'-'Z']
 let ident_start = alpha | '_' | '$'
 let ident_char = alpha | digit | '_'
 let int_lit = digit+ | "0x" hex+ | "0X" hex+
-let float_lit = digit+ '.' digit* | '.' digit+
+let exponent = ['e' 'E'] ['+' '-']? digit+
+let float_lit = (digit+ '.' digit* | '.' digit+) exponent? | digit+ exponent
 let ident = ident_start ident_char*
 let white = [' ' '\t']+
 let newline = '\r'? '\n'
@@ -126,6 +127,10 @@ rule token = parse
   | "\"\"\""    { string_token multiline_string lexbuf }
   | '"'         { string_token string_literal lexbuf }
   | float_lit as f { FLOAT f }
+  (* As in fpp, an exponent marker needs digits and a float literal cannot
+     run into a letter or an underscore. *)
+  | float_lit ident_char | digit+ ['e' 'E']
+                { error lexbuf "invalid literal number" }
   | int_lit as i   { INT i }
   | ident as id    { lookup_ident id }
   | eof         { EOF }
