@@ -181,17 +181,28 @@ let rec check_undef_constants ~scope ~root_env tu_env members =
 
 (* ── Dictionary annotation checks ─────────────────────────────────── *)
 
-let def_is_dictionary name members =
-  List.exists
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_alias_type t -> t.name.data = name && t.dictionary
-      | Ast.Def_array a -> a.name.data = name && a.dictionary
-      | Ast.Def_struct s -> s.name.data = name && s.dictionary
-      | Ast.Def_enum e -> e.name.data = name && e.dictionary
-      | Ast.Def_constant c -> c.name.data = name && c.dictionary
-      | _ -> false)
-    members
+(* Whether each type and constant definition of a module, by the location of
+   its name, is a dictionary definition: fpp-check matches the location
+   specifiers of these definitions only. *)
+let module_dictionary_flags members =
+  let flags = Hashtbl.create 16 in
+  let rec go members =
+    List.iter
+      (fun ann ->
+        match (Ast.unannotate ann).Ast.data with
+        | Ast.Def_abs_type t -> Hashtbl.replace flags t.name.loc false
+        | Ast.Def_alias_type t -> Hashtbl.replace flags t.name.loc t.dictionary
+        | Ast.Def_array a -> Hashtbl.replace flags a.name.loc a.dictionary
+        | Ast.Def_struct s -> Hashtbl.replace flags s.name.loc s.dictionary
+        | Ast.Def_enum e -> Hashtbl.replace flags e.name.loc e.dictionary
+        | Ast.Def_constant c -> Hashtbl.replace flags c.name.loc c.dictionary
+        | Ast.Def_module m -> go m.members
+        | Ast.Def_module_template t -> go t.members
+        | _ -> ())
+      members
+  in
+  go members;
+  flags
 
 (* ── spec_loc validation ───────────────────────────────────────────── *)
 
@@ -233,36 +244,18 @@ let specified (sl : Ast.spec_loc) =
        Filename.concat (Filename.dirname sl.path.loc.file) path
      else path)
 
-(* The path of the first specifier [sl] of the definition [def], if this
-   translation unit holds it, names the file that holds [def], or the
-   expansion that [def] is in; the others name the same file. [seen] records
-   the first path of each definition. *)
-let check_path ~scope ~seen def (sl : Ast.spec_loc) =
-  let path = sl.path.data in
-  match def with
-  | None -> []
-  | Some (def : Ast.loc) -> (
-      let key = (sl.kind, def) in
-      match Hashtbl.find_opt seen key with
-      | Some (file, first) when file <> specified sl ->
-          [
-            error ~sm_name:scope sl.path.loc
-              (Fmt.str "inconsistent location path '%s' (also located at '%s')"
-                 path first);
-          ]
-      | Some _ -> []
-      | None ->
-          Hashtbl.add seen key (specified sl, path);
-          let actual = Ast.tu_loc def in
-          if specified sl <> Path.normalize actual.file then
-            [
-              error ~sm_name:scope sl.path.loc
-                (Fmt.str
-                   "location path '%s' does not name the file of the \
-                    definition at %a"
-                   path Ast.pp_loc actual);
-            ]
-          else [])
+(* The path of [sl] names the file that holds [def], or the expansion that
+   [def] is in. *)
+let check_path ~scope (def : Ast.loc) (sl : Ast.spec_loc) =
+  let actual = Ast.tu_loc def in
+  if specified sl <> Path.normalize actual.file then
+    [
+      error ~sm_name:scope sl.path.loc
+        (Fmt.str
+           "location path '%s' does not name the file of the definition at %a"
+           sl.path.data Ast.pp_loc actual);
+    ]
+  else []
 
 (* The absolute name of [qi], named in the module [path]. *)
 let in_module path (qi : Ast.qual_ident Ast.node) =
@@ -286,55 +279,93 @@ let located_kinds : Ast.loc_spec_kind -> symbol_kind list = function
   | State_machine -> [ State_machine ]
   | System | Template -> []
 
+let is_dictionary : Ast.loc_spec_kind -> bool = function
+  | Dictionary_type | Dictionary_constant -> true
+  | _ -> false
+
+(* The kind of the definitions that a specifier of [kind] locates. *)
+let located : Ast.loc_spec_kind -> Ast.loc_spec_kind = function
+  | Dictionary_type -> Type
+  | Dictionary_constant -> Constant
+  | kind -> kind
+
 (* As in the spec, a location specifier in the module [path] names a
    definition of that module, of its kind: its name is not resolved in the
-   enclosing modules. *)
-let check_spec_loc ~scope ~seen ~path ~root tu_env members (sl : Ast.spec_loc) =
+   enclosing modules. The specifiers of a name agree on its path and on
+   whether it is a dictionary definition, which [seen] checks against the
+   first one; the definition, if this translation unit holds it, is checked at
+   the first one, against [flags] for a dictionary definition. *)
+let check_spec_loc ~scope ~seen ~flags ~path ~root tu_env (sl : Ast.spec_loc) =
   let name = Ast.string_of_qual_ident sl.name.data in
   let qi = in_module path sl.name in
-  let def =
-    match sl.kind with
-    | Ast.Template ->
-        def_loc
-          (function Ast.Def_module_template t -> Some t.name | _ -> None)
-          root qi
-    | Ast.System ->
-        def_loc (function Ast.Def_system s -> Some s.name | _ -> None) root qi
-    | kind -> (
-        let want = located_kinds kind in
-        match symbol ~want tu_env qi with
-        | Some s when List.mem s.kind want -> Some s.loc
-        | _ -> None)
-  in
-  let path () = check_path ~scope ~seen def sl in
-  let dictionary = def_is_dictionary name members in
+  let key = (located sl.kind, Ast.string_of_qual_ident qi) in
   let misuse fmt = [ error ~sm_name:scope sl.name.loc (Fmt.str fmt name) ] in
-  match sl.kind with
-  | (Ast.Dictionary_type | Ast.Dictionary_constant) when not dictionary ->
-      misuse
-        (if sl.kind = Ast.Dictionary_type then
-           "locate dictionary type '%s' does not match a dictionary definition"
-         else
-           "locate dictionary constant '%s' does not match a dictionary \
-            definition")
-  | Ast.Type when dictionary ->
-      misuse "type '%s' is a dictionary type; use 'locate dictionary type'"
-  | Ast.Constant when dictionary ->
-      misuse
-        "constant '%s' is a dictionary constant; use 'locate dictionary \
-         constant'"
-  | _ -> path ()
+  match Hashtbl.find_opt seen key with
+  | Some (first : Ast.spec_loc) ->
+      if specified first <> specified sl then
+        [
+          error ~sm_name:scope sl.path.loc
+            (Fmt.str "inconsistent location path '%s' (also located at '%s')"
+               sl.path.data first.path.data);
+        ]
+      else if is_dictionary first.kind <> is_dictionary sl.kind then
+        misuse
+          "inconsistent location specifiers of '%s': one specifies dictionary \
+           and one does not"
+      else []
+  | None -> (
+      Hashtbl.add seen key sl;
+      let def =
+        match sl.kind with
+        | Ast.Template ->
+            def_loc
+              (function Ast.Def_module_template t -> Some t.name | _ -> None)
+              root qi
+        | Ast.System ->
+            def_loc
+              (function Ast.Def_system s -> Some s.name | _ -> None)
+              root qi
+        | kind -> (
+            let want = located_kinds kind in
+            match symbol ~want tu_env qi with
+            | Some s when List.mem s.kind want -> Some s.loc
+            | _ -> None)
+      in
+      match def with
+      | None -> []
+      | Some def -> (
+          match
+            (check_path ~scope def sl, Hashtbl.find_opt flags def, sl.kind)
+          with
+          | (_ :: _ as errs), _, _ -> errs
+          | [], Some false, Ast.Dictionary_type ->
+              misuse
+                "locate dictionary type '%s' does not match a dictionary \
+                 definition"
+          | [], Some false, Ast.Dictionary_constant ->
+              misuse
+                "locate dictionary constant '%s' does not match a dictionary \
+                 definition"
+          | [], Some true, Ast.Type ->
+              misuse
+                "type '%s' is a dictionary type; use 'locate dictionary type'"
+          | [], Some true, Ast.Constant ->
+              misuse
+                "constant '%s' is a dictionary constant; use 'locate \
+                 dictionary constant'"
+          | [], _, _ -> []))
 
 (* Location specifiers in a template body resolve where the template is
    defined. *)
 let check_spec_locs ~scope tu_env root =
   let seen = Hashtbl.create 16 in
+  let flags = module_dictionary_flags root in
   let rec go ~scope ~path tu_env members =
     List.concat_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
         | Ast.Spec_loc sl ->
-            check_spec_loc ~scope ~seen ~path ~root tu_env members sl
+            check_spec_loc ~scope ~seen ~flags ~path ~root tu_env sl
         | Ast.Def_module m ->
             go
               ~scope:(scope ^ "." ^ m.name.data)
