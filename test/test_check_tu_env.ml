@@ -261,6 +261,43 @@ let test_array_promotion () =
     array A = [c[0][2]] U8 default [ 1, 2 ]
   |}
 
+let test_enum_conversion () =
+  let enums = "enum E { A, B }\nenum F { X, Y }\n" in
+  expect_error ~substr:"cannot convert [2] Integer to array A"
+    (enums ^ "array A = [2] E default [ 1, 2 ]");
+  expect_error ~substr:"cannot convert [2] Integer to array A"
+    (enums ^ "array A = [2] E default [ F.X, E.A ]");
+  expect_error ~substr:"cannot convert { x: Integer } to struct S"
+    (enums ^ "struct S { x: E } default { x = 1 }");
+  expect_error ~substr:"cannot convert enum F to E"
+    (enums ^ "passive component C { param P: E default F.X }");
+  expect_error ~substr:"cannot convert [1] Integer to array B"
+    (enums ^ "type T = E\narray B = [1] T default [ 1 ]");
+  expect_error ~substr:"cannot convert { x: enum E } to struct S"
+    (enums
+   ^ "constant c = E.A\nconstant d = c\nstruct S { x: F } default { x = d }");
+  expect_error ~substr:"cannot convert Integer to enum E"
+    (enums
+   ^ "module template T(constant c: E) { constant d = c }\nexpand T(constant 1)"
+    )
+
+let test_enum_as_number () =
+  let enums = "enum E { A, B }\n" in
+  expect_no_errors
+    (enums
+   ^ {|
+    constant c = E.A
+    array A = [2] E default [ c, E.B ]
+    array B = [2] U8 default [ E.A, E.B ]
+    array C = [E.B << 1] F32 default [ E.A, 1.5 ]
+    struct S { x: E, y: U8 } default { x = E.B, y = E.A }
+    constant e = -E.B + E.A * 2
+    enum G : U8 { P = E.B }
+    module template T(constant c: E) { constant d = c }
+    expand T(constant E.B)
+  |}
+    )
+
 let suite =
   ( "check_tu_env",
     [
@@ -293,4 +330,6 @@ let suite =
       Alcotest.test_case "binop_not_numeric" `Quick test_binop_not_numeric;
       Alcotest.test_case "sizeof_displayable" `Quick test_sizeof_displayable;
       Alcotest.test_case "array_promotion" `Quick test_array_promotion;
+      Alcotest.test_case "enum_conversion" `Quick test_enum_conversion;
+      Alcotest.test_case "enum_as_number" `Quick test_enum_as_number;
     ] )

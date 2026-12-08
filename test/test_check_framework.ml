@@ -37,6 +37,8 @@ let test_type_rules () =
 let test_constant_rules () =
   expect_error ~substr:"must have an integer type"
     {| constant FW_LOG_STRING_MAX_SIZE = 1.5 |};
+  expect_error ~substr:"must have an integer type"
+    {| enum E { A }; constant FW_ASSERT_COUNT_MAX = E.A |};
   expect_error ~substr:"must be a nonnegative integer constant"
     {| constant FW_ASSERT_COUNT_MAX = -1 |};
   expect_error ~substr:"must be a positive integer constant"
