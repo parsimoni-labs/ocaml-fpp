@@ -328,6 +328,29 @@ let test_implements () =
       ("'P' is a port, not an interface", "I, P", "");
     ]
 
+(* An instance argument of a template implements the interface of its
+   parameter with the same comparison of ports, sizes evaluated. *)
+let test_template_instance_args () =
+  let src ~n ~arg =
+    Fmt.str
+      {|
+      port P
+      constant N = %d
+      interface I { output port pOut: [N] P }
+      passive component C { output port pOut: [2] P }
+      instance c: C base id 0x100
+      topology Sub { instance c
+        port pOut = c.pOut }
+      module template T(instance i: I) { constant k = 0 }
+      expand T(instance %s)
+      |}
+      n arg
+  in
+  expect_no_errors (src ~n:2 ~arg:"c");
+  expect_no_errors (src ~n:2 ~arg:"Sub");
+  expect_error ~substr:"port 'pOut' does not match" (src ~n:3 ~arg:"c");
+  expect_error ~substr:"port 'pOut' does not match" (src ~n:3 ~arg:"Sub")
+
 (* A model has at most one system, in any module. *)
 let test_one_system () =
   let src systems = "deployment topology T {}\n" ^ systems in
@@ -658,5 +681,7 @@ let suite =
       Alcotest.test_case "queues" `Quick test_queues;
       Alcotest.test_case "implements" `Quick test_implements;
       Alcotest.test_case "one_system" `Quick test_one_system;
+      Alcotest.test_case "template_instance_args" `Quick
+        test_template_instance_args;
       Alcotest.test_case "unmatched_either_end" `Quick test_unmatched_either_end;
     ] )
