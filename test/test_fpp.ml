@@ -278,6 +278,56 @@ let test_connection_positions () =
     [ (3, 4); (4, 4) ]
     positions
 
+(* An element that may start with an optional keyword starts at its first
+   token when the keyword is absent. *)
+let test_optional_prefix_positions () =
+  let tu =
+    Fpp.parse_string
+      "constant c = 0\n\n\
+       port P(\n\
+      \  a: U32\n\
+       )\n\
+       state machine M {\n\
+      \  initial  enter S\n\
+      \  state S\n\
+       }\n\n\
+       topology T {\n\
+       }"
+  in
+  let pos (loc : Fpp.Ast.loc) = (loc.line, loc.col) in
+  let params =
+    List.concat_map
+      (fun (p : Fpp.Ast.def_port) ->
+        List.map (fun a -> pos (Fpp.Ast.unannotate a).Fpp.Ast.loc) p.params)
+      (Fpp.port_defs tu)
+  in
+  let initials =
+    List.concat_map
+      (fun (sm : Fpp.Ast.def_state_machine) ->
+        List.filter_map
+          (fun m ->
+            match (Fpp.Ast.unannotate m).Fpp.Ast.data with
+            | Fpp.Ast.Initial t -> Some (pos t.loc)
+            | _ -> None)
+          (Option.value ~default:[] sm.members))
+      (Fpp.state_machines tu)
+  in
+  let topologies =
+    List.filter_map
+      (fun m ->
+        let n = Fpp.Ast.unannotate m in
+        match n.Fpp.Ast.data with
+        | Fpp.Ast.Def_topology _ -> Some (pos n.loc)
+        | _ -> None)
+      tu.tu_members
+  in
+  Alcotest.(check (list (pair string (pair int int))))
+    "positions"
+    [ ("parameter", (4, 2)); ("transition", (7, 11)); ("topology", (11, 0)) ]
+    (List.map (fun p -> ("parameter", p)) params
+    @ List.map (fun p -> ("transition", p)) initials
+    @ List.map (fun p -> ("topology", p)) topologies)
+
 (* Each element of a sequence but the last ends with its punctuation or a
    newline, as fpp-check reads it. *)
 let test_separators () =
@@ -622,6 +672,8 @@ let suite =
            "passive component C { telemetry X: F32 low { red 3 orange 2 } }");
       Alcotest.test_case "pattern_targets" `Quick test_pattern_targets;
       Alcotest.test_case "connection_positions" `Quick test_connection_positions;
+      Alcotest.test_case "optional_prefix_positions" `Quick
+        test_optional_prefix_positions;
       Alcotest.test_case "separators" `Quick test_separators;
       Alcotest.test_case "no_visibility" `Quick test_no_visibility;
       Alcotest.test_case "reserved_words" `Quick test_reserved_words;
