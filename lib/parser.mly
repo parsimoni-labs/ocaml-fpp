@@ -710,7 +710,7 @@ connection:
   src = port_instance_id src_idx = option(array_size)
   ARROW
   dst = port_instance_id dst_idx = option(array_size)
-  { node $startpos {
+  { node $symbolstartpos {
       unmatched = unm;
       from_port = src;
       from_index = src_idx;

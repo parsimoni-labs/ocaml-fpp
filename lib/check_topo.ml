@@ -742,6 +742,21 @@ let check_duplicate_outputs ~scope tu_env connections =
       | None -> [])
     connections
 
+(* The location of the specifier of port [port_name] of [comp]. *)
+let port_spec_loc (comp : Ast.def_component) port_name =
+  List.find_map
+    (fun ann ->
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
+      | Ast.Spec_port_instance (General g) when g.name.data = port_name ->
+          Some n.loc
+      | Ast.Spec_port_instance (Special s) when s.name.data = port_name ->
+          Some n.loc
+      | _ -> None)
+    comp.members
+
+(* Spec: the number of connections at an output port is in bounds for its
+   size. The error is at the port specifier. *)
 let check_output_counts ~scope tu_env connections =
   let counts = Hashtbl.create 16 in
   List.iter
@@ -751,25 +766,22 @@ let check_output_counts ~scope tu_env connections =
       let inst = Ast.string_of_qual_ident from_pid.component.data in
       let port = from_pid.port.data in
       let key = (inst, port) in
-      let loc = conn.from_port.loc in
-      let prev = Option.value ~default:(0, loc) (Hashtbl.find_opt counts key) in
-      Hashtbl.replace counts key (fst prev + 1, loc))
+      let prev = Option.value ~default:0 (Hashtbl.find_opt counts key) in
+      Hashtbl.replace counts key (prev + 1))
     connections;
   Hashtbl.fold
-    (fun key (count, loc) acc ->
-      match key with
-      | inst, port -> (
-          match resolve_instance_comp tu_env inst with
-          | Some comp -> (
-              match port_size tu_env comp port with
-              | Some sz when count > sz ->
-                  errorf ~sm_name:scope loc
-                    "too many connections on output port %s.%s (%d \
-                     connections, port size %d)"
-                    inst port count sz
-                  :: acc
-              | _ -> acc)
-          | None -> acc))
+    (fun (inst, port) count acc ->
+      match resolve_instance_comp tu_env inst with
+      | Some comp -> (
+          match (port_size tu_env comp port, port_spec_loc comp port) with
+          | Some sz, Some loc when count > sz ->
+              errorf ~sm_name:scope loc
+                "too many connections on output port %s.%s (%d connections, \
+                 port size %d)"
+                inst port count sz
+              :: acc
+          | _ -> acc)
+      | None -> acc)
     counts []
 
 let all_connections members =
