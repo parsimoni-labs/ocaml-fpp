@@ -514,45 +514,71 @@ let check_enum_mixed_values ~scope (e : Ast.def_enum) =
           else [])
     e.constants
 
-let check_enum_default ~scope _tu_env _values (e : Ast.def_enum) =
-  let const_names =
-    List.map
-      (fun ann ->
-        let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-        c.name.data)
-      e.constants
+let enum_has_constant (e : Ast.def_enum) name =
+  List.exists
+    (fun ann ->
+      let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
+      c.name.data = name)
+    e.constants
+
+(* The enum of the constant that [e] denotes in [env], through the constants
+   that it names, if it denotes one. *)
+let enum_of_expr env e =
+  let rec go visited env (e : Ast.expr Ast.node) =
+    match (e.data, Ast.qual_ident_of_expr e) with
+    | Ast.Paren inner, _ -> go visited env inner
+    | _, None -> None
+    | _, Some qi -> (
+        match find env (fun env -> env.constants) qi with
+        | Some (env, c) when not (List.mem c.name.loc visited) ->
+            go (c.name.loc :: visited) env c.value
+        | Some _ -> None
+        | None -> (
+            match qi with
+            | Ast.Qualified (q, id) -> (
+                match find env (fun env -> env.enums) q.data with
+                | Some (_, en) when enum_has_constant en id.data -> Some en
+                | _ -> None)
+            | Ast.Unqualified _ | Ast.Absolute _ -> None))
+  in
+  go [] env e
+
+(* The type of the value [v], as fpp-check spells it. *)
+let string_of_value_type = function
+  | Int _ -> "Integer"
+  | Float _ -> "F64"
+  | Bool _ -> "bool"
+  | String _ -> "string"
+  | Array _ -> "an array"
+  | Struct _ -> "a struct"
+  | Unknown -> "an expression"
+
+(* The default of [e] is an expression of the type [e]: one of its constants,
+   in the scope of [e], or else a constant of [e] resolved in [tu_env]. *)
+let check_enum_default ~scope tu_env (e : Ast.def_enum) =
+  let rec strip (d : Ast.expr Ast.node) =
+    match d.data with Ast.Paren inner -> strip inner | _ -> d
   in
   match e.default with
   | None -> []
   | Some d -> (
-      match d.data with
-      | Ast.Ident id ->
-          if not (List.mem id.data const_names) then
-            [
-              error ~sm_name:scope d.loc
-                (Fmt.str "enum default '%s' is not a valid enumerator" id.data);
-            ]
-          else []
-      | Ast.Dot _ -> (
-          match Ast.qual_ident_of_expr d with
-          | Some qi ->
-              let last = List.rev (Ast.list_of_qual_ident qi) |> List.hd in
-              if not (List.mem last.Ast.data const_names) then
-                [
-                  error ~sm_name:scope d.loc
-                    (Fmt.str "enum default '%s' is not a valid enumerator"
-                       last.data);
-                ]
-              else []
-          | None ->
-              [
-                error ~sm_name:scope d.loc
-                  "enum default must be an enumerator name";
-              ])
-      | _ ->
-          [
-            error ~sm_name:scope d.loc "enum default must be an enumerator name";
-          ])
+      let err fmt = Fmt.kstr (fun m -> [ error ~sm_name:scope d.loc m ]) fmt in
+      match ((strip d).data, enum_of_expr tu_env d) with
+      | Ast.Ident id, _ when enum_has_constant e id.data -> []
+      | _, Some en when en.name.loc = e.name.loc -> []
+      | _, Some en ->
+          err "cannot convert enum %s to enum %s in enum default" en.name.data
+            e.name.data
+      | _, None -> (
+          match Ast.qual_ident_of_expr (strip d) with
+          | Some qi
+            when Option.is_none (find tu_env (fun env -> env.constants) qi) ->
+              err "enum default '%s' is not a valid enumerator"
+                (Ast.string_of_qual_ident qi)
+          | _ ->
+              let v, _ = eval_expr ~scope tu_env d in
+              err "cannot convert %s to enum %s in enum default"
+                (string_of_value_type v) e.name.data))
 
 let check_enum_def ~scope tu_env (e : Ast.def_enum) =
   let empty =
@@ -577,9 +603,9 @@ let check_enum_def ~scope tu_env (e : Ast.def_enum) =
     | None -> []
   in
   let const_types = check_enum_constant_types ~scope tu_env e in
-  let values, dup_diags = check_enum_duplicate_values ~scope tu_env e in
+  let _, dup_diags = check_enum_duplicate_values ~scope tu_env e in
   let mixed = check_enum_mixed_values ~scope e in
-  let default = check_enum_default ~scope tu_env values e in
+  let default = check_enum_default ~scope tu_env e in
   empty @ rep_type @ const_types @ dup_diags @ mixed @ default
 
 (* ── Struct definition checks ────────────────────────────────────── *)
