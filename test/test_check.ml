@@ -37,7 +37,6 @@ let run_sh =
 
 (* ── Expected failures ────────────────────────────────────────────── *)
 
-let framework = "framework definition rules not checked"
 let size_store = "implied use of FwSizeStoreType not checked"
 let string_size = "implied use of FW_FIXED_LENGTH_STRING_SIZE not checked"
 let queue_size = "active instance with no queue size only warned about"
@@ -56,20 +55,6 @@ let expected_failures =
   [
     (* ofpp cannot parse the input *)
     (* ofpp accepts the input *)
-    ("framework_defs/dp_state_not_enum", framework);
-    ("framework_defs/fw_assert_arg_type_not_integer", framework);
-    ("framework_defs/fw_event_id_type_not_alias_type", framework);
-    ("framework_defs/fw_index_type_not_signed", framework);
-    ("framework_defs/fw_log_string_max_size_not_integer", framework);
-    ("framework_defs/fw_obj_simple_reg_buff_size_not_integer", framework);
-    ("framework_defs/fw_opcode_type_not_alias_type", framework);
-    ("framework_defs/fw_size_type_not_unsigned", framework);
-    ("framework_defs/invalid_nonnegative_integer_constant", framework);
-    ("framework_defs/invalid_positive_integer_constant", framework);
-    ("framework_defs/invalid_string_size", framework);
-    ("framework_defs/proc_type_not_module_qualified", framework);
-    ("framework_defs/user_data_size_not_integer", framework);
-    ("framework_defs/user_data_size_not_module_qualified", framework);
     ("expr/sizeof_string_fw_store_type_not_defined", size_store);
     ("template/type_arg_string", size_store);
     ("template/type_param_implied_use", size_store);
