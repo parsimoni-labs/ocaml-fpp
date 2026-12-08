@@ -392,6 +392,23 @@ let test_import_port_as_interface () =
     passive component C { import P }
   |}
 
+(* As fpp-check, a port without a size has size 1, also when it is matched. *)
+let test_matched_sizes () =
+  Alcotest.(check (list string))
+    "errors"
+    [ "5:3: port matching: 'i' has size 2 but 'o' has size 1" ]
+    (List.map
+       (fun (d : Fpp.Check.diagnostic) ->
+         Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
+       (errors
+          {|port P
+passive component C {
+  sync input port i: [2] P
+  output port o: P
+  match i with o
+}
+|}))
+
 let test_import_interface_ok () =
   expect_no_errors
     {|
@@ -455,4 +472,5 @@ let suite =
       Alcotest.test_case "import_port_as_interface" `Quick
         test_import_port_as_interface;
       Alcotest.test_case "import_interface_ok" `Quick test_import_interface_ok;
+      Alcotest.test_case "matched_sizes" `Quick test_matched_sizes;
     ] )
