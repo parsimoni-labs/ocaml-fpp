@@ -523,7 +523,7 @@ let sm_definition ~component cenv (comp : Ast.def_component)
         Option.map
           (fun d -> (component ^ "." ^ id.data, cenv, d))
           (in_component id.data)
-    | Ast.Qualified _ -> None
+    | Ast.Qualified _ | Ast.Absolute _ -> None
   in
   match here with
   | Some r -> r

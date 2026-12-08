@@ -113,7 +113,8 @@ val target_name : Ast.qual_ident Ast.node -> string
 (** [target_name qi] is the dotted name of the transition target [qi]. *)
 
 val is_qualified_target : Ast.qual_ident Ast.node -> bool
-(** [is_qualified_target qi] is [true] iff [qi] is a dotted path. *)
+(** [is_qualified_target qi] is [true] iff [qi] is a dotted path to a substate.
+*)
 
 (** A state, or a choice with the name of the state that encloses it. *)
 type sm_node = State of Ast.def_state | Choice of string * Ast.def_choice
@@ -131,6 +132,15 @@ val resolve_name :
 (** [resolve_name names ~scope name] is what [name] means inside the state
     [scope] ([""] for the state machine itself), with its qualified name. It is
     looked up in [scope], then in the states around it. *)
+
+val target_node :
+  sm_names ->
+  scope:string ->
+  Ast.qual_ident Ast.node ->
+  (string * sm_node) option
+(** [target_node names ~scope qi] is what the transition target [qi] means
+    inside the state [scope]: [resolve_name names ~scope] of its name, or of its
+    name inside the state machine itself if [qi] is absolute. *)
 
 val choice_transitions : Ast.def_choice -> Ast.transition_expr Ast.node list
 (** [choice_transitions c] is the branches of [c]. *)

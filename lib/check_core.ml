@@ -166,10 +166,10 @@ let rec validate_state_initial ~sm_name (st : Ast.def_state) =
 let resolve_target env (qi : Ast.qual_ident Ast.node) =
   let name =
     match qi.data with
-    | Ast.Unqualified id -> id.data
+    | Ast.Unqualified id | Ast.Absolute id -> id.data
     | Ast.Qualified (q, _) -> (
         match q.data with
-        | Ast.Unqualified id -> id.data
+        | Ast.Unqualified id | Ast.Absolute id -> id.data
         | Ast.Qualified _ ->
             let ids = Ast.list_of_qual_ident qi.data in
             (List.hd ids).data)
@@ -348,7 +348,7 @@ let collect_reachable_targets members =
   let add_target (qi : Ast.qual_ident Ast.node) =
     let name =
       match qi.data with
-      | Ast.Unqualified id -> id.data
+      | Ast.Unqualified id | Ast.Absolute id -> id.data
       | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
     in
     Hashtbl.replace visited name true
@@ -421,7 +421,7 @@ let choice_cycles ~sm_name members =
       Hashtbl.replace in_stack name true;
       List.iter
         (fun (te : Ast.transition_expr Ast.node) ->
-          match resolve_name names ~scope (target_name te.data.target) with
+          match target_node names ~scope te.data.target with
           | Some (name, Choice (scope, c)) -> dfs name scope c
           | _ -> ())
         (choice_transitions c);
@@ -481,7 +481,7 @@ let undef_type_refs ~sm_name ~tu_env env members =
 let rec expr_ident_refs (e : Ast.expr Ast.node) =
   match e.data with
   | Ast.Ident id -> [ id ]
-  | Ast.Literal _ | Ast.Sizeof _ -> []
+  | Ast.Absolute_ident _ | Ast.Literal _ | Ast.Sizeof _ -> []
   | Ast.Paren inner -> expr_ident_refs inner
   | Ast.Unop (_, inner) -> expr_ident_refs inner
   | Ast.Binop (l, _, r) -> expr_ident_refs l @ expr_ident_refs r
@@ -598,7 +598,7 @@ let resolve_type ~tu_env env (tn : Ast.type_name Ast.node) =
         | Some target when not (List.mem id.data visited) ->
             go (id.data :: visited) target
         | _ -> tn)
-    | Ast.Qual { data = Ast.Qualified _; _ } ->
+    | Ast.Qual { data = Ast.Qualified _ | Ast.Absolute _; _ } ->
         { tn with data = Check_tu_env.resolve_alias tu_env tn.data }
     | _ -> tn
   in
@@ -677,7 +677,7 @@ let sm_local_names members =
 
 (** Follow a choice chain and collect all terminal (non-choice) targets. *)
 let rec terminal_targets names visited ~scope (qi : Ast.qual_ident Ast.node) =
-  match resolve_name names ~scope (target_name qi) with
+  match target_node names ~scope qi with
   | Some (q, Choice _) when Hashtbl.mem visited q -> []
   | Some (q, Choice (scope, c)) ->
       Hashtbl.replace visited q true;
@@ -685,14 +685,14 @@ let rec terminal_targets names visited ~scope (qi : Ast.qual_ident Ast.node) =
         (fun (te : Ast.transition_expr Ast.node) ->
           terminal_targets names visited ~scope te.data.target)
         (choice_transitions c)
-  | _ -> [ qi ]
+  | r -> [ (qi, Option.map fst r) ]
 
 let validate_initial_scope ~sm_name names ~scope local_names
     (te : Ast.transition_expr Ast.node) scope_desc =
   let visited = Hashtbl.create 8 in
   let terminals = terminal_targets names visited ~scope te.data.target in
   List.concat_map
-    (fun (qi : Ast.qual_ident Ast.node) ->
+    (fun ((qi : Ast.qual_ident Ast.node), resolved) ->
       if is_qualified_target qi then
         [
           error ~sm_name te.loc
@@ -701,7 +701,12 @@ let validate_initial_scope ~sm_name names ~scope local_names
         ]
       else
         let name = target_name qi in
-        if not (Hashtbl.mem local_names name) then
+        let local =
+          match resolved with
+          | Some q -> q = if scope = "" then name else scope ^ "." ^ name
+          | None -> Hashtbl.mem local_names name
+        in
+        if not local then
           [
             error ~sm_name te.loc
               (Fmt.str
@@ -857,7 +862,7 @@ let choice_types ~tu_env env names members =
   let types : (string, incoming) Hashtbl.t = Hashtbl.create 16 in
   let clashes = ref [] in
   let rec reach ~scope incoming (te : Ast.transition_expr Ast.node) =
-    match resolve_name names ~scope (target_name te.data.target) with
+    match target_node names ~scope te.data.target with
     | Some (name, Choice (scope, c)) ->
         let previous = Hashtbl.find_opt types name in
         let clash a b =

@@ -255,7 +255,7 @@ let channel env (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Qualified (inst, name) ->
       { qi with data = Ast.Qualified (qualify env Instance inst, name) }
-  | Ast.Unqualified _ -> qi
+  | Ast.Unqualified _ | Ast.Absolute _ -> qi
 
 let qualify_packet_set env (ps : Ast.spec_tlm_packet_set) =
   let packet_member ((pre, n, post) as member) =

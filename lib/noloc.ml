@@ -10,6 +10,7 @@ let list = List.map
 
 let rec qual_ident = function
   | Unqualified x -> Unqualified (leaf x)
+  | Absolute x -> Absolute (leaf x)
   | Qualified (q, x) -> Qualified (node qual_ident q, leaf x)
 
 let qi = node qual_ident
@@ -19,6 +20,7 @@ let rec expr : expr -> expr = function
   | Binop (l, op, r) -> Binop (ex l, op, ex r)
   | Dot (e, x) -> Dot (ex e, leaf x)
   | Ident x -> Ident (leaf x)
+  | Absolute_ident x -> Absolute_ident (leaf x)
   | Literal _ as e -> e
   | Paren e -> Paren (ex e)
   | Sizeof t -> Sizeof (ty t)

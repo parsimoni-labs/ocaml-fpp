@@ -38,9 +38,12 @@ val unannotate : 'a annotated -> 'a
 type ident = string
 (** The type for identifiers. *)
 
-(** The type for qualified identifiers: [A.b] is [Qualified (A, b)]. *)
+(** The type for qualified identifiers: [A.b] is [Qualified (A, b)]. An absolute
+    identifier [.a] names [a] at the top level, past the definitions that shadow
+    it. *)
 type qual_ident =
   | Unqualified of ident node
+  | Absolute of ident node
   | Qualified of qual_ident node * ident node
 
 (** {1:expr Literals and expressions} *)
@@ -70,6 +73,7 @@ type expr =
   | Binop of expr node * binop * expr node
   | Dot of expr node * ident node
   | Ident of ident node
+  | Absolute_ident of ident node
   | Literal of literal
   | Paren of expr node
   | Sizeof of type_name node
@@ -613,8 +617,16 @@ type translation_unit = { tu_members : module_member node annotated list }
 val list_of_qual_ident : qual_ident -> ident node list
 (** [list_of_qual_ident qi] is the identifiers of [qi], outermost first. *)
 
+val is_absolute : qual_ident -> bool
+(** [is_absolute qi] is [true] iff [qi] starts with a dot. *)
+
 val string_of_qual_ident : qual_ident -> string
-(** [string_of_qual_ident qi] is the identifiers of [qi] joined by ["."]. *)
+(** [string_of_qual_ident qi] is the identifiers of [qi] joined by ["."]. The
+    name of an absolute identifier is its full name. *)
+
+val qual_ident_of_expr : expr node -> qual_ident option
+(** [qual_ident_of_expr e] is the qualified identifier that [e] spells, if [e]
+    is a name or a chain of member selections on one. *)
 
 val qual_ident_of_list : ident node list -> qual_ident
 (** [qual_ident_of_list ids] is the qualified identifier whose identifiers are

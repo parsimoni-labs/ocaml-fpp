@@ -97,6 +97,9 @@ let rec check_expr_symbol_kinds ~scope ~root_env tu_env (e : Ast.expr Ast.node)
   | Ast.Ident id ->
       let qi = Ast.node id.loc (Ast.Unqualified id) in
       check_as_constant_with_root ~scope tu_env root_env qi
+  | Ast.Absolute_ident id ->
+      let qi = Ast.node id.loc (Ast.Absolute id) in
+      check_as_constant_with_root ~scope tu_env root_env qi
   | Ast.Paren inner -> check_expr_symbol_kinds ~scope ~root_env tu_env inner
   | Ast.Unop (_, inner) -> check_expr_symbol_kinds ~scope ~root_env tu_env inner
   | Ast.Binop (l, _, r) ->
@@ -136,7 +139,7 @@ let rec check_symbol_kinds ~scope ~root_env tu_env members =
 
 let rec expr_to_qual_name (e : Ast.expr Ast.node) =
   match e.data with
-  | Ast.Ident id -> Some id.data
+  | Ast.Ident id | Ast.Absolute_ident id -> Some id.data
   | Ast.Dot (inner, field) -> (
       match expr_to_qual_name inner with
       | Some prefix -> Some (prefix ^ "." ^ field.data)
@@ -145,7 +148,7 @@ let rec expr_to_qual_name (e : Ast.expr Ast.node) =
 
 let rec expr_refs (e : Ast.expr Ast.node) =
   match e.data with
-  | Ast.Ident id -> [ id.data ]
+  | Ast.Ident id | Ast.Absolute_ident id -> [ id.data ]
   | Ast.Literal _ -> []
   | Ast.Paren inner -> expr_refs inner
   | Ast.Sizeof { data = Qual qi; _ } -> [ Ast.string_of_qual_ident qi.data ]

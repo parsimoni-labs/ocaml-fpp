@@ -27,6 +27,7 @@ type ident = string
 (** Qualified identifier for module paths. *)
 type qual_ident =
   | Unqualified of ident node
+  | Absolute of ident node
   | Qualified of qual_ident node * ident node
 
 (** {1 Literals and Expressions} *)
@@ -47,6 +48,7 @@ type expr =
   | Binop of expr node * binop * expr node
   | Dot of expr node * ident node
   | Ident of ident node
+  | Absolute_ident of ident node
   | Literal of literal
   | Paren of expr node
   | Sizeof of type_name node
@@ -557,13 +559,28 @@ type translation_unit = { tu_members : module_member node annotated list }
 
 let list_of_qual_ident qi =
   let rec go acc = function
-    | Unqualified id -> id :: acc
+    | Unqualified id | Absolute id -> id :: acc
     | Qualified (q, id) -> go (id :: acc) q.data
   in
   go [] qi
 
+let rec is_absolute = function
+  | Unqualified _ -> false
+  | Absolute _ -> true
+  | Qualified (q, _) -> is_absolute q.data
+
 let string_of_qual_ident qi =
   String.concat "." (List.map unnode (list_of_qual_ident qi))
+
+let rec qual_ident_of_expr e =
+  match e.data with
+  | Ident id -> Some (Unqualified id)
+  | Absolute_ident id -> Some (Absolute id)
+  | Dot (inner, id) ->
+      Option.map
+        (fun q -> Qualified ({ inner with data = q }, id))
+        (qual_ident_of_expr inner)
+  | _ -> None
 
 let qual_ident_of_list = function
   | [] -> invalid_arg "qual_ident_of_list: empty list"

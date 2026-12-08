@@ -13,6 +13,18 @@ let mk_loc startpos =
     col = startpos.pos_cnum - startpos.pos_bol }
 
 let node startpos data = { Ast.loc = mk_loc startpos; data }
+
+(* The port [port] of the instance that [ids] name, from the top level if
+   [absolute]. *)
+let port_instance_id startpos ~absolute (ids, port) =
+  let rec at_top = function
+    | Ast.Unqualified i -> Ast.Absolute i
+    | Ast.Qualified (q, i) -> Ast.Qualified ({ q with data = at_top q.data }, i)
+    | Ast.Absolute _ as q -> q
+  in
+  let instance = Ast.qual_ident_of_list ids in
+  let instance = if absolute then at_top instance else instance in
+  node startpos { Ast.component = node startpos instance; port }
 %}
 
 %token <string> IDENT
@@ -94,6 +106,7 @@ ident:
 
 qual_ident:
   | i = ident { Unqualified i }
+  | DOT i = ident { Absolute i }
   | q = qual_ident DOT i = ident { Qualified (node $startpos(q) q, i) }
 
 qual_ident_node:
@@ -113,6 +126,7 @@ expr_node:
 expr:
   | l = literal { Literal l }
   | i = ident { Ident i }
+  | DOT i = ident { Absolute_ident i }
   | LPAREN e = expr_node RPAREN { Paren e }
   | LBRACKET es = seq(COMMA, expr_node) RBRACKET { Array es }
   | LBRACE ms = seq(COMMA, struct_member_init) RBRACE { Struct ms }
@@ -681,13 +695,12 @@ def_component_instance:
 
 (* Parse ident.ident... and split: all but last = component, last = port *)
 port_instance_id:
-  i = ident DOT rest = separated_nonempty_list(DOT, ident)
-  { let all = i :: rest in
-    let rev = List.rev all in
-    let port_id = List.hd rev in
-    let comp_ids = List.rev (List.tl rev) in
-    let comp_qi = qual_ident_of_list comp_ids in
-    node $startpos { component = node $startpos comp_qi; port = port_id } }
+  | ids = port_path { port_instance_id $startpos ~absolute:false ids }
+  | DOT ids = port_path { port_instance_id $startpos ~absolute:true ids }
+
+port_path:
+  | i = ident DOT p = ident { ([ i ], p) }
+  | i = ident DOT r = port_path { let is, p = r in (i :: is, p) }
 
 connection:
   unm = boption(UNMATCHED)

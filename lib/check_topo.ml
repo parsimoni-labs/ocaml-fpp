@@ -880,7 +880,7 @@ let split_channel_ref (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Qualified (q, name) ->
       Some (Ast.string_of_qual_ident q.data, name.data, q.loc)
-  | Ast.Unqualified _ -> None
+  | Ast.Unqualified _ | Ast.Absolute _ -> None
 
 let component_has_tlm_channel (comp : Ast.def_component) channel_name =
   List.exists

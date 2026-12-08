@@ -42,6 +42,9 @@ type tu_env = {
   types : (symbol_kind * Ast.loc) Check_env.SMap.t;
   alias_targets : Ast.type_name Ast.node Check_env.SMap.t;
   enums : Ast.def_enum Check_env.SMap.t;
+  root : tu_env option;
+      (** The top level that absolute names start from, or [None] if this is the
+          top level. *)
 }
 (** The type for symbol environments of a translation unit. *)
 

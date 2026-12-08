@@ -47,6 +47,7 @@ type tu_env = {
   types : (symbol_kind * Ast.loc) SMap.t;
   alias_targets : Ast.type_name Ast.node SMap.t;
   enums : Ast.def_enum SMap.t;
+  root : tu_env option;
 }
 
 let empty_tu_env =
@@ -63,6 +64,7 @@ let empty_tu_env =
     types = SMap.empty;
     alias_targets = SMap.empty;
     enums = SMap.empty;
+    root = None;
   }
 
 (* ── Build TU environment ──────────────────────────────────────────── *)
@@ -131,6 +133,8 @@ let state_machine_def : Ast.state_machine_member -> Ast.module_member option =
   | Def_struct s -> Some (Def_struct s)
   | _ -> None
 
+let root env = Option.value env.root ~default:env
+
 let overlay_env ~parent ~child =
   let u _ _ c = Some c in
   {
@@ -148,6 +152,7 @@ let overlay_env ~parent ~child =
     types = SMap.union u parent.types child.types;
     alias_targets = SMap.union u parent.alias_targets child.alias_targets;
     enums = SMap.union u parent.enums child.enums;
+    root = Some (root parent);
   }
 
 (** [add_scope name sub env] is [env] where [sub] is the scope [name]. A
@@ -225,9 +230,10 @@ let enter_module env name =
 (* ── Symbol resolution ─────────────────────────────────────────────── *)
 
 (** [find env field qi] looks [qi] up in the maps that [field] selects. The
-    first identifier is searched in all the enclosing modules, and each other
-    one only in the module before it. Returns the definition, and the
-    environment to resolve the names that it uses. *)
+    first identifier is searched in all the enclosing modules, or only at the
+    top level if [qi] is absolute, and each other one only in the module before
+    it. Returns the definition, and the environment to resolve the names that it
+    uses. *)
 let find env field (qi : Ast.qual_ident) =
   let rec walk ~scope env = function
     | [] -> None
@@ -239,6 +245,7 @@ let find env field (qi : Ast.qual_ident) =
             walk ~scope:(overlay_env ~parent:scope ~child:sub) sub rest
         | None -> None)
   in
+  let env = if Ast.is_absolute qi then root env else env in
   walk ~scope:env env (Ast.list_of_qual_ident qi)
 
 (** Whether a definition of one kind hides those of another kind in the
@@ -579,9 +586,10 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
       let rv, rd = eval_expr ~scope tu_env r in
       let diags = ld @ rd in
       eval_binop ~scope e.loc op lv rv diags
-  | Ast.Ident id -> (
-      match SMap.find_opt id.data tu_env.constants with
-      | Some c -> (fst (eval_constant ~scope tu_env c), [])
+  | Ast.Ident _ | Ast.Absolute_ident _ -> (
+      let qi = Ast.qual_ident_of_expr e in
+      match Option.bind qi (find tu_env (fun env -> env.constants)) with
+      | Some (env, c) -> (fst (eval_constant ~scope env c), [])
       | None -> (Unknown, []))
   | Ast.Array es ->
       let vals =
@@ -618,27 +626,19 @@ and eval_constant ~scope tu_env (c : Ast.def_constant) =
 
 and eval_qual_or_dot ~scope tu_env loc inner field =
   (* Try qualified constant resolution first (e.g. M.a) *)
-  let rec expr_ids (e : Ast.expr Ast.node) =
-    match e.data with
-    | Ast.Ident id -> Some [ id ]
-    | Ast.Dot (inner, f) -> (
-        match expr_ids inner with
-        | Some ids -> Some (ids @ [ f ])
-        | None -> None)
-    | _ -> None
-  in
+  let prefix = Ast.qual_ident_of_expr inner in
   let qual_result =
-    Option.bind (expr_ids inner) (fun ids ->
-        let qi = Ast.qual_ident_of_list (ids @ [ field ]) in
+    Option.bind prefix (fun q ->
+        let qi = Ast.Qualified ({ inner with data = q }, field) in
         Option.map
           (fun (env, c) -> eval_constant ~scope env c)
           (find tu_env (fun env -> env.constants) qi))
   in
   (* [E.c], a constant of the enum [E]: its value, or the one before plus one *)
   let enum_result () =
-    Option.bind (expr_ids inner) (fun ids ->
+    Option.bind prefix (fun q ->
         Option.bind
-          (find tu_env (fun env -> env.enums) (Ast.qual_ident_of_list ids))
+          (find tu_env (fun env -> env.enums) q)
           (fun (env, (e : Ast.def_enum)) ->
             let rec go prev = function
               | [] -> None

@@ -52,43 +52,16 @@ let rec check_constant_exprs ~scope tu_env members =
 
 (* ── Undefined constant reference checks ──────────────────────────── *)
 
-let rec expr_to_ident_list (e : Ast.expr Ast.node) =
-  match e.data with
-  | Ast.Ident id -> Some [ id ]
-  | Ast.Dot (inner, field) -> (
-      match expr_to_ident_list inner with
-      | Some ids -> Some (ids @ [ field ])
-      | None -> None)
-  | _ -> None
-
-let list_to_qual_ident = function
-  | [] -> assert false
-  | first :: rest ->
-      List.fold_left
-        (fun qi id -> Ast.Qualified ({ data = qi; loc = first.Ast.loc }, id))
-        (Ast.Unqualified first) rest
-
-let any_prefix_resolves tu_env ids =
-  let len = List.length ids in
-  (* First try the full path *)
-  let qi = list_to_qual_ident ids in
-  match resolve_symbol tu_env qi with
-  | Some _ -> true
-  | None ->
-      (* Then try shorter prefixes - but only non-module symbols *)
-      let rec try_n n =
-        if n <= 0 then false
-        else
-          let prefix = List.filteri (fun i _ -> i < n) ids in
-          let qi = list_to_qual_ident prefix in
-          match resolve_symbol tu_env qi with
-          | Some (Module, _) ->
-              (* Module alone is not enough; the full path must resolve *)
-              try_n (n - 1)
-          | Some _ -> true
-          | None -> try_n (n - 1)
-      in
-      try_n (len - 1)
+(* Whether [qi], or a prefix of it that is not a module, names a symbol. *)
+let any_prefix_resolves tu_env qi =
+  let rec prefix = function
+    | Ast.Unqualified _ | Ast.Absolute _ -> false
+    | Ast.Qualified (q, _) -> (
+        match resolve_symbol tu_env q.data with
+        | Some (Module, _) | None -> prefix q.data
+        | Some _ -> true)
+  in
+  Option.is_some (resolve_symbol tu_env qi) || prefix qi
 
 let check_undef_constant_refs ~scope ~root_env tu_env ~extra
     (e : Ast.expr Ast.node) =
@@ -106,20 +79,24 @@ let check_undef_constant_refs ~scope ~root_env tu_env ~extra
               (Fmt.str "undefined symbol '%s'" id.data);
           ]
         else []
+    | Ast.Absolute_ident id ->
+        if Option.is_none (resolve_symbol tu_env (Ast.Absolute id)) then
+          [
+            error ~sm_name:scope id.loc
+              (Fmt.str "undefined symbol '.%s'" id.data);
+          ]
+        else []
     | Ast.Dot (_, _) -> (
-        match expr_to_ident_list e with
-        | Some ids ->
-            if
-              any_prefix_resolves tu_env ids || any_prefix_resolves root_env ids
+        match Ast.qual_ident_of_expr e with
+        | Some qi ->
+            if any_prefix_resolves tu_env qi || any_prefix_resolves root_env qi
             then []
             else
-              let name =
-                String.concat "."
-                  (List.map (fun (n : Ast.ident Ast.node) -> n.data) ids)
-              in
+              let dot = if Ast.is_absolute qi then "." else "" in
               [
                 error ~sm_name:scope e.loc
-                  (Fmt.str "undefined symbol '%s'" name);
+                  (Fmt.str "undefined symbol '%s%s'" dot
+                     (Ast.string_of_qual_ident qi));
               ]
         | None ->
             let inner = match e.data with Ast.Dot (i, _) -> i | _ -> e in
@@ -266,12 +243,15 @@ let is_type_displayable members tn = displayable (module_defs members) tn
 
 (* ── spec_loc validation ───────────────────────────────────────────── *)
 
-let check_path ~scope (sl : Ast.spec_loc) =
+(* The path of [sl] names the file that holds the definition, if this
+   translation unit holds it. *)
+let check_path ~scope tu_env (sl : Ast.spec_loc) =
+  let defined = Option.is_some (resolve_symbol tu_env sl.name.data) in
   let path = sl.path.data in
   let source_file = sl.path.loc.file in
   let source_base = Filename.basename source_file in
   let declared_base = Filename.basename path in
-  if source_base <> declared_base && declared_base <> "" then
+  if defined && source_base <> declared_base && declared_base <> "" then
     [
       error ~sm_name:scope sl.path.loc
         (Fmt.str "location path '%s' does not match source file '%s'" path
@@ -279,7 +259,7 @@ let check_path ~scope (sl : Ast.spec_loc) =
     ]
   else []
 
-let rec check_spec_locs ~scope members =
+let rec check_spec_locs ~scope tu_env members =
   List.concat_map
     (fun ann ->
       let n = Ast.unannotate ann in
@@ -298,7 +278,7 @@ let rec check_spec_locs ~scope members =
                         else "constant")
                        name);
                 ]
-              else check_path ~scope sl
+              else check_path ~scope tu_env sl
           | Ast.Type ->
               if def_is_dictionary name members then
                 [
@@ -308,7 +288,7 @@ let rec check_spec_locs ~scope members =
                         type'"
                        name);
                 ]
-              else check_path ~scope sl
+              else check_path ~scope tu_env sl
           | Ast.Constant ->
               if def_is_dictionary name members then
                 [
@@ -318,10 +298,13 @@ let rec check_spec_locs ~scope members =
                         dictionary constant'"
                        name);
                 ]
-              else check_path ~scope sl
-          | _ -> check_path ~scope sl)
+              else check_path ~scope tu_env sl
+          | _ -> check_path ~scope tu_env sl)
       | Ast.Def_module m ->
-          check_spec_locs ~scope:(scope ^ "." ^ m.name.data) m.members
+          check_spec_locs
+            ~scope:(scope ^ "." ^ m.name.data)
+            (enter_module tu_env m.name.data)
+            m.members
       | _ -> [])
     members
 
@@ -551,9 +534,9 @@ let check_enum_default ~scope _tu_env _values (e : Ast.def_enum) =
             ]
           else []
       | Ast.Dot _ -> (
-          match expr_to_ident_list d with
-          | Some ids ->
-              let last = List.rev ids |> List.hd in
+          match Ast.qual_ident_of_expr d with
+          | Some qi ->
+              let last = List.rev (Ast.list_of_qual_ident qi) |> List.hd in
               if not (List.mem last.Ast.data const_names) then
                 [
                   error ~sm_name:scope d.loc
@@ -792,7 +775,7 @@ let rec check_displayable_defs ~scope defs =
 let run ~scope tu_env members =
   let exprs = check_constant_exprs ~scope tu_env members in
   let undef = check_undef_constants ~scope ~root_env:tu_env tu_env members in
-  let spec_locs = check_spec_locs ~scope members in
+  let spec_locs = check_spec_locs ~scope tu_env members in
   let defs = check_definitions ~scope tu_env members in
   let type_defs = check_type_def ~scope tu_env members in
   let displayable = check_displayable_defs ~scope (module_defs members) in

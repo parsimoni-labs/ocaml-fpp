@@ -42,11 +42,11 @@ let transition_signals (st : Ast.def_state) =
       | _ -> None)
     st.members
 
-(** Leaf states that a transition to [name], written inside state [scope], can
+(** Leaf states that a transition to [target], written inside state [scope], can
     enter. Choices and initial transitions are followed. *)
-let resolve_target names ~scope name =
-  let rec go visited ~scope name =
-    match resolve_name names ~scope name with
+let resolve_target names ~scope target =
+  let rec go visited ~scope target =
+    match target_node names ~scope target with
     | None -> SSet.empty
     | Some (q, _) when SSet.mem q visited -> SSet.empty
     | Some (q, node) -> (
@@ -54,8 +54,7 @@ let resolve_target names ~scope name =
           let visited = SSet.add q visited in
           List.fold_left
             (fun acc (te : Ast.transition_expr Ast.node) ->
-              let name = target_name te.data.target in
-              SSet.union acc (go visited ~scope name))
+              SSet.union acc (go visited ~scope te.data.target))
             SSet.empty tes
         in
         match node with
@@ -70,7 +69,7 @@ let resolve_target names ~scope name =
         | State _ -> SSet.singleton q
         | Choice (scope, c) -> follow ~scope (choice_transitions c))
   in
-  go SSet.empty ~scope name
+  go SSet.empty ~scope target
 
 (** Build the transition graph of the leaf states, with qualified names. A state
     has an edge for each of its transitions and of those that it inherits.
@@ -89,8 +88,7 @@ let build_state_graph members =
           let next =
             match action with
             | Ast.Transition te ->
-                let target = target_name te.data.target in
-                resolve_target names ~scope:name target
+                resolve_target names ~scope:name te.data.target
             | Ast.Do _ -> SSet.empty
           in
           SMap.add signal next acc)

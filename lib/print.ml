@@ -21,6 +21,7 @@ let pp_ident ppf x =
 
 let rec pp_qual_ident ppf = function
   | Unqualified x -> pp_ident ppf x.data
+  | Absolute x -> Fmt.pf ppf ".%a" pp_ident x.data
   | Qualified (q, x) -> Fmt.pf ppf "%a.%a" pp_qual_ident q.data pp_ident x.data
 
 let qi ppf q = pp_qual_ident ppf q.data
@@ -67,7 +68,9 @@ let prec : expr -> int = function
   | Binop (_, op, _) -> binop_prec op
   | Unop _ -> unary_prec
   | Subscript _ | Dot _ -> postfix_prec
-  | Array _ | Ident _ | Literal _ | Paren _ | Sizeof _ | Struct _ -> 5
+  | Array _ | Ident _ | Absolute_ident _ | Literal _ | Paren _ | Sizeof _
+  | Struct _ ->
+      5
 
 let literal ppf : literal -> unit = function
   | Int s | Float s -> Fmt.string ppf s
@@ -105,6 +108,7 @@ and pp_expr ppf : expr -> unit = function
       Fmt.pf ppf "%a .%a" pp_expr e id x
   | Dot (e, x) -> Fmt.pf ppf "%a.%a" (expr_at postfix_prec) e.data id x
   | Ident x -> id ppf x
+  | Absolute_ident x -> Fmt.pf ppf ".%a" id x
   | Literal l -> literal ppf l
   | Paren e -> Fmt.pf ppf "(%a)" pp_expr e.data
   | Array es -> Fmt.pf ppf "[%a]" (Fmt.list ~sep:comma pp_expr_node) es

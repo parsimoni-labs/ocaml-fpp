@@ -172,11 +172,13 @@ let general_of_special (s : Ast.port_instance_special) :
 
 let target_name (qi : Ast.qual_ident Ast.node) =
   match qi.data with
-  | Ast.Unqualified id -> id.data
+  | Ast.Unqualified id | Ast.Absolute id -> id.data
   | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
 
 let is_qualified_target (qi : Ast.qual_ident Ast.node) =
-  match qi.data with Ast.Qualified _ -> true | Ast.Unqualified _ -> false
+  match qi.data with
+  | Ast.Qualified _ -> true
+  | Ast.Unqualified _ | Ast.Absolute _ -> false
 
 type sm_node = State of Ast.def_state | Choice of string * Ast.def_choice
 type sm_names = (string, sm_node) Hashtbl.t
@@ -221,6 +223,10 @@ let rec resolve_name names ~scope name =
         | None -> ""
       in
       resolve_name names ~scope name
+
+let target_node names ~scope (qi : Ast.qual_ident Ast.node) =
+  let scope = if Ast.is_absolute qi.data then "" else scope in
+  resolve_name names ~scope (target_name qi)
 
 let choice_transitions (c : Ast.def_choice) = [ c.if_; c.else_ ]
 

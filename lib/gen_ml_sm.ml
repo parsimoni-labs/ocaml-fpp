@@ -103,7 +103,7 @@ let state_choices (st : Ast.def_state) =
 let target_name (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
+  | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident qi.data
 
 (* ── Leaf state collection ────────────────────────────────────────── *)
 
