@@ -25,12 +25,13 @@ FPP Spec §7 — Specifiers
 §7.2 Container specifiers
 
   $ cat > t.fpp <<EOF
-  > module Fw { port DpRequest; port DpResponse; port DpSend }
+  > module Fw { port DpRequest; port DpResponse; port DpSend; port Time }
   > active component DpComp {
   >   async input port cmdIn: serial
   >   product request port productReq
   >   async product recv port productRecv
   >   product send port productSend
+  >   time get port timeGet
   >   product container Samples
   >   product container WithId id 0x100
   >   product container WithPri id 0x200 default priority 10
@@ -43,10 +44,11 @@ FPP Spec §7 — Specifiers
 §7.3 Event specifiers — all severities
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Log; port Time }
+  > module Fw { port Log; port LogText; port Time }
   > active component Events {
   >   async input port cmdIn: serial
   >   event port evOut
+  >   text event port textEventOut
   >   time get port timeGet
   >   event E1 severity fatal format "fatal"
   >   event E2 severity warning high format "warn high"
@@ -63,10 +65,11 @@ FPP Spec §7 — Specifiers
 §7.3 Event with params, id, and throttle
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Log; port Time }
+  > module Fw { port Log; port LogText; port Time }
   > active component EventDetail {
   >   async input port cmdIn: serial
   >   event port evOut
+  >   text event port textEventOut
   >   time get port timeGet
   >   event Error(code: U32, msg: string) severity warning high \
   >     id 0x100 format "Error {}: {}"
@@ -79,10 +82,11 @@ FPP Spec §7 — Specifiers
 §7.3 Event throttle with every (timeout)
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Log; port Time }
+  > module Fw { port Log; port LogText; port Time }
   > active component EventThrottle {
   >   async input port cmdIn: serial
   >   event port evOut
+  >   text event port textEventOut
   >   time get port timeGet
   >   event Flood severity activity high format "flood" throttle 10 every 60
   > }
@@ -300,12 +304,13 @@ FPP Spec §7 — Specifiers
 §7.10 Record specifiers
 
   $ cat > t.fpp <<EOF
-  > module Fw { port DpRequest; port DpResponse; port DpSend }
+  > module Fw { port DpRequest; port DpResponse; port DpSend; port Time }
   > active component Records {
   >   async input port cmdIn: serial
   >   product request port productReq
   >   async product recv port productRecv
   >   product send port productSend
+  >   time get port timeGet
   >   product container C id 0x100
   >   product record Scalar: F64 id 0x200
   >   product record Array: U32 array id 0x300

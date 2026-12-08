@@ -40,13 +40,14 @@ FPP Spec §11 — Formal Parameters
 §11.5 Parameters in commands and events
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Cmd; port CmdResponse; port CmdReg; port Log; port Time }
+  > module Fw { port Cmd; port CmdResponse; port CmdReg; port Log; port LogText; port Time }
   > active component C {
   >   async input port cmdIn: serial
   >   command recv port cmdRecv
   >   command resp port cmdResp
   >   command reg port cmdReg
   >   event port evOut
+  >   text event port textEventOut
   >   time get port timeGet
   >   sync command SetConfig(name: string, value: U32)
   >   event Report(code: U32, msg: string) severity activity high format "{}: {}"

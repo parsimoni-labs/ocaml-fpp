@@ -178,13 +178,14 @@ Empty topology
 §5.14 Pattern graph — event connections (§7.3)
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Log; port Time }
+  > module Fw { port Log; port LogText; port Time }
   > passive component EventLogger {
   >   sync input port logIn: Fw.Log
   > }
   > active component Sensor {
   >   async input port cmdIn: serial
   >   event port eventOut
+  >   text event port textEventOut
   >   time get port timeGet
   >   event Overtemp severity warning high format "overtemp"
   > }
@@ -197,7 +198,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:15:11: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
+  ! t.fpp:16:11: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
   ✓ t.fpp
 
 §5.14 Pattern graph — health connections (§7.3)
@@ -391,6 +392,7 @@ Empty topology
   >   command resp port cmdResp
   >   command reg port cmdReg
   >   event port eventOut
+  >   text event port textEventOut
   >   telemetry port tlmOut
   >   time get port timeGet
   > }
@@ -433,8 +435,8 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:43:19: warning in SM '<tu>.CDH': input port 'socketGroundInterface.comTlmIn' has no incoming connection
-  ✗ t.fpp:46:28: error in SM '<tu>.CDH': time pattern source has no Fw.Time input port
+  ! t.fpp:44:19: warning in SM '<tu>.CDH': input port 'socketGroundInterface.comTlmIn' has no incoming connection
+  ✗ t.fpp:47:28: error in SM '<tu>.CDH': time pattern source has no Fw.Time input port
   
   ✗ 1/1 file failed
   [1]

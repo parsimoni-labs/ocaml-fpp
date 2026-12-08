@@ -189,59 +189,59 @@ let rec interface_has_async_input_deep tu_env visited (intf : Ast.def_interface)
 
 (* ── Port requirement checks ──────────────────────────────────────── *)
 
-let check_command_port_reqs ~scope (comp : Ast.def_component) =
-  if not (has_commands comp) then []
-  else
-    let missing kind port_name =
-      if not (has_special_port kind comp) then
-        [
-          error ~sm_name:scope comp.name.loc
-            (Fmt.str "component '%s' has commands but no %s port" comp.name.data
-               port_name);
-        ]
-      else []
-    in
-    missing Command_recv "command recv"
-    @ missing Command_reg "command reg"
-    @ missing Command_resp "command resp"
+let string_of_special_port_kind = function
+  | Ast.Command_recv -> "command recv"
+  | Command_reg -> "command reg"
+  | Command_resp -> "command resp"
+  | Event -> "event"
+  | Param_get -> "param get"
+  | Param_set -> "param set"
+  | Product_get -> "product get"
+  | Product_recv -> "product recv"
+  | Product_request -> "product request"
+  | Product_send -> "product send"
+  | Telemetry -> "telemetry"
+  | Text_event -> "text event"
+  | Time_get -> "time get"
 
-let check_param_port_reqs ~scope (comp : Ast.def_component) =
-  if not (has_params comp) then []
-  else
-    let missing kind port_name =
-      if not (has_special_port kind comp) then
-        [
-          error ~sm_name:scope comp.name.loc
-            (Fmt.str "component '%s' has parameters but no %s port"
-               comp.name.data port_name);
-        ]
-      else []
-    in
-    missing Param_get "param get" @ missing Param_set "param set"
+(* The special ports that a kind of dictionary specifier needs, as the FPP spec
+   tables them. *)
+let required_ports =
+  [
+    (has_commands, "commands", [ Ast.Command_recv; Command_reg; Command_resp ]);
+    (has_events, "events", [ Event; Text_event; Time_get ]);
+    ( has_params,
+      "parameters",
+      [ Command_recv; Command_reg; Command_resp; Param_get; Param_set ] );
+    (has_telemetry, "telemetry", [ Telemetry; Time_get ]);
+    ( (fun comp -> has_containers comp || has_records comp),
+      "data products",
+      [ Product_send; Time_get ] );
+  ]
 
-let check_event_port_reqs ~scope (comp : Ast.def_component) =
-  if has_events comp && not (has_special_port Event comp) then
-    [
-      error ~sm_name:scope comp.name.loc
-        (Fmt.str "component '%s' has events but no event port" comp.name.data);
-    ]
-  else []
-
-let check_telemetry_port_reqs ~scope (comp : Ast.def_component) =
-  if has_telemetry comp && not (has_special_port Telemetry comp) then
-    [
-      error ~sm_name:scope comp.name.loc
-        (Fmt.str "component '%s' has telemetry but no telemetry port"
-           comp.name.data);
-    ]
-  else []
+let check_required_ports ~scope (comp : Ast.def_component) =
+  List.concat_map
+    (fun (has, what, kinds) ->
+      if not (has comp) then []
+      else
+        List.filter_map
+          (fun kind ->
+            if has_special_port kind comp then None
+            else
+              Some
+                (error ~sm_name:scope comp.name.loc
+                   (Fmt.str "component '%s' has %s but no %s port"
+                      comp.name.data what
+                      (string_of_special_port_kind kind))))
+          kinds)
+    required_ports
 
 (* [comp_errors ~scope comp fmt] is the error [fmt] about [comp]. *)
 let comp_errors ~scope (comp : Ast.def_component) fmt =
   Fmt.kstr (fun msg -> [ error ~sm_name:scope comp.name.loc msg ]) fmt
 
-(* As fpp-check: a component with containers or records sends its products and
-   gets their buffers, synchronously (get) or not (request, answered on recv). *)
+(* As fpp-check: a component with containers or records gets the buffers of its
+   products, synchronously (get) or not (request, answered on recv). *)
 let check_product_ports ~scope (comp : Ast.def_component) =
   let err fmt = comp_errors ~scope comp fmt in
   let name = comp.name.data in
@@ -251,9 +251,6 @@ let check_product_ports ~scope (comp : Ast.def_component) =
      err "component '%s' has data products but no product get or request port"
        name
    else [])
-  @ (if dp && not (has Product_send) then
-       err "component '%s' has data products but no product send port" name
-     else [])
   @
   if has Product_request && not (has Product_recv) then
     err "component '%s' has a product request port but no product recv port"
@@ -294,10 +291,7 @@ let check_port_requirements ~scope (comp : Ast.def_component) =
     | Passive -> []
   in
   async_diags
-  @ check_command_port_reqs ~scope comp
-  @ check_event_port_reqs ~scope comp
-  @ check_param_port_reqs ~scope comp
-  @ check_telemetry_port_reqs ~scope comp
+  @ check_required_ports ~scope comp
   @ check_product_port_reqs ~scope comp
 
 (* ── Per-member spec checks ───────────────────────────────────────── *)
@@ -613,21 +607,6 @@ let check_struct_def ~scope tu_env comp_types comp_constants
   List.rev !diags
 
 (* ── Special port and constant helpers ────────────────────────────── *)
-
-let string_of_special_port_kind = function
-  | Ast.Command_recv -> "command recv"
-  | Command_reg -> "command reg"
-  | Command_resp -> "command resp"
-  | Event -> "event"
-  | Param_get -> "param get"
-  | Param_set -> "param set"
-  | Product_get -> "product get"
-  | Product_recv -> "product recv"
-  | Product_request -> "product request"
-  | Product_send -> "product send"
-  | Telemetry -> "telemetry"
-  | Text_event -> "text event"
-  | Time_get -> "time get"
 
 let resolve_fw_port tu_env fw_name =
   match String.split_on_char '.' fw_name with
