@@ -36,11 +36,8 @@ let qual_ident_of_name loc full : Ast.qual_ident =
   |> List.map (Ast.node loc)
   |> Ast.qual_ident_of_list
 
-(** The definition with a full name, and the environment around it. *)
 let definition root field full =
-  let path, name = split_name full in
-  let env = List.fold_left enter_module root path in
-  Option.map (fun x -> (env, x)) (SMap.find_opt name (field env))
+  find root field (qual_ident_of_name Ast.dummy_loc full)
 
 let full_name env kind (qi : Ast.qual_ident Ast.node) =
   match symbol ~want:[ kind ] env qi.data with

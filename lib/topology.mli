@@ -31,6 +31,16 @@ val pp : t Fmt.t
 type ctx
 (** The type for expansion contexts: the expansions done so far. *)
 
+val definition :
+  Check_tu_env.tu_env ->
+  (Check_tu_env.tu_env -> 'a Check_env.SMap.t) ->
+  string ->
+  (Check_tu_env.tu_env * 'a) option
+(** [definition root field full] is the definition whose full name is [full], in
+    the maps that [field] selects, with the environment that resolves the names
+    it uses. Each module of [full] exists, and the definition is in the last
+    one. *)
+
 val ctx : Check_tu_env.tu_env -> ctx
 (** [ctx root] is an empty context for the translation unit of [root]. *)
 
@@ -158,6 +168,10 @@ type async_input = {
       (** The behaviour on a full queue, [Assert] if none is given. *)
 }
 (** The type for inputs that put a message on their component's queue. *)
+
+val queue_full : Ast.queue_full Ast.node option -> Ast.queue_full
+(** [queue_full q] is the behaviour on a full queue that [q] gives, [Assert] if
+    none, as the FPP specification says (section 5.4). *)
 
 type queue = {
   instance : string;  (** The instance, by full name. *)
