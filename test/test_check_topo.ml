@@ -101,26 +101,39 @@ let test_id_range_largest_id () =
 
 (* {1 Topology duplicate detection} *)
 
-let test_duplicate_instance_in_topology () =
-  expect_error ~substr:"duplicate instance"
-    {|
-    passive component C { }
-    instance c: C base id 0x100
-    topology T {
-      instance c
-      instance c
-    }
-  |}
-
-let test_duplicate_topology_import () =
-  expect_error ~substr:"duplicate import"
-    {|
-    topology A { }
-    topology B {
-      import A
-      import A
-    }
-  |}
+(* As fpp-check, an instance or a topology that a topology names twice, with
+   [instance] or [import], is one error, at the second. *)
+let test_duplicate_topology_members () =
+  let check name ~dup members =
+    let src =
+      Fmt.str
+        {|passive component C { }
+module M {
+  instance a: C base id 0x100
+}
+topology A { instance M.a }
+topology B {
+  %s
+  %s
+}
+|}
+        (fst members) (snd members)
+    in
+    Alcotest.(check (list string))
+      name
+      [
+        Fmt.str
+          "8:3: duplicate instance '%s' in topology (first at <string>:7:3)" dup;
+      ]
+      (List.map
+         (fun (d : Fpp.Check.diagnostic) ->
+           Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
+         (errors src))
+  in
+  check "instances" ~dup:"M.a" ("instance M.a", "instance M.a");
+  check "topologies" ~dup:"A" ("instance A", "instance A");
+  check "imports" ~dup:"A" ("import A", "import A");
+  check "import and instance" ~dup:"A" ("import A", "instance A")
 
 let test_undefined_topology_import () =
   expect_error ~substr:"undefined"
@@ -905,10 +918,8 @@ let suite =
         test_passive_cannot_have_priority;
       Alcotest.test_case "negative_base_id" `Quick test_negative_base_id;
       Alcotest.test_case "id_range_largest_id" `Quick test_id_range_largest_id;
-      Alcotest.test_case "duplicate_instance_in_topology" `Quick
-        test_duplicate_instance_in_topology;
-      Alcotest.test_case "duplicate_topology_import" `Quick
-        test_duplicate_topology_import;
+      Alcotest.test_case "duplicate_topology_members" `Quick
+        test_duplicate_topology_members;
       Alcotest.test_case "undefined_topology_import" `Quick
         test_undefined_topology_import;
       Alcotest.test_case "special_port_connection" `Quick
