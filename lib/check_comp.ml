@@ -105,8 +105,8 @@ let build_comp_types (comp : Ast.def_component) =
 
 (* ── Port type checks ─────────────────────────────────────────────── *)
 
-let check_async_port_type ~scope tu_env (qi : Ast.qual_ident Ast.node) port_name
-    =
+let check_async_port_type ~scope ~loc tu_env (qi : Ast.qual_ident Ast.node)
+    port_name =
   let port_def =
     Option.map snd (find tu_env (fun env -> env.port_defs) qi.data)
   in
@@ -115,81 +115,59 @@ let check_async_port_type ~scope tu_env (qi : Ast.qual_ident Ast.node) port_name
       match p.return with
       | Some _ ->
           [
-            error ~sm_name:scope qi.loc
+            error ~sm_name:scope loc
               (Fmt.str "async input port '%s' cannot have return type" port_name);
           ]
       | None -> [])
   | None -> []
 
-let check_internal_port_params ~scope (ip : Ast.spec_internal_port) =
-  let diags = ref [] in
-  List.iter
-    (fun ann ->
-      let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
-      if fp.kind = Ref then
-        diags :=
-          error ~sm_name:scope fp.name.loc
-            (Fmt.str "internal port '%s' cannot have ref parameters"
-               ip.name.data)
-          :: !diags)
-    ip.params;
+(* The parameters of [params] that repeat a name, at the parameter. *)
+let check_duplicate_params ~scope (params : Ast.formal_param_list) =
   let seen = Hashtbl.create 4 in
-  List.iter
-    (fun ann ->
-      let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
-      let name = fp.name.data in
-      match Hashtbl.find_opt seen name with
-      | Some (prev_loc : Ast.loc) ->
-          diags :=
-            error ~sm_name:scope fp.name.loc
-              (Fmt.str "duplicate parameter '%s' (first at %a)" name Ast.pp_loc
-                 prev_loc)
-            :: !diags
-      | None -> Hashtbl.replace seen name fp.name.loc)
-    ip.params;
-  List.rev !diags
-
-(* Commands and events have no ref parameter. *)
-let check_no_ref_params ~scope what (name : Ast.ident Ast.node)
-    (params : Ast.formal_param_list) =
   List.filter_map
     (fun ann ->
-      let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
-      if fp.kind = Ref then
-        Some
-          (errorf ~sm_name:scope fp.name.loc
-             "%s '%s' cannot have ref parameters" what name.data)
-      else None)
-    params
-
-let check_command_params ~scope (cmd : Ast.spec_command) =
-  let diags = ref [] in
-  let seen = Hashtbl.create 4 in
-  List.iter
-    (fun ann ->
-      let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
-      let name = fp.name.data in
+      let fp : Ast.formal_param Ast.node = Ast.unannotate ann in
+      let name = fp.data.name.data in
       match Hashtbl.find_opt seen name with
       | Some (prev_loc : Ast.loc) ->
-          diags :=
-            error ~sm_name:scope fp.name.loc
-              (Fmt.str "duplicate parameter '%s' (first at %a)" name Ast.pp_loc
-                 prev_loc)
-            :: !diags
-      | None -> Hashtbl.replace seen name fp.name.loc)
-    cmd.params;
-  List.rev !diags
+          Some
+            (errorf ~sm_name:scope fp.loc
+               "duplicate parameter '%s' (first at %a)" name Ast.pp_loc prev_loc)
+      | None ->
+          Hashtbl.replace seen name fp.loc;
+          None)
+    params
+
+(* Commands, events and internal ports have no ref parameter: the error is at
+   the specifier at [loc]. *)
+let check_no_ref_params ~scope ~loc what (name : Ast.ident Ast.node)
+    (params : Ast.formal_param_list) =
+  if
+    List.exists
+      (fun ann ->
+        let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
+        fp.kind = Ref)
+      params
+  then
+    [
+      errorf ~sm_name:scope loc "%s '%s' cannot have ref parameters" what
+        name.data;
+    ]
+  else []
 
 (* ── Interface deep async check ───────────────────────────────────── *)
 
-(* The first async input port of [intf], directly or through its imports. *)
+(* The first async input port of [intf], directly or through its imports, at
+   its specifier. *)
 let rec interface_async_input tu_env visited (intf : Ast.def_interface) =
   List.find_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Port_instance (General g) when g.kind = Async_input -> Some g.name
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
+      | Ast.Port_instance (General g) when g.kind = Async_input ->
+          Some { g.name with loc = n.loc }
       | Ast.Port_instance (Special { input_kind = Some Async; name; _ }) ->
-          Some name
+          Some { name with loc = n.loc }
       | Ast.Port_instance _ -> None
       | Ast.Import qi -> (
           let name = Ast.string_of_qual_ident qi.data in
@@ -233,7 +211,7 @@ let required_ports =
       [ Product_send; Time_get ] );
   ]
 
-let check_required_ports ~scope (comp : Ast.def_component) =
+let check_required_ports ~scope ~loc (comp : Ast.def_component) =
   List.concat_map
     (fun (has, what, kinds) ->
       if not (has comp) then []
@@ -243,21 +221,22 @@ let check_required_ports ~scope (comp : Ast.def_component) =
             if has_special_port kind comp then None
             else
               Some
-                (error ~sm_name:scope comp.name.loc
+                (error ~sm_name:scope loc
                    (Fmt.str "component '%s' has %s but no %s port"
                       comp.name.data what
                       (string_of_special_port_kind kind))))
           kinds)
     required_ports
 
-(* [comp_errors ~scope comp fmt] is the error [fmt] about [comp]. *)
-let comp_errors ~scope (comp : Ast.def_component) fmt =
-  Fmt.kstr (fun msg -> [ error ~sm_name:scope comp.name.loc msg ]) fmt
+(* [comp_errors ~scope ~loc fmt] is the error [fmt] about the component at
+   [loc]. *)
+let comp_errors ~scope ~loc fmt =
+  Fmt.kstr (fun msg -> [ error ~sm_name:scope loc msg ]) fmt
 
 (* As fpp-check: a component with containers or records gets the buffers of its
    products, synchronously (get) or not (request, answered on recv). *)
-let check_product_ports ~scope (comp : Ast.def_component) =
-  let err fmt = comp_errors ~scope comp fmt in
+let check_product_ports ~scope ~loc (comp : Ast.def_component) =
+  let err fmt = comp_errors ~scope ~loc fmt in
   let name = comp.name.data in
   let has kind = has_special_port kind comp in
   let dp = has_containers comp || has_records comp in
@@ -297,16 +276,17 @@ let check_containers_and_records ~scope (comp : Ast.def_component) =
       ]
   | _ -> []
 
-let check_product_port_reqs ~scope comp =
-  check_product_ports ~scope comp @ check_containers_and_records ~scope comp
+let check_product_port_reqs ~scope ~loc comp =
+  check_product_ports ~scope ~loc comp
+  @ check_containers_and_records ~scope comp
 
-let check_port_requirements ~scope (comp : Ast.def_component) =
+let check_port_requirements ~scope ~loc (comp : Ast.def_component) =
   let async_diags =
     match comp.kind with
     | Active | Queued ->
         if not (has_async_input comp) then
           [
-            error ~sm_name:scope comp.name.loc
+            error ~sm_name:scope loc
               (Fmt.str "%s component '%s' must have at least one async input"
                  (match comp.kind with
                  | Active -> "active"
@@ -318,19 +298,19 @@ let check_port_requirements ~scope (comp : Ast.def_component) =
     | Passive -> []
   in
   async_diags
-  @ check_required_ports ~scope comp
-  @ check_product_port_reqs ~scope comp
+  @ check_required_ports ~scope ~loc comp
+  @ check_product_port_reqs ~scope ~loc comp
 
 (* ── Per-member spec checks ───────────────────────────────────────── *)
 
-let check_command_spec ~scope tu_env (comp : Ast.def_component)
+let check_command_spec ~scope ~loc tu_env (comp : Ast.def_component)
     (cmd : Ast.spec_command) =
   let diags = ref [] in
   let add_all ds = diags := List.rev_append ds !diags in
   if cmd.kind = Async && comp.kind = Passive then
     add_all
       [
-        error ~sm_name:scope cmd.name.loc
+        error ~sm_name:scope loc
           (Fmt.str "async command '%s' not allowed in passive component"
              cmd.name.data);
       ];
@@ -358,8 +338,8 @@ let check_command_spec ~scope tu_env (comp : Ast.def_component)
                "queue full not allowed on sync/guarded command";
            ]
      | None -> ());
-  add_all (check_no_ref_params ~scope "command" cmd.name cmd.params);
-  add_all (check_command_params ~scope cmd);
+  add_all (check_no_ref_params ~scope ~loc "command" cmd.name cmd.params);
+  add_all (check_duplicate_params ~scope cmd.params);
   List.rev !diags
 
 let max_throttle = 0x7FFF_FFFF
@@ -403,7 +383,7 @@ let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
   (match ev.id with
   | Some e -> add_all (check_nonneg_id ~scope tu_env e "event ID")
   | None -> ());
-  add_all (check_no_ref_params ~scope "event" ev.name ev.params);
+  add_all (check_no_ref_params ~scope ~loc "event" ev.name ev.params);
   add_all
     (check_format ~scope tu_env ev.format
        (List.map
@@ -449,21 +429,21 @@ let check_non_async_general ~scope (g : Ast.port_instance_general) =
       [ error ~sm_name:scope qf.loc "queue full not allowed on non-async port" ]
   | None -> []
 
-let check_general_port_type ~scope tu_env (g : Ast.port_instance_general) =
+let check_general_port_type ~scope ~loc tu_env (g : Ast.port_instance_general) =
   match g.port with
   | Some qi ->
       check_symbol_as_port ~scope tu_env qi
       @
       if g.kind = Async_input then
-        check_async_port_type ~scope tu_env qi g.name.data
+        check_async_port_type ~scope ~loc tu_env qi g.name.data
       else []
   | None -> []
 
-let check_general_port_spec ~scope tu_env (comp : Ast.def_component)
+let check_general_port_spec ~scope ~loc tu_env (comp : Ast.def_component)
     (g : Ast.port_instance_general) =
   (if g.kind = Async_input && comp.kind = Passive then
      [
-       error ~sm_name:scope g.name.loc
+       error ~sm_name:scope loc
          (Fmt.str "async input port '%s' not allowed in passive component"
             g.name.data);
      ]
@@ -475,7 +455,7 @@ let check_general_port_spec ~scope tu_env (comp : Ast.def_component)
   @ (match g.size with
     | Some e -> check_numeric_expr ~scope tu_env e "port array size"
     | None -> [])
-  @ check_general_port_type ~scope tu_env g
+  @ check_general_port_type ~scope ~loc tu_env g
 
 (* ── Component type definition checks ─────────────────────────────── *)
 
@@ -559,11 +539,11 @@ let check_non_async_special ~scope (s : Ast.port_instance_special) =
   | None -> []
 
 (* Only a product recv port has an input kind, and it must. *)
-let check_special_input_kind ~scope (s : Ast.port_instance_special) =
+let check_special_input_kind ~scope ~loc (s : Ast.port_instance_special) =
   (if Option.is_some s.input_kind && not (special_port_allows_input_kind s.kind)
    then
      [
-       error ~sm_name:scope s.name.loc
+       error ~sm_name:scope loc
          (Fmt.str "input kind not allowed on %s port"
             (string_of_special_port_kind s.kind));
      ]
@@ -571,13 +551,13 @@ let check_special_input_kind ~scope (s : Ast.port_instance_special) =
   @
   if Option.is_none s.input_kind && special_port_allows_input_kind s.kind then
     [
-      error ~sm_name:scope s.name.loc
+      error ~sm_name:scope loc
         (Fmt.str "%s port requires an input kind (sync, async, or guarded)"
            (string_of_special_port_kind s.kind));
     ]
   else []
 
-let check_special_port_spec ~scope tu_env (comp : Ast.def_component)
+let check_special_port_spec ~scope ~loc tu_env (comp : Ast.def_component)
     (s : Ast.port_instance_special) =
   let is_async = match s.input_kind with Some Async -> true | _ -> false in
   (if not is_async then check_non_async_special ~scope s else [])
@@ -586,12 +566,12 @@ let check_special_port_spec ~scope tu_env (comp : Ast.def_component)
     | None -> [])
   @ (if is_async && comp.kind = Passive then
        [
-         error ~sm_name:scope s.name.loc
+         error ~sm_name:scope loc
            (Fmt.str "async special port '%s' not allowed in passive component"
               s.name.data);
        ]
      else [])
-  @ check_special_input_kind ~scope s
+  @ check_special_input_kind ~scope ~loc s
 
 let check_constant_def ~scope tu_env comp_types comp_constants
     (c : Ast.def_constant) =
@@ -610,7 +590,7 @@ let check_constant_def ~scope tu_env comp_types comp_constants
       else [])
     ids
 
-let check_sm_instance ~scope tu_env (comp : Ast.def_component)
+let check_sm_instance ~scope ~loc tu_env (comp : Ast.def_component)
     (smi : Ast.spec_state_machine_instance) =
   let sm_name = Ast.string_of_qual_ident smi.machine.data in
   let is_comp_local =
@@ -630,7 +610,7 @@ let check_sm_instance ~scope tu_env (comp : Ast.def_component)
   @
   if comp.kind = Passive then
     [
-      error ~sm_name:scope smi.name.loc
+      error ~sm_name:scope loc
         (Fmt.str "state machine instance '%s' not allowed in passive component"
            smi.name.data);
     ]
@@ -675,7 +655,7 @@ let check_limits ~scope tu_env (t : Ast.spec_tlm_channel) =
 let check_member ~scope ~loc tu_env (comp : Ast.def_component) comp_types
     comp_constants (member : Ast.component_member) =
   match member with
-  | Ast.Spec_command cmd -> check_command_spec ~scope tu_env comp cmd
+  | Ast.Spec_command cmd -> check_command_spec ~scope ~loc tu_env comp cmd
   | Ast.Spec_event ev -> check_event_spec ~scope ~loc tu_env ev
   | Ast.Spec_param p -> (
       (match p.default with
@@ -700,18 +680,19 @@ let check_member ~scope ~loc tu_env (comp : Ast.def_component) comp_types
         | None -> [])
       @ check_limits ~scope tu_env t
   | Ast.Spec_port_instance (General g) ->
-      check_general_port_spec ~scope tu_env comp g
+      check_general_port_spec ~scope ~loc tu_env comp g
   | Ast.Spec_port_instance (Special s) ->
-      check_special_port_spec ~scope tu_env comp s
+      check_special_port_spec ~scope ~loc tu_env comp s
   | Ast.Spec_internal_port ip ->
       (match ip.priority with
         | Some e -> check_numeric_expr ~scope tu_env e "internal port priority"
         | None -> [])
-      @ check_internal_port_params ~scope ip
+      @ check_no_ref_params ~scope ~loc "internal port" ip.name ip.params
+      @ check_duplicate_params ~scope ip.params
       @
       if comp.kind = Passive then
         [
-          error ~sm_name:scope ip.name.loc
+          error ~sm_name:scope loc
             (Fmt.str "internal port '%s' not allowed in passive component"
                ip.name.data);
         ]
@@ -728,7 +709,7 @@ let check_member ~scope ~loc tu_env (comp : Ast.def_component) comp_types
       match r.id with
       | Some e -> check_nonneg_id ~scope tu_env e "record ID"
       | None -> [])
-  | Ast.Spec_sm_instance smi -> check_sm_instance ~scope tu_env comp smi
+  | Ast.Spec_sm_instance smi -> check_sm_instance ~scope ~loc tu_env comp smi
   | Ast.Def_array a ->
       check_default_refs ~scope tu_env comp_types comp_constants a.default
   | Ast.Def_enum e -> check_enum_def ~scope tu_env comp_types comp_constants e
@@ -747,7 +728,8 @@ type ids =
 
 type sequence = Opcodes | Events | Params | Channels | Containers | Records
 
-let dictionary eval members =
+(* The identifiers of the members [members], with each member node. *)
+let dictionary_nodes eval members =
   let next = Hashtbl.create 8 in
   let take seq e =
     let id =
@@ -760,9 +742,9 @@ let dictionary eval members =
   in
   List.filter_map
     (fun ann ->
-      let m = (Ast.unannotate ann).Ast.data in
+      let n = Ast.unannotate ann in
       let ids =
-        match m with
+        match n.Ast.data with
         | Ast.Spec_command c -> Some (Opcode (take Opcodes c.opcode))
         | Ast.Spec_param p ->
             let id = take Params p.id in
@@ -775,8 +757,13 @@ let dictionary eval members =
         | Ast.Spec_record r -> Some (Id (take Records r.id))
         | _ -> None
       in
-      Option.map (fun ids -> (m, ids)) ids)
+      Option.map (fun ids -> (n, ids)) ids)
     members
+
+let dictionary eval members =
+  List.map
+    (fun ((n : _ Ast.node), ids) -> (n.data, ids))
+    (dictionary_nodes eval members)
 
 let max_id eval members =
   List.fold_left
@@ -792,21 +779,22 @@ let max_id eval members =
         acc ids)
     None (dictionary eval members)
 
-(* The identifiers of [members], with what they number and where. *)
+(* The identifiers of [members], with what they number and the specifier that
+   gives them. *)
 let numbered eval members =
   List.concat_map
-    (fun (m, ids) ->
-      match (m, ids) with
-      | Ast.Spec_command c, Opcode op -> [ (Opcodes, c.name.loc, op) ]
-      | Ast.Spec_param p, Param { id; set; save } ->
-          let loc = p.name.loc in
+    (fun ((n : Ast.component_member Ast.node), ids) ->
+      let loc = n.loc in
+      match (n.data, ids) with
+      | Ast.Spec_command _, Opcode op -> [ (Opcodes, loc, op) ]
+      | Ast.Spec_param _, Param { id; set; save } ->
           [ (Params, loc, id); (Opcodes, loc, set); (Opcodes, loc, save) ]
-      | Ast.Spec_event e, Id id -> [ (Events, e.name.loc, id) ]
-      | Ast.Spec_tlm_channel t, Id id -> [ (Channels, t.name.loc, id) ]
-      | Ast.Spec_container c, Id id -> [ (Containers, c.name.loc, id) ]
-      | Ast.Spec_record r, Id id -> [ (Records, r.name.loc, id) ]
+      | Ast.Spec_event _, Id id -> [ (Events, loc, id) ]
+      | Ast.Spec_tlm_channel _, Id id -> [ (Channels, loc, id) ]
+      | Ast.Spec_container _, Id id -> [ (Containers, loc, id) ]
+      | Ast.Spec_record _, Id id -> [ (Records, loc, id) ]
       | _ -> [])
-    (dictionary eval members)
+    (dictionary_nodes eval members)
 
 let string_of_sequence = function
   | Opcodes -> "command opcode"
@@ -842,20 +830,21 @@ let check_duplicate_special_ports ~scope members =
   let seen = Hashtbl.create 8 in
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Spec_port_instance (Special s) ->
           let kind_str = string_of_special_port_kind s.kind in
           let diags =
             match Hashtbl.find_opt seen kind_str with
             | Some (prev_loc : Ast.loc) ->
                 [
-                  error ~sm_name:scope s.name.loc
+                  error ~sm_name:scope n.loc
                     (Fmt.str "duplicate %s port (first at %a)" kind_str
                        Ast.pp_loc prev_loc);
                 ]
             | None -> []
           in
-          Hashtbl.replace seen kind_str s.name.loc;
+          Hashtbl.replace seen kind_str n.loc;
           diags
       | _ -> [])
     members
@@ -889,16 +878,18 @@ let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
   let comp_ports = Hashtbl.create 8 in
   List.iter
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Spec_port_instance (General g) ->
-          Hashtbl.replace comp_ports g.name.data g.name.loc
+          Hashtbl.replace comp_ports g.name.data n.loc
       | Ast.Spec_port_instance (Special s) ->
-          Hashtbl.replace comp_ports s.name.data s.name.loc
+          Hashtbl.replace comp_ports s.name.data n.loc
       | _ -> ())
     comp.members;
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Spec_import_interface qi ->
           let name = Ast.string_of_qual_ident qi.data in
           List.filter_map
@@ -909,12 +900,12 @@ let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
               match Hashtbl.find_opt comp_ports port.data with
               | Some (prev_loc : Ast.loc) ->
                   Some
-                    (errorf ~sm_name:scope qi.loc
+                    (errorf ~sm_name:scope n.loc
                        "import '%s' introduces port '%s' which conflicts with \
                         existing port at %a"
                        name port.data Ast.pp_loc prev_loc)
               | None ->
-                  Hashtbl.replace comp_ports port.data qi.loc;
+                  Hashtbl.replace comp_ports port.data n.loc;
                   None)
             (Topology.interface_ports tu_env qi)
       | _ -> [])
@@ -924,20 +915,21 @@ let check_duplicate_interface_imports ~scope (comp : Ast.def_component) =
   let seen = Hashtbl.create 4 in
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Spec_import_interface qi ->
           let name = Ast.string_of_qual_ident qi.data in
           let diags =
             match Hashtbl.find_opt seen name with
             | Some (prev_loc : Ast.loc) ->
                 [
-                  error ~sm_name:scope qi.loc
+                  error ~sm_name:scope n.loc
                     (Fmt.str "duplicate interface import '%s' (first at %a)"
                        name Ast.pp_loc prev_loc);
                 ]
             | None -> []
           in
-          Hashtbl.replace seen name qi.loc;
+          Hashtbl.replace seen name n.loc;
           diags
       | _ -> [])
     comp.members
@@ -959,14 +951,14 @@ let check_import_constraints ~scope tu_env (comp : Ast.def_component) =
 
 (* ── Port matching checks ─────────────────────────────────────────── *)
 
-let check_single_port_match ~scope port_names port_sizes
+let check_single_port_match ~scope ~loc port_names port_sizes
     (pm : Ast.spec_port_matching) =
   let p1 = pm.port1 in
   let p2 = pm.port2 in
   let same =
     if p1.data = p2.data then
       [
-        error ~sm_name:scope p2.loc
+        error ~sm_name:scope loc
           (Fmt.str "port matching: '%s' matched with itself" p1.data);
       ]
     else []
@@ -995,7 +987,7 @@ let check_single_port_match ~scope port_names port_sizes
       with
       | Some (Some s1), Some (Some s2) when s1 <> s2 ->
           [
-            error ~sm_name:scope p2.loc
+            error ~sm_name:scope loc
               (Fmt.str "port matching: '%s' has size %d but '%s' has size %d"
                  p1.data s1 p2.data s2);
           ]
@@ -1024,9 +1016,10 @@ let check_port_matching ~scope tu_env (comp : Ast.def_component) =
     comp.members;
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Spec_port_matching pm ->
-          check_single_port_match ~scope port_names port_sizes pm
+          check_single_port_match ~scope ~loc:n.loc port_names port_sizes pm
       | _ -> [])
     comp.members
 
@@ -1040,7 +1033,7 @@ let check_displayable_params ~scope tu_env what (params : Ast.formal_param_list)
       if displayable tu_env fp.type_.data then None
       else
         Some
-          (errorf ~sm_name:scope fp.name.loc
+          (errorf ~sm_name:scope fp.type_.loc
              "%s parameter '%s' type is not displayable" what fp.name.data))
     params
 
@@ -1049,7 +1042,7 @@ let check_displayable_members ~scope tu_env (comp : Ast.def_component) =
     if displayable tu_env tn.data then []
     else
       [
-        errorf ~sm_name:scope name.loc "%s '%s' type is not displayable" what
+        errorf ~sm_name:scope tn.loc "%s '%s' type is not displayable" what
           name.data;
       ]
   in
@@ -1068,11 +1061,11 @@ let check_displayable_members ~scope tu_env (comp : Ast.def_component) =
 
 (* ── Component definition check ───────────────────────────────────── *)
 
-let check_component ~scope tu_env (comp : Ast.def_component) =
+let check_component ~scope ~loc tu_env (comp : Ast.def_component) =
   let comp_types, comp_constants = build_comp_types comp in
   let resolved = Topology.resolve_component tu_env comp in
   let inside = enter_module tu_env comp.name.data in
-  check_port_requirements ~scope resolved
+  check_port_requirements ~scope ~loc resolved
   @ List.concat_map
       (fun ann ->
         let n = Ast.unannotate ann in
@@ -1088,24 +1081,7 @@ let check_component ~scope tu_env (comp : Ast.def_component) =
 (* ── Port definition checks ───────────────────────────────────────── *)
 
 let check_port_def ~scope (p : Ast.def_port) =
-  let diags = ref [] in
-  let add_all ds = diags := List.rev_append ds !diags in
-  let seen = Hashtbl.create 8 in
-  List.iter
-    (fun ann ->
-      let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
-      let name = fp.name.data in
-      match Hashtbl.find_opt seen name with
-      | Some (prev_loc : Ast.loc) ->
-          add_all
-            [
-              error ~sm_name:scope fp.name.loc
-                (Fmt.str "duplicate parameter '%s' (first at %a)" name
-                   Ast.pp_loc prev_loc);
-            ]
-      | None -> Hashtbl.replace seen name fp.name.loc)
-    p.params;
-  List.rev !diags
+  check_duplicate_params ~scope p.params
 
 (* ── Interface checks ──────────────────────────────────────────────── *)
 
@@ -1113,34 +1089,20 @@ let check_intf_duplicate_ports ~scope (intf : Ast.def_interface) =
   let seen = Hashtbl.create 8 in
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Port_instance (General g) ->
-          let name = g.name.data in
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
+      | Ast.Port_instance (General { name; _ } | Special { name; _ }) ->
           let diags =
-            match Hashtbl.find_opt seen name with
+            match Hashtbl.find_opt seen name.data with
             | Some (prev_loc : Ast.loc) ->
                 [
-                  error ~sm_name:scope g.name.loc
-                    (Fmt.str "duplicate port '%s' (first at %a)" name Ast.pp_loc
-                       prev_loc);
+                  error ~sm_name:scope n.loc
+                    (Fmt.str "duplicate port '%s' (first at %a)" name.data
+                       Ast.pp_loc prev_loc);
                 ]
             | None -> []
           in
-          Hashtbl.replace seen name g.name.loc;
-          diags
-      | Ast.Port_instance (Special s) ->
-          let name = s.name.data in
-          let diags =
-            match Hashtbl.find_opt seen name with
-            | Some (prev_loc : Ast.loc) ->
-                [
-                  error ~sm_name:scope s.name.loc
-                    (Fmt.str "duplicate port '%s' (first at %a)" name Ast.pp_loc
-                       prev_loc);
-                ]
-            | None -> []
-          in
-          Hashtbl.replace seen name s.name.loc;
+          Hashtbl.replace seen name.data n.loc;
           diags
       | _ -> [])
     intf.members
@@ -1161,20 +1123,21 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
   let seen = Hashtbl.create 4 in
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Import qi ->
           let name = Ast.string_of_qual_ident qi.data in
           let diags =
             match Hashtbl.find_opt seen name with
             | Some (prev_loc : Ast.loc) ->
                 [
-                  error ~sm_name:scope qi.loc
+                  error ~sm_name:scope n.loc
                     (Fmt.str "duplicate interface import '%s' (first at %a)"
                        name Ast.pp_loc prev_loc);
                 ]
             | None -> []
           in
-          Hashtbl.replace seen name qi.loc;
+          Hashtbl.replace seen name n.loc;
           diags
       | _ -> [])
     intf.members
@@ -1185,10 +1148,11 @@ let run ~scope tu_env members =
   let rec walk ~scope env members =
     List.concat_map
       (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
+        let n = Ast.unannotate ann in
+        match n.Ast.data with
         | Ast.Def_component c ->
             let s = scope ^ "." ^ c.name.data in
-            check_component ~scope:s env c
+            check_component ~scope:s ~loc:n.loc env c
         | Ast.Def_module m ->
             let s = scope ^ "." ^ m.name.data in
             let sub = enter_module env m.name.data in

@@ -72,6 +72,14 @@ and type_name (t : Ast.type_name Ast.node) =
 let opt f = function Some x -> f x | None -> []
 let each f l = List.concat_map (fun ann -> f (Ast.unannotate ann).Ast.data) l
 
+(* [each] with the location of each member. *)
+let each_at f l =
+  List.concat_map
+    (fun ann ->
+      let n = Ast.unannotate ann in
+      f n.Ast.loc n.data)
+    l
+
 let params (ps : Ast.formal_param_list) =
   each (fun (p : Ast.formal_param) -> type_name p.type_) ps
 
@@ -89,9 +97,10 @@ let def_struct (s : Ast.def_struct) =
     s.members
   @ opt expr s.default
 
-let port_instance : Ast.spec_port_instance -> _ = function
+(* A port instance at [loc]. *)
+let port_instance loc : Ast.spec_port_instance -> _ = function
   | General g -> opt expr g.size @ opt expr g.priority
-  | Special s -> (s.name.loc, of_special_port s) :: opt expr s.priority
+  | Special s -> (loc, of_special_port s) :: opt expr s.priority
 
 let state_machine_member : Ast.state_machine_member -> _ = function
   | Def_action { type_; _ } | Def_guard { type_; _ } | Def_signal { type_; _ }
@@ -107,7 +116,7 @@ let state_machine_member : Ast.state_machine_member -> _ = function
 let def_state_machine (sm : Ast.def_state_machine) =
   opt (each state_machine_member) sm.members
 
-let component_member : Ast.component_member -> _ = function
+let component_member loc : Ast.component_member -> _ = function
   | Def_alias_type t -> type_name t.type_
   | Def_array a -> def_array a
   | Def_constant c -> expr c.value
@@ -125,7 +134,7 @@ let component_member : Ast.component_member -> _ = function
   | Spec_param p ->
       type_name p.type_ @ opt expr p.default @ opt expr p.id
       @ opt expr p.set_opcode @ opt expr p.save_opcode
-  | Spec_port_instance p -> port_instance p
+  | Spec_port_instance p -> port_instance loc p
   | Spec_record r -> type_name r.type_ @ opt expr r.id
   | Spec_sm_instance s -> opt expr s.priority
   | Spec_tlm_channel t ->
@@ -161,13 +170,14 @@ let template_param : Ast.template_param -> _ = function
 let rec module_member : Ast.module_member -> _ = function
   | Def_alias_type t -> type_name t.type_
   | Def_array a -> def_array a
-  | Def_component c -> each component_member c.members
+  | Def_component c -> each_at component_member c.members
   | Def_component_instance i -> def_component_instance i
   | Def_constant c -> expr c.value
   | Def_enum e -> def_enum e
   | Def_interface i ->
-      each
-        (function Ast.Port_instance p -> port_instance p | Ast.Import _ -> [])
+      each_at
+        (fun loc -> function
+          | Ast.Port_instance p -> port_instance loc p | Ast.Import _ -> [])
         i.members
   | Def_module m -> each module_member m.members
   | Def_module_template t -> each template_param t.params
