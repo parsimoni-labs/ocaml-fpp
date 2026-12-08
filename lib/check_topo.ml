@@ -213,12 +213,29 @@ let check_instance_id_conflicts ~scope tu_env members =
 
 (* ── Topology checks ──────────────────────────────────────────────── *)
 
+(* A topology may contain a topology, but not a deployment topology. *)
+let check_not_deployment ~scope tu_env (qi : Ast.qual_ident Ast.node) =
+  match resolve_symbol ~want:[ Instance; Topology ] tu_env qi.data with
+  | Some (Topology, _) -> (
+      match find tu_env (fun env -> env.topologies) qi.data with
+      | Some (_, t) when t.deployment ->
+          [
+            errorf ~sm_name:scope qi.loc
+              "invalid use of symbol '%s': use of deployment topology is not \
+               allowed here"
+              (Ast.string_of_qual_ident qi.data);
+          ]
+      | _ -> [])
+  | _ -> []
+
 let check_member_refs ~scope tu_env members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Comp_instance ci ->
-          check_symbol_as_instance ~scope tu_env ci.instance
+      | Ast.Comp_instance ci -> (
+          match check_symbol_as_instance ~scope tu_env ci.instance with
+          | [] -> check_not_deployment ~scope tu_env ci.instance
+          | diags -> diags)
       | Ast.Top_import qi -> check_symbol_as_topology ~scope tu_env qi
       | _ -> [])
     members
