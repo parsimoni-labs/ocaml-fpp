@@ -40,9 +40,6 @@ val topology_has_output : Ast.translation_unit -> Ast.def_topology -> bool
     to a component that is not named [Runtime], that is iff {!pp_topology}
     formats something. *)
 
-val topology_is_fully_bound : Ast.translation_unit -> Ast.def_topology -> bool
-(** [topology_is_fully_bound tu topo] is [topology_has_output tu topo]. *)
-
 val topology_active_instance_names :
   Ast.translation_unit -> Ast.def_topology -> (string * string) list
 (** [topology_active_instance_names tu topo] is [(name, name)] for each lazy

@@ -61,10 +61,6 @@ type port = {
 }
 (** A port of a component. *)
 
-val special_port_type : Ast.special_port_kind -> string
-(** [special_port_type k] is the full name of the port definition of the special
-    ports of kind [k], e.g. ["Fw.Cmd"] for [Command_recv]. *)
-
 (** {1:instances Instances} *)
 
 type command = {

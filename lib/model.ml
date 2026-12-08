@@ -48,21 +48,6 @@ type port = {
   size : int;
 }
 
-let special_port_type : Ast.special_port_kind -> string = function
-  | Command_recv -> "Fw.Cmd"
-  | Command_reg -> "Fw.CmdReg"
-  | Command_resp -> "Fw.CmdResponse"
-  | Event -> "Fw.Log"
-  | Param_get -> "Fw.PrmGet"
-  | Param_set -> "Fw.PrmSet"
-  | Product_get -> "Fw.DpGet"
-  | Product_recv -> "Fw.DpResponse"
-  | Product_request -> "Fw.DpRequest"
-  | Product_send -> "Fw.DpSend"
-  | Telemetry -> "Fw.Tlm"
-  | Text_event -> "Fw.LogText"
-  | Time_get -> "Fw.Time"
-
 type command = {
   name : string;
   opcode : int;
@@ -427,7 +412,7 @@ let ports env (comp : Ast.def_component) =
               name = s.name.data;
               kind;
               special = Some s.kind;
-              port_type = Some (special_port_type s.kind);
+              port_type = Some (Check_env.special_port_type s.kind);
               size = 1;
             }
       | _ -> None)

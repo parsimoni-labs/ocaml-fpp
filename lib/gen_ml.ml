@@ -33,7 +33,6 @@ let pp = Gen_ml_sm.pp
 
 let pp_topology = Gen_ml_topology.pp_topology
 let topology_has_output = Gen_ml_topology.topology_has_output
-let topology_is_fully_bound = Gen_ml_topology.topology_is_fully_bound
 
 let topology_active_instance_names =
   Gen_ml_topology.topology_active_instance_names

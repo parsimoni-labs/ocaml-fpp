@@ -39,7 +39,7 @@ let gen_ml_topologies ppf tu ~target topologies =
   let entry_names =
     List.concat_map
       (fun (t : Fpp.Ast.def_topology) ->
-        if Fpp.Gen_ml.topology_is_fully_bound tu t then
+        if Fpp.Gen_ml.topology_has_output tu t then
           let prefix =
             if wrap then String.capitalize_ascii t.name.data ^ "." else ""
           in
@@ -52,8 +52,7 @@ let gen_ml_topologies ppf tu ~target topologies =
   if entry_names <> [] then begin
     let entry_topos =
       List.filter
-        (fun (t : Fpp.Ast.def_topology) ->
-          Fpp.Gen_ml.topology_is_fully_bound tu t)
+        (fun (t : Fpp.Ast.def_topology) -> Fpp.Gen_ml.topology_has_output tu t)
         topos
     in
     let topo_name =
