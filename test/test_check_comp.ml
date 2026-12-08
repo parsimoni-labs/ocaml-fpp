@@ -114,6 +114,44 @@ let test_duplicate_command_opcode () =
     }
   |}
 
+(* An implicit identifier is one more than the one before it. *)
+let test_duplicate_implicit_id () =
+  expect_error ~substr:"duplicate event ID 0x11"
+    {|
+    passive component C {
+      event E1 severity activity low id 0x11 format ""
+      event E2 severity activity low id 0x10 format ""
+      event E3 severity activity low format ""
+    }
+  |}
+
+(* The set and save commands of a parameter take opcodes after the commands
+   before them. *)
+let test_duplicate_param_opcode () =
+  expect_error ~substr:"duplicate command opcode 0x1"
+    {|
+    passive component C {
+      param P: U32
+      sync command A opcode 1
+    }
+  |};
+  expect_error ~substr:"duplicate command opcode 0x10"
+    {|
+    passive component C {
+      param P: U32 save opcode 0x10
+      sync command A opcode 0x10
+    }
+  |}
+
+let test_duplicate_param_command_name () =
+  expect_error ~substr:"duplicate definition 'P_PRM_SET'"
+    {|
+    passive component C {
+      param p: U32
+      sync command P_PRM_SET
+    }
+  |}
+
 (* ── Data product ports (checked against fpp-check) ─────────────────── *)
 
 let test_product_get_no_request () =
@@ -284,6 +322,12 @@ let suite =
       Alcotest.test_case "undefined_type" `Quick test_undefined_type;
       Alcotest.test_case "duplicate_command_opcode" `Quick
         test_duplicate_command_opcode;
+      Alcotest.test_case "duplicate_implicit_id" `Quick
+        test_duplicate_implicit_id;
+      Alcotest.test_case "duplicate_param_opcode" `Quick
+        test_duplicate_param_opcode;
+      Alcotest.test_case "duplicate_param_command_name" `Quick
+        test_duplicate_param_command_name;
       Alcotest.test_case "product_get_no_request" `Quick
         test_product_get_no_request;
       Alcotest.test_case "product_request_needs_recv" `Quick

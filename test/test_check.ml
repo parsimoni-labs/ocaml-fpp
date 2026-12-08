@@ -38,9 +38,6 @@ let run_sh =
 (* ── Expected failures ────────────────────────────────────────────── *)
 
 let queue_size = "active instance with no queue size only warned about"
-let implicit_id = "duplicate implicit ID not detected"
-let prm_opcode = "param set and save opcodes not checked for duplicates"
-let prm_name = "clash with implied param SET or SAVE command not detected"
 let ref_params = "ref parameters of commands and events not rejected"
 let throttle = "event throttle values not range-checked"
 let format = "format string not checked against the type"
@@ -54,22 +51,8 @@ let expected_failures =
     (* ofpp accepts the input *)
     ("component_instance_def/active_no_queue_size", queue_size);
     ("component_instance_def/shadowed_error", queue_size);
-    ( "component_instance_def/conflicting_ids_record",
-      "ID range of an instance ignores product record IDs" );
     ("top_ports/internal_port", "topology port to an internal port accepted");
     (* ofpp only reports errors that fpp-check does not point at *)
-    ("command/duplicate_opcode_implicit", implicit_id);
-    ("container/duplicate_id_implicit", implicit_id);
-    ("event/duplicate_id_implicit", implicit_id);
-    ("param/duplicate_id_implicit", implicit_id);
-    ("record/duplicate_id_implicit", implicit_id);
-    ("tlm_channel/duplicate_id_implicit", implicit_id);
-    ("param/duplicate_save_opcode_explicit", prm_opcode);
-    ("param/duplicate_save_opcode_implicit", prm_opcode);
-    ("param/duplicate_set_opcode_explicit", prm_opcode);
-    ("param/duplicate_set_opcode_implicit", prm_opcode);
-    ("command/duplicate_name_param_save", prm_name);
-    ("command/duplicate_name_param_set", prm_name);
     ("command/ref_params", ref_params);
     ("event/ref_params", ref_params);
     ("event/bad_throttle_interval_extra_member", throttle);

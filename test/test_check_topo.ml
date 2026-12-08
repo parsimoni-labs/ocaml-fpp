@@ -70,6 +70,27 @@ let test_negative_base_id () =
     instance c: C base id -1
   |}
 
+(* The ID range of an instance ends at its largest identifier, whatever its
+   kind, not at its number of identifiers. *)
+let test_id_range_largest_id () =
+  let instances base =
+    Fmt.str
+      {|
+    module Fw { port Cmd; port CmdReg; port CmdResponse }
+    passive component C {
+      command recv port cmdIn
+      command reg port cmdRegOut
+      command resp port cmdResponseOut
+      sync command A opcode 0x10
+    }
+    instance c1: C base id 0x100
+    instance c2: C base id %d
+  |}
+      base
+  in
+  expect_error ~substr:"conflicts with 'c1'" (instances 0x110);
+  expect_no_errors (instances 0x111)
+
 (* ── Topology duplicate detection ────────────────────────────────────── *)
 
 let test_duplicate_instance_in_topology () =
@@ -655,6 +676,7 @@ let suite =
       Alcotest.test_case "passive_cannot_have_priority" `Quick
         test_passive_cannot_have_priority;
       Alcotest.test_case "negative_base_id" `Quick test_negative_base_id;
+      Alcotest.test_case "id_range_largest_id" `Quick test_id_range_largest_id;
       Alcotest.test_case "duplicate_instance_in_topology" `Quick
         test_duplicate_instance_in_topology;
       Alcotest.test_case "duplicate_topology_import" `Quick
