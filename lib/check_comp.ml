@@ -925,8 +925,18 @@ let check_duplicate_interface_imports ~scope (comp : Ast.def_component) =
       | _ -> [])
     comp.members
 
+let check_interface_imports ~scope tu_env (comp : Ast.def_component) =
+  List.concat_map
+    (fun ann ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Spec_import_interface qi ->
+          check_symbol_as_interface ~scope tu_env qi
+      | _ -> [])
+    comp.members
+
 let check_import_constraints ~scope tu_env (comp : Ast.def_component) =
-  check_passive_async_imports ~scope tu_env comp
+  check_interface_imports ~scope tu_env comp
+  @ check_passive_async_imports ~scope tu_env comp
   @ check_import_port_conflicts ~scope tu_env comp
   @ check_duplicate_interface_imports ~scope comp
 
@@ -1144,6 +1154,7 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
             match g.port with
             | Some qi -> check_symbol_as_port ~scope tu_env qi
             | None -> [])
+        | Ast.Import qi -> check_symbol_as_interface ~scope tu_env qi
         | _ -> [])
       intf.members
   @ (let seen = Hashtbl.create 4 in

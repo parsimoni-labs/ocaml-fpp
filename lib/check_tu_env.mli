@@ -124,6 +124,11 @@ val check_symbol_as_state_machine :
 (** [check_symbol_as_state_machine ~scope env qi] checks that [qi] resolves to a
     state machine. *)
 
+val check_symbol_as_interface :
+  scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
+(** [check_symbol_as_interface ~scope env qi] checks that [qi] resolves to a
+    port interface. Reports an error if undefined. *)
+
 val check_symbol_as_instance :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
 (** [check_symbol_as_instance ~scope env qi] checks that [qi] resolves to a

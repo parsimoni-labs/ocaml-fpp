@@ -403,6 +403,24 @@ let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
              (Ast.string_of_qual_ident qi.data));
       ]
 
+let check_symbol_as_interface ~scope tu_env (qi : Ast.qual_ident Ast.node) =
+  match resolve_symbol ~want:[ Interface ] tu_env qi.data with
+  | Some (Interface, _) -> []
+  | Some (kind, _) ->
+      [
+        error ~sm_name:scope qi.loc
+          (Fmt.str "'%s' is %s %s, not an interface"
+             (Ast.string_of_qual_ident qi.data)
+             (article kind)
+             (string_of_symbol_kind kind));
+      ]
+  | None ->
+      [
+        error ~sm_name:scope qi.loc
+          (Fmt.str "undefined interface '%s'"
+             (Ast.string_of_qual_ident qi.data));
+      ]
+
 let check_symbol_as_instance ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   match resolve_symbol ~want:[ Instance; Topology ] tu_env qi.data with
   | Some ((Instance | Topology), _) -> []
