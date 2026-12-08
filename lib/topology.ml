@@ -217,8 +217,18 @@ let port_of_topology ctx error ~inner loc name port =
           errorf error loc "'%s' is not a port of topology '%s'" port name;
           None)
 
+(** [defined env error qi] is [true] iff [qi] names an instance or a topology.
+    It reports to [error] what [qi] names otherwise. *)
+let defined env error (qi : Ast.qual_ident Ast.node) =
+  match check_symbol_as_instance ~scope:"" env qi with
+  | [] -> true
+  | ds ->
+      List.iter (fun (d : diagnostic) -> error d.loc d.msg) ds;
+      false
+
 (** [resolve_port_id ctx env error ~inner p] is [p], [instance.port] or
-    [topology.port], as a port of an instance named by its full name. *)
+    [topology.port], as a port of an instance named by its full name, or [None]
+    when it names no instance or topology. *)
 let resolve_port_id ctx env error ~inner (p : Ast.port_instance_id Ast.node) =
   let qi = p.data.component in
   match interface_instance env qi with
@@ -239,7 +249,7 @@ let resolve_port_id ctx env error ~inner (p : Ast.port_instance_id Ast.node) =
           in
           { p with data })
         (port_of_topology ctx error ~inner p.loc full_name p.data.port.data)
-  | _ -> Some p
+  | _ -> if defined env error qi then Some p else None
 
 let resolve_connection env ~port
     ((pre, n, post) : Ast.connection Ast.node Ast.annotated) =
@@ -279,7 +289,8 @@ let qualify_packet_set env (ps : Ast.spec_tlm_packet_set) =
 
 (** [own_member env error ~port seen_ports member] is [member] with full names
     for its instances and ports, or [None] when it is an import, names no
-    instance, or is a duplicate of a port in [seen_ports]. *)
+    instance, or is a duplicate of a port in [seen_ports]. It reports to [error]
+    the instances of connections and ports that are not defined. *)
 let own_member env error ~port seen_ports
     ((pre, (n : Ast.topology_member Ast.node), post) as member) =
   let some (data : Ast.topology_member) =
@@ -300,11 +311,16 @@ let own_member env error ~port seen_ports
       in
       some (Ast.Connection_graph (Direct { g with graph_connections }))
   | Ast.Connection_graph (Pattern p) ->
-      let pattern_source = qualify_instance p.pattern_source in
-      let pattern_targets = List.map qualify_instance p.pattern_targets in
-      some
-        (Ast.Connection_graph
-           (Pattern { p with pattern_source; pattern_targets }))
+      if not (defined env error p.pattern_source) then None
+      else
+        let pattern_source = qualify_instance p.pattern_source in
+        let pattern_targets =
+          List.filter (defined env error) p.pattern_targets
+          |> List.map qualify_instance
+        in
+        some
+          (Ast.Connection_graph
+             (Pattern { p with pattern_source; pattern_targets }))
   | Ast.Tlm_packet_set ps ->
       some (Ast.Tlm_packet_set (qualify_packet_set env ps))
   | Ast.Port p ->
