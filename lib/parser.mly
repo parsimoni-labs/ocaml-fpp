@@ -49,9 +49,10 @@ let port_instance_id startpos ~absolute (ids, port) =
 %token RED ORANGE YELLOW
 %token ASSERT AT BASE BLOCK CPU DROP EVERY FORMAT GROUP HOOK ID MACHINE OMIT QUEUE REF STACK STRING_KW
 %token LBRACE RBRACE LBRACKET RBRACKET LPAREN RPAREN
-%token COLON COMMA DOT EQUALS ARROW PLUS MINUS STAR SLASH SEMI EOL
+%token COLON COMMA DOT EQUALS ARROW PLUS MINUS STAR SLASH LSHIFT RSHIFT SEMI EOL
 %token EOF
 
+%left LSHIFT RSHIFT
 %left PLUS MINUS
 %left STAR SLASH
 %nonassoc UMINUS
@@ -134,6 +135,8 @@ expr:
   | e1 = expr_node MINUS e2 = expr_node { Binop (e1, Sub, e2) }
   | e1 = expr_node STAR e2 = expr_node { Binop (e1, Mul, e2) }
   | e1 = expr_node SLASH e2 = expr_node { Binop (e1, Div, e2) }
+  | e1 = expr_node LSHIFT e2 = expr_node { Binop (e1, Lshift, e2) }
+  | e1 = expr_node RSHIFT e2 = expr_node { Binop (e1, Rshift, e2) }
   | MINUS e = expr_node %prec UMINUS { Unop (Minus, e) }
   | SIZEOF LPAREN t = type_name_node RPAREN { Sizeof t }
   | e = expr_node LBRACKET i = expr_node RBRACKET { Subscript (e, i) }

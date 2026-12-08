@@ -38,7 +38,7 @@ type literal =
   | String of string
   | Bool of bool
 
-type binop = Add | Sub | Mul | Div
+type binop = Add | Sub | Mul | Div | Lshift | Rshift
 type unop = Minus
 type type_int = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
 type type_float = F32 | F64

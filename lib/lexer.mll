@@ -112,6 +112,8 @@ rule token = parse
   | '.'         { DOT }
   | '='         { EQUALS }
   | "->"        { ARROW }
+  | "<<"        { LSHIFT }
+  | ">>"        { RSHIFT }
   | '+'         { PLUS }
   | '-'         { MINUS }
   | '*'         { STAR }

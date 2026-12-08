@@ -55,8 +55,8 @@ type literal =
   | String of string
   | Bool of bool
 
-(** The type for binary operators. *)
-type binop = Add | Sub | Mul | Div
+(** The type for binary operators. [Rshift] is the signed right shift. *)
+type binop = Add | Sub | Mul | Div | Lshift | Rshift
 
 (** The type for unary operators. *)
 type unop = Minus

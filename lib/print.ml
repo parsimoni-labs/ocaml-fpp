@@ -59,10 +59,21 @@ let sl ppf s = pp_string_literal ppf s.data
 
 (* {1 Expressions} *)
 
-let binop_prec = function Add | Sub -> 1 | Mul | Div -> 2
-let binop = function Add -> "+" | Sub -> "-" | Mul -> "*" | Div -> "/"
-let unary_prec = 3
-let postfix_prec = 4
+let binop_prec = function
+  | Lshift | Rshift -> 1
+  | Add | Sub -> 2
+  | Mul | Div -> 3
+
+let binop = function
+  | Add -> "+"
+  | Sub -> "-"
+  | Mul -> "*"
+  | Div -> "/"
+  | Lshift -> "<<"
+  | Rshift -> ">>"
+
+let unary_prec = 4
+let postfix_prec = 5
 
 let prec : expr -> int = function
   | Binop (_, op, _) -> binop_prec op
@@ -70,7 +81,7 @@ let prec : expr -> int = function
   | Subscript _ | Dot _ -> postfix_prec
   | Array _ | Ident _ | Absolute_ident _ | Literal _ | Paren _ | Sizeof _
   | Struct _ ->
-      5
+      6
 
 let literal ppf : literal -> unit = function
   | Int s | Float s -> Fmt.string ppf s

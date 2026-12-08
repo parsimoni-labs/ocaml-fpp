@@ -531,52 +531,150 @@ let eval_subscript_access ~scope arr_val idx_val arr_loc idx_loc diags =
       | _ -> (Unknown, diags))
   | _ -> (Unknown, diags)
 
+(* The type of a value, as far as the value tells it: [Any] when it cannot. *)
+type value_type =
+  | Integer
+  | F64
+  | Bool_type
+  | String_type
+  | Array_type of int * value_type
+  | Struct_type of (string * value_type) list
+  | Any
+
+let rec pp_value_type ppf = function
+  | Integer -> Fmt.string ppf "Integer"
+  | F64 -> Fmt.string ppf "F64"
+  | Bool_type -> Fmt.string ppf "bool"
+  | String_type -> Fmt.string ppf "string"
+  | Array_type (n, t) -> Fmt.pf ppf "[%d] %a" n pp_value_type t
+  | Struct_type ms ->
+      let pp_member ppf (name, t) = Fmt.pf ppf "%s: %a" name pp_value_type t in
+      Fmt.pf ppf "{ %a }" Fmt.(list ~sep:(any ", ") pp_member) ms
+  | Any -> Fmt.string ppf "?"
+
+let is_scalar = function
+  | Array_type _ | Struct_type _ -> false
+  | Integer | F64 | Bool_type | String_type | Any -> true
+
+(* The common type of [a] and [b], by the rules of the FPP specification. *)
+let rec common a b =
+  let ( let* ) = Option.bind in
+  match (a, b) with
+  | Any, t | t, Any -> Some t
+  | (Integer | F64), (Integer | F64) ->
+      Some (if a = F64 || b = F64 then F64 else Integer)
+  | Bool_type, Bool_type -> Some Bool_type
+  | String_type, String_type -> Some String_type
+  | Array_type (n, t1), Array_type (m, t2) ->
+      if n <> m then None
+      else
+        let* t = common t1 t2 in
+        Some (Array_type (n, t))
+  | Array_type (n, t), s | s, Array_type (n, t) ->
+      if not (is_scalar s) then None
+      else
+        let* t = common s t in
+        Some (Array_type (n, t))
+  | Struct_type m1, Struct_type m2 ->
+      let member (name, t1) =
+        match List.assoc_opt name m2 with
+        | Some t2 -> Option.map (fun t -> (name, t)) (common t1 t2)
+        | None -> Some (name, t1)
+      in
+      let only2 =
+        List.filter (fun (name, _) -> not (List.mem_assoc name m1)) m2
+      in
+      let ms = List.map member m1 in
+      if List.mem None ms then None
+      else Some (Struct_type (List.filter_map Fun.id ms @ only2))
+  | Struct_type ms, s | s, Struct_type ms ->
+      let member (name, t) = Option.map (fun t -> (name, t)) (common s t) in
+      let ms = List.map member ms in
+      if (not (is_scalar s)) || List.mem None ms then None
+      else Some (Struct_type (List.filter_map Fun.id ms))
+  | _ -> None
+
+(* The common type of [ts], or the first pair of types that has none, with the
+   index of the second one. *)
+let common_list ts =
+  let rec go acc i = function
+    | [] -> Ok acc
+    | t :: rest -> (
+        match common acc t with
+        | Some acc -> go acc (i + 1) rest
+        | None -> Error (acc, t, i))
+  in
+  match ts with [] -> Ok Any | t :: rest -> go t 1 rest
+
+let rec value_type = function
+  | Int _ -> Integer
+  | Float _ -> F64
+  | Bool _ -> Bool_type
+  | String _ -> String_type
+  | Array vs -> (
+      match common_list (List.map value_type vs) with
+      | Ok t -> Array_type (List.length vs, t)
+      | Error _ -> Any)
+  | Struct ms ->
+      Struct_type (List.map (fun (name, v) -> (name, value_type v)) ms)
+  | Unknown -> Any
+
 let eval_visiting = Hashtbl.create 16
 
-let eval_binop ~scope loc op lv rv diags =
-  match (lv, rv) with
-  | Int a, Int b -> (
-      match op with
-      | Ast.Add -> (Int (a + b), diags)
-      | Ast.Sub -> (Int (a - b), diags)
-      | Ast.Mul -> (Int (a * b), diags)
-      | Ast.Div ->
-          if b = 0 then
-            ( Unknown,
-              diags
-              @ [ error ~sm_name:scope loc "division by zero in constant" ] )
-          else (Int (a / b), diags))
-  | Float a, Float b -> (
-      match op with
-      | Ast.Add -> (Float (a +. b), diags)
-      | Ast.Sub -> (Float (a -. b), diags)
-      | Ast.Mul -> (Float (a *. b), diags)
-      | Ast.Div -> (Float (a /. b), diags))
-  | Int a, Float b -> (
-      match op with
-      | Ast.Add -> (Float (Float.of_int a +. b), diags)
-      | Ast.Sub -> (Float (Float.of_int a -. b), diags)
-      | Ast.Mul -> (Float (Float.of_int a *. b), diags)
-      | Ast.Div -> (Float (Float.of_int a /. b), diags))
-  | Float a, Int b -> (
-      match op with
-      | Ast.Add -> (Float (a +. Float.of_int b), diags)
-      | Ast.Sub -> (Float (a -. Float.of_int b), diags)
-      | Ast.Mul -> (Float (a *. Float.of_int b), diags)
-      | Ast.Div ->
-          if b = 0 then
-            ( Unknown,
-              diags
-              @ [ error ~sm_name:scope loc "division by zero in constant" ] )
-          else (Float (a /. Float.of_int b), diags))
-  | String _, _ | _, String _ ->
+(* [n << s] or [n >> s]: integer or enum operands and an amount in [0, 255].
+   A result past the range of [int] is unknown. *)
+let eval_shift ~scope op ((l : Ast.expr Ast.node), lv)
+    ((r : Ast.expr Ast.node), rv) diags =
+  let operand (e : Ast.expr Ast.node) = function
+    | Int _ | Unknown -> []
+    | v ->
+        [
+          error ~sm_name:scope e.loc
+            (Fmt.str "%a is not an integer or enum type" pp_value_type
+               (value_type v));
+        ]
+  in
+  match (lv, rv, operand l lv @ operand r rv) with
+  | _, _, (_ :: _ as errs) -> (Unknown, diags @ errs)
+  | _, Int s, [] when s < 0 || s > 255 ->
       ( Unknown,
         diags
         @ [
-            error ~sm_name:scope loc
-              "invalid arithmetic operation on string type";
+            error ~sm_name:scope r.loc
+              (Fmt.str "invalid shift amount %d: it must be in [0, 255]" s);
           ] )
+  | Int n, Int s, [] -> (
+      match op with
+      | Ast.Rshift -> (Int (n asr min s (Sys.int_size - 1)), diags)
+      | _ when s < Sys.int_size && (n lsl s) asr s = n -> (Int (n lsl s), diags)
+      | _ -> (Unknown, diags))
   | _ -> (Unknown, diags)
+
+let eval_binop ~scope loc op ((_, lv) as l) ((_, rv) as r) diags =
+  let arith int_op float_op =
+    match (lv, rv) with
+    | Int a, Int b -> (Int (int_op a b), diags)
+    | Float a, Float b -> (Float (float_op a b), diags)
+    | Int a, Float b -> (Float (float_op (Float.of_int a) b), diags)
+    | Float a, Int b -> (Float (float_op a (Float.of_int b)), diags)
+    | String _, _ | _, String _ ->
+        ( Unknown,
+          diags
+          @ [
+              error ~sm_name:scope loc
+                "invalid arithmetic operation on string type";
+            ] )
+    | _ -> (Unknown, diags)
+  in
+  match (op, lv, rv) with
+  | Ast.Div, (Int _ | Float _), Int 0 ->
+      ( Unknown,
+        diags @ [ error ~sm_name:scope loc "division by zero in constant" ] )
+  | Ast.Add, _, _ -> arith ( + ) ( +. )
+  | Ast.Sub, _, _ -> arith ( - ) ( -. )
+  | Ast.Mul, _, _ -> arith ( * ) ( *. )
+  | Ast.Div, _, _ -> arith ( / ) ( /. )
+  | (Ast.Lshift | Ast.Rshift), _, _ -> eval_shift ~scope op l r diags
 
 let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
   match e.data with
@@ -620,7 +718,7 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
       let lv, ld = eval_expr ~scope tu_env l in
       let rv, rd = eval_expr ~scope tu_env r in
       let diags = ld @ rd in
-      eval_binop ~scope e.loc op lv rv diags
+      eval_binop ~scope e.loc op (l, lv) (r, rv) diags
   | Ast.Ident _ | Ast.Absolute_ident _ -> (
       let qi = Ast.qual_ident_of_expr e in
       match Option.bind qi (find tu_env (fun env -> env.constants)) with
@@ -738,94 +836,6 @@ let check_nonneg_id ~scope tu_env (e : Ast.expr Ast.node) what =
             (Fmt.str "%s must be a numeric expression" what);
         ]
   | _ -> diags
-
-(* The type of a value, as far as the value tells it: [Any] when it cannot. *)
-type value_type =
-  | Integer
-  | F64
-  | Bool_type
-  | String_type
-  | Array_type of int * value_type
-  | Struct_type of (string * value_type) list
-  | Any
-
-let rec pp_value_type ppf = function
-  | Integer -> Fmt.string ppf "Integer"
-  | F64 -> Fmt.string ppf "F64"
-  | Bool_type -> Fmt.string ppf "bool"
-  | String_type -> Fmt.string ppf "string"
-  | Array_type (n, t) -> Fmt.pf ppf "[%d] %a" n pp_value_type t
-  | Struct_type ms ->
-      let pp_member ppf (name, t) = Fmt.pf ppf "%s: %a" name pp_value_type t in
-      Fmt.pf ppf "{ %a }" Fmt.(list ~sep:(any ", ") pp_member) ms
-  | Any -> Fmt.string ppf "?"
-
-let is_scalar = function
-  | Array_type _ | Struct_type _ -> false
-  | Integer | F64 | Bool_type | String_type | Any -> true
-
-(* The common type of [a] and [b], by the rules of the FPP specification. *)
-let rec common a b =
-  let ( let* ) = Option.bind in
-  match (a, b) with
-  | Any, t | t, Any -> Some t
-  | (Integer | F64), (Integer | F64) ->
-      Some (if a = F64 || b = F64 then F64 else Integer)
-  | Bool_type, Bool_type -> Some Bool_type
-  | String_type, String_type -> Some String_type
-  | Array_type (n, t1), Array_type (m, t2) ->
-      if n <> m then None
-      else
-        let* t = common t1 t2 in
-        Some (Array_type (n, t))
-  | Array_type (n, t), s | s, Array_type (n, t) ->
-      if not (is_scalar s) then None
-      else
-        let* t = common s t in
-        Some (Array_type (n, t))
-  | Struct_type m1, Struct_type m2 ->
-      let member (name, t1) =
-        match List.assoc_opt name m2 with
-        | Some t2 -> Option.map (fun t -> (name, t)) (common t1 t2)
-        | None -> Some (name, t1)
-      in
-      let only2 =
-        List.filter (fun (name, _) -> not (List.mem_assoc name m1)) m2
-      in
-      let ms = List.map member m1 in
-      if List.mem None ms then None
-      else Some (Struct_type (List.filter_map Fun.id ms @ only2))
-  | Struct_type ms, s | s, Struct_type ms ->
-      let member (name, t) = Option.map (fun t -> (name, t)) (common s t) in
-      let ms = List.map member ms in
-      if (not (is_scalar s)) || List.mem None ms then None
-      else Some (Struct_type (List.filter_map Fun.id ms))
-  | _ -> None
-
-(* The common type of [ts], or the first pair of types that has none, with the
-   index of the second one. *)
-let common_list ts =
-  let rec go acc i = function
-    | [] -> Ok acc
-    | t :: rest -> (
-        match common acc t with
-        | Some acc -> go acc (i + 1) rest
-        | None -> Error (acc, t, i))
-  in
-  match ts with [] -> Ok Any | t :: rest -> go t 1 rest
-
-let rec value_type = function
-  | Int _ -> Integer
-  | Float _ -> F64
-  | Bool _ -> Bool_type
-  | String _ -> String_type
-  | Array vs -> (
-      match common_list (List.map value_type vs) with
-      | Ok t -> Array_type (List.length vs, t)
-      | Error _ -> Any)
-  | Struct ms ->
-      Struct_type (List.map (fun (name, v) -> (name, value_type v)) ms)
-  | Unknown -> Any
 
 (* The array expressions of [e] whose elements have no common type. *)
 let check_common_types ~scope tu_env (e : Ast.expr Ast.node) =
