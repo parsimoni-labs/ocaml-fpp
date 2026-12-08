@@ -19,15 +19,16 @@ let check_inst_requires ~scope (i : Ast.def_component_instance) kind_str field
     ]
   else []
 
-let check_inst_forbids ~scope (i : Ast.def_component_instance) kind_str field
-    field_name =
-  if Option.is_some field then
-    [
-      error ~sm_name:scope i.name.loc
-        (Fmt.str "%s component instance '%s' cannot have %s" kind_str
-           i.name.data field_name);
-    ]
-  else []
+let check_inst_forbids ~scope (i : Ast.def_component_instance) kind_str
+    (field : Ast.expr Ast.node option) field_name =
+  match field with
+  | Some e ->
+      [
+        error ~sm_name:scope e.loc
+          (Fmt.str "%s component instance '%s' cannot have %s" kind_str
+             i.name.data field_name);
+      ]
+  | None -> []
 
 let check_kind_props ~scope (i : Ast.def_component_instance)
     (kind : Ast.component_kind) =
