@@ -90,34 +90,22 @@ let rec state_duplicate_names ~sm_name (st : Ast.def_state) =
 
 (* ── Structural validation ──────────────────────────────────────────── *)
 
+(* Spec: a state machine has exactly one initial transition. The error is at
+   the state machine. *)
 let validate_sm_initial ~sm_name ~sm_loc members =
   let initials =
-    List.filter_map
+    List.filter
       (fun ann ->
-        match Ast.unannotate ann with
-        | { Ast.data = Ast.Initial _; loc; _ } -> Some loc
-        | _ -> None)
+        match (Ast.unannotate ann).Ast.data with
+        | Ast.Initial _ -> true
+        | _ -> false)
       members
   in
-  let diags = ref [] in
-  (match initials with
-  | [] ->
-      let loc =
-        match members with
-        | ann :: _ -> (Ast.unannotate ann).Ast.loc
-        | [] -> sm_loc
-      in
-      diags :=
-        error ~sm_name loc "state machine has no initial transition" :: !diags
-  | [ _ ] -> ()
-  | _ :: rest ->
-      List.iter
-        (fun loc ->
-          diags :=
-            error ~sm_name loc "state machine has multiple initial transitions"
-            :: !diags)
-        rest);
-  List.rev !diags
+  match initials with
+  | [] -> [ error ~sm_name sm_loc "state machine has no initial transition" ]
+  | [ _ ] -> []
+  | _ ->
+      [ error ~sm_name sm_loc "state machine has multiple initial transitions" ]
 
 let rec validate_state_initial ~sm_name (st : Ast.def_state) =
   let has_substates =
@@ -129,32 +117,29 @@ let rec validate_state_initial ~sm_name (st : Ast.def_state) =
       st.members
   in
   let initials =
-    List.filter_map
+    List.filter
       (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Initial _ -> Some (Ast.unannotate ann).Ast.loc
-        | _ -> None)
+        | Ast.Initial _ -> true
+        | _ -> false)
       st.members
   in
-  let diags = ref [] in
-  (if has_substates then
-     match initials with
-     | [] ->
-         diags :=
-           error ~sm_name st.name.loc
-             (Fmt.str "state '%s' has substates but no initial transition"
-                st.name.data)
-           :: !diags
-     | [ _ ] -> ()
-     | _ :: rest ->
-         List.iter
-           (fun loc ->
-             diags :=
-               error ~sm_name loc
-                 (Fmt.str "state '%s' has multiple initial transitions"
-                    st.name.data)
-               :: !diags)
-           rest);
+  let diags =
+    if not has_substates then []
+    else
+      match initials with
+      | [] ->
+          [
+            errorf ~sm_name st.name.loc
+              "state '%s' has substates but no initial transition" st.name.data;
+          ]
+      | [ _ ] -> []
+      | _ ->
+          [
+            errorf ~sm_name st.name.loc
+              "state '%s' has multiple initial transitions" st.name.data;
+          ]
+  in
   let nested =
     List.concat_map
       (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
@@ -163,7 +148,7 @@ let rec validate_state_initial ~sm_name (st : Ast.def_state) =
         | _ -> [])
       st.members
   in
-  List.rev !diags @ nested
+  diags @ nested
 
 (* ── Undefined reference detection ──────────────────────────────────── *)
 
