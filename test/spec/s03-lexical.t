@@ -38,6 +38,8 @@ FPP Spec §3 — Lexical Elements
   $ cat > t.fpp <<'EOF'
   > port HttpConnect($port: U16, $type: string)
   > struct Config { $port: U16, $type: string }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp

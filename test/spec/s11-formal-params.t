@@ -6,6 +6,8 @@ FPP Spec §11 — Formal Parameters
   $ cat > t.fpp <<EOF
   > port Simple(x: U32)
   > port Multi(x: U32, y: F64, name: string)
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -15,6 +17,8 @@ FPP Spec §11 — Formal Parameters
   $ cat > t.fpp <<EOF
   > port WithRef(ref buf: string, \$size: U32)
   > port AllRef(ref a: U32, ref b: string)
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -52,6 +56,8 @@ FPP Spec §11 — Formal Parameters
   >   sync command SetConfig(name: string, value: U32)
   >   event Report(code: U32, msg: string) severity activity high format "{}: {}"
   > }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp

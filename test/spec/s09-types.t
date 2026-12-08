@@ -36,6 +36,8 @@ FPP Spec §9 — Type Names
   >   short: string size 32,
   >   long: string size 1024
   > }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp

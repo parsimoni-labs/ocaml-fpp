@@ -393,6 +393,8 @@ let test_typed_action () =
 let test_string_conversion () =
   expect_no_errors
     {|
+    type FwSizeStoreType = U16
+    constant FW_FIXED_LENGTH_STRING_SIZE = 80
     state machine M {
       type S = string size 10
       action a: string

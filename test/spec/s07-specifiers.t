@@ -18,6 +18,8 @@ FPP Spec §7 — Specifiers
   >   async command WithPriority priority 5
   >   async command WithQueueFull drop
   > }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -75,6 +77,8 @@ FPP Spec §7 — Specifiers
   >     id 0x100 format "Error {}: {}"
   >   event Flood severity activity high format "flood" throttle 10
   > }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -156,6 +160,8 @@ FPP Spec §7 — Specifiers
   >   param Name: string default "sensor"
   >   param MaxRetries: U32 default 3 id 0x200
   > }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp

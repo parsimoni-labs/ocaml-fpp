@@ -37,8 +37,6 @@ let run_sh =
 
 (* ── Expected failures ────────────────────────────────────────────── *)
 
-let size_store = "implied use of FwSizeStoreType not checked"
-let string_size = "implied use of FW_FIXED_LENGTH_STRING_SIZE not checked"
 let queue_size = "active instance with no queue size only warned about"
 let concat = "string concatenation not supported"
 let implicit_id = "duplicate implicit ID not detected"
@@ -55,15 +53,6 @@ let expected_failures =
   [
     (* ofpp cannot parse the input *)
     (* ofpp accepts the input *)
-    ("expr/sizeof_string_fw_store_type_not_defined", size_store);
-    ("template/type_arg_string", size_store);
-    ("template/type_param_implied_use", size_store);
-    ("type/string_missing_fw_size_store_type", size_store);
-    ("type/string_size_type_shadowed", size_store);
-    ("type/string_length_shadowed", string_size);
-    ("type/string_missing_default_size_constant", string_size);
-    ("cycle/sizeof_string_1", "cycle through an implied string size missed");
-    ("cycle/sizeof_string_2", "cycle through an implied string size missed");
     ("component_instance_def/active_no_queue_size", queue_size);
     ("component_instance_def/shadowed_error", queue_size);
     ("expr/string_concat_error", concat);
@@ -71,8 +60,6 @@ let expected_failures =
     ( "component_instance_def/conflicting_ids_record",
       "ID range of an instance ignores product record IDs" );
     ("expr/sizeof_not_displayable", "sizeof of a type of unknown size accepted");
-    ( "port_instance/shadowed_time_get",
-      "implied use of Fw.Time not resolved from the root" );
     ("state_machine/redef/state_enum", "implied State enum not a symbol");
     ( "template/constant_param_array_promote_bad_subscript",
       "subscript of a promoted array not range-checked" );

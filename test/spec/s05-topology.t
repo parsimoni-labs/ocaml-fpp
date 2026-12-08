@@ -549,6 +549,8 @@ Empty topology
   > topology T2 {
   >   instance blk(name = "disk-b")
   > }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   +---+-------------+---------+------------------------------------------------+
@@ -573,6 +575,8 @@ Empty topology
   > topology T {
   >   instance net(ipv4Only = false, ipv6Only = true, _0 = "tap0")
   > }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ! t.fpp:7:11: warning in SM '<tu>.T': input port 'net.connect' has no incoming connection

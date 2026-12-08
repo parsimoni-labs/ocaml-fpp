@@ -14,6 +14,7 @@ let () =
       Test_check_sym.suite;
       Test_check_def.suite;
       Test_check_framework.suite;
+      Test_check_implied.suite;
       Test_check_comp.suite;
       Test_check_topo.suite;
       Test_check.suite;

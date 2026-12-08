@@ -20,6 +20,8 @@ FPP Spec §5 — Definitions
   > type Voltage = F64
   > type Name = string
   > type Flag = bool
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -29,6 +31,7 @@ FPP Spec §5 — Definitions
   $ cat > t.fpp <<EOF
   > type ShortName = string size 32
   > type LongName = string size 256
+  > type FwSizeStoreType = U16
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -409,6 +412,8 @@ FPP Spec §5 — Definitions
   > dictionary enum OpState { Init, Ready, Active }
   > dictionary struct Info { name: string, version: U32 }
   > dictionary array Samples = [10] F64
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
