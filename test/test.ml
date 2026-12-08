@@ -16,6 +16,7 @@ let () =
       Test_check_comp.suite;
       Test_check_topo.suite;
       Test_check.suite;
+      Test_expand.suite;
       Test_dot.suite;
       Test_gen_ml.suite;
       Test_fpv.suite;

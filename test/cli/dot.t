@@ -254,3 +254,33 @@ Multi-file topology with import shows sub-topology connections
   > EOF
   $ ofpp dot --topology Parent defs.fpp parent.fpp | grep -c '\->'
   2
+
+Topology that a template expansion defines, with the instance of its argument
+  $ cat > tmpl.fpp <<EOF
+  > port Data
+  > active component Sender { output port out: Data }
+  > passive component Receiver { sync input port inp: Data }
+  > instance s: Sender base id 0x100
+  > instance r: Receiver base id 0x200
+  > interface Sink { sync input port inp: Data }
+  > module template Pipe(instance sink: Sink) {
+  >   topology T {
+  >     instance s
+  >     instance sink
+  >     connections C { s.out -> sink.inp }
+  >   }
+  > }
+  > expand Pipe(instance r)
+  > EOF
+  $ ofpp dot --topology T tmpl.fpp
+  digraph "T" {
+    compound=true;
+    rankdir=LR;
+    bgcolor=white;
+    pad="0.4";
+    node [fontname="Helvetica" fontsize=11];
+    edge [fontname="Helvetica" fontsize=9 color="#5f6368" fontcolor="#1a1a2e"];
+    "s" [shape=box style="rounded,filled" fillcolor="#dcedc8" color="#558b2f" fontcolor="#1a1a2e" label=<s<br/><font point-size="9">&lt;Sender&gt;</font>>];
+    "r" [shape=box style="rounded,filled" fillcolor="#e8f0fe" color="#4285f4" fontcolor="#1a1a2e" label=<r<br/><font point-size="9">&lt;Receiver&gt;</font>>];
+    "s" -> "r" [label=<out → inp> fontsize=9];
+  }

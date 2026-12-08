@@ -1,0 +1,207 @@
+(** Tests for the expansion of module templates.
+
+    Each case checks a model through the public {!Fpp.Check} API. A constant
+    that an expansion defines is observed through the size of an array whose
+    default value has as many elements as that size must be. *)
+
+open Test_helpers
+
+(* [src] with an array of size [size] whose default has [n] elements. *)
+let with_probe src ~size n =
+  Fmt.str "%s\narray Probe = [%s] U32 default [%s]" src size
+    (String.concat ", " (List.init n string_of_int))
+
+(* [expect_value src ~size n] checks that [size] evaluates to [n] in [src]. *)
+let expect_value src ~size n =
+  expect_no_errors (with_probe src ~size n);
+  expect_error
+    ~substr:(Fmt.str "declared size is %d" n)
+    (with_probe src ~size (n + 1))
+
+let test_constant_param () =
+  expect_value
+    {|
+    module template T(constant n: U32) { constant k = n * 2 }
+    expand T(constant 1 + 2)
+    |}
+    ~size:"k" 6
+
+(* A definition of an expansion may be used before the expansion. *)
+let test_use_before_expand () =
+  expect_value
+    {|
+    constant u = k + 1
+    module template T(constant n: U32) { constant k = n }
+    expand T(constant 3)
+    |}
+    ~size:"u" 4
+
+(* The names of the body resolve where the template is defined. *)
+let test_definition_point () =
+  expect_value
+    {|
+    module M {
+      constant a = 3
+      module template T { constant b = a }
+    }
+    module N {
+      constant a = 5
+      expand M.T
+    }
+    |}
+    ~size:"N.b" 3
+
+(* A parameter is not hidden by a definition of the module that receives the
+   expansion. *)
+let test_parameter_capture () =
+  expect_value
+    {|
+    module template T(constant n: U32) {
+      module Inner { constant k = n }
+    }
+    module M {
+      module Inner { constant n = 7 }
+      expand T(constant 2)
+    }
+    |}
+    ~size:"M.Inner.k" 2
+
+(* The arguments resolve where the template is expanded. *)
+let test_argument_scope () =
+  expect_value
+    {|
+    constant c = 1
+    module template T(constant n: U32) { constant k = n }
+    module M {
+      constant c = 4
+      expand T(constant c)
+    }
+    |}
+    ~size:"M.k" 4
+
+(* A module of an expansion merges with the module of the same name. *)
+let test_module_merge () =
+  expect_value
+    {|
+    module template T { module Inner { constant a = 1 } }
+    module M {
+      module Inner { constant b = 2 }
+      expand T
+    }
+    |}
+    ~size:"M.Inner.a + M.Inner.b" 3
+
+(* Each expansion defines its own members. *)
+let test_two_expansions () =
+  expect_value
+    {|
+    module template T(constant n: U32) { constant k = n }
+    module M1 { expand T(constant 1) }
+    module M2 { expand T(constant 4) }
+    |}
+    ~size:"M1.k + M2.k" 5;
+  expect_error ~substr:"duplicate definition 'k'"
+    {|
+    module template T(constant n: U32) { constant k = n }
+    expand T(constant 1)
+    expand T(constant 2)
+    |}
+
+(* An expanded member list stands for the body of the template. *)
+let test_expanded_members () =
+  expect_value
+    {|
+    module template T { constant a = 1 }
+    expand T { constant a = 2 }
+    |}
+    ~size:"a" 2
+
+let test_type_param () =
+  let src arg =
+    Fmt.str
+      {|
+      type U = bool
+      module template T(type P) { array A = [1] P format "{x}" }
+      module M {
+        type U = U32
+        expand T(type %s)
+      }
+      |}
+      arg
+  in
+  expect_no_errors (src "U");
+  expect_error ~substr:"format specifier" (src ".U")
+
+let instance_src arg =
+  Fmt.str
+    {|
+    port P
+    passive component C {
+      sync input port pIn: P
+      sync input port pIn2: P
+      output port pOut: P
+    }
+    instance c1: C base id 0x100
+    instance c2: C base id 0x200
+    interface I { sync input port pIn: P }
+    module template T(instance i: I) {
+      topology Top {
+        instance i
+        instance c2
+        connections C { c2.pOut -> i.pIn }
+      }
+    }
+    expand T(instance %s)
+    |}
+    arg
+
+let test_instance_param () =
+  expect_no_errors (instance_src "c1");
+  expect_error ~substr:"c3" (instance_src "c3")
+
+(* The instances of an expanded topology are those of its arguments. *)
+let test_unconnected () =
+  let warnings =
+    diags_with_config
+      ~warning_spec:[ Fpp.Check.Enable Fpp.Check.Unconnected ]
+      ~error_spec:[] (instance_src "c1")
+    |> List.filter (fun (d : Fpp.Check.diagnostic) -> d.severity = `Warning)
+  in
+  match warnings with
+  | [ d ] when msg_contains ~substr:"'c1.pIn2'" d.msg -> ()
+  | ds ->
+      Alcotest.failf "expected one warning on c1.pIn2, got [%s]"
+        (format_diags ds)
+
+let test_arguments () =
+  let src args =
+    Fmt.str
+      {|
+      module template T(constant p: U32) { constant c = p }
+      expand T%s
+      |}
+      args
+  in
+  expect_error ~substr:"expected 1 template argument, got 0" (src "");
+  expect_error ~substr:"expected 1 template argument, got 2"
+    (src "(constant 1, constant 2)");
+  expect_error ~substr:"expected a constant argument, got a type argument"
+    (src "(type U32)");
+  expect_error ~substr:"undefined template 'U'" "expand U"
+
+let suite =
+  ( "expand",
+    [
+      Alcotest.test_case "constant parameter" `Quick test_constant_param;
+      Alcotest.test_case "use before expand" `Quick test_use_before_expand;
+      Alcotest.test_case "definition point" `Quick test_definition_point;
+      Alcotest.test_case "parameter capture" `Quick test_parameter_capture;
+      Alcotest.test_case "argument scope" `Quick test_argument_scope;
+      Alcotest.test_case "module merge" `Quick test_module_merge;
+      Alcotest.test_case "two expansions" `Quick test_two_expansions;
+      Alcotest.test_case "expanded members" `Quick test_expanded_members;
+      Alcotest.test_case "type parameter" `Quick test_type_param;
+      Alcotest.test_case "instance parameter" `Quick test_instance_param;
+      Alcotest.test_case "unconnected" `Quick test_unconnected;
+      Alcotest.test_case "arguments" `Quick test_arguments;
+    ] )
