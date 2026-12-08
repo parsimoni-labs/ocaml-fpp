@@ -185,6 +185,37 @@ let test_constant_undefined_member () =
     constant a = M.s.b.c + E.A
   |}
 
+(* The state enum of a state machine has the constant [__FPRIME_UNINITIALIZED]
+   and one constant per leaf state, named by its path with [_]. *)
+let test_state_enum_constants () =
+  let sm use =
+    Fmt.str
+      {|
+      state machine SM {
+        signal s
+        initial enter S1
+        state S1 { initial enter S2
+          state S2 { on s enter S3 } }
+        state S3
+      }
+      constant a = %s
+    |}
+      use
+  in
+  expect_error ~substr:"undefined symbol 'SM.State.X'" (sm "SM.State.X");
+  expect_error ~substr:"undefined symbol 'SM.State.S1'" (sm "SM.State.S1");
+  expect_no_errors (sm "SM.State.S1_S2");
+  expect_no_errors (sm "SM.State.__FPRIME_UNINITIALIZED");
+  expect_no_errors (sm "SM.State.S3\n array A = [2] SM.State default a");
+  expect_error ~substr:"cannot convert Integer to array A"
+    (sm "1\n array A = [2] SM.State default a");
+  expect_error ~substr:"cannot convert enum State to array A"
+    (sm
+       "SN.State.T\n\
+       \ state machine SN { initial enter T\n\
+       \ state T }\n\
+       \ array A = [1] SM.State default a")
+
 (* The definitions of a component or a state machine are checked like those of
    a module, in the scope that they belong to, once. *)
 let test_scoped_definitions () =
@@ -282,4 +313,5 @@ let suite =
       Alcotest.test_case "locate_system" `Quick test_locate_system;
       Alcotest.test_case "constant_undefined_member" `Quick
         test_constant_undefined_member;
+      Alcotest.test_case "state_enum_constants" `Quick test_state_enum_constants;
     ] )
