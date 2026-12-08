@@ -11,7 +11,7 @@ corresponding ofpp module (if implemented).
 
 | Step | Upstream phase | ofpp module | Status |
 |------|---------------|-------------|--------|
-| 3 | Construct implied use map | — | not started |
+| 3 | Construct implied use map | `Check_implied` | done |
 | 4 | [Check uses](https://github.com/nasa/fpp/wiki/Check-Uses) (build use-def map) | — | not started |
 | 8 | Check framework definitions | `Check_framework` | done |
 | 9 | Evaluate implied enum constants | — | not started |

@@ -137,11 +137,19 @@ let rec check_symbol_kinds ~scope ~root_env tu_env members =
 
 (* ── Dependency cycle detection ────────────────────────────────────── *)
 
-(* The uses of [tn] and [e]: the name group of each one and its name. *)
-let type_uses (tn : Ast.type_name Ast.node) =
-  match tn.data with Ast.Qual qi -> [ (Type, qi.data) ] | _ -> []
+(* The uses of [tn] and [e], implied ones included: the name group of each
+   one and its name. *)
+let rec type_uses (tn : Ast.type_name Ast.node) =
+  List.map
+    (fun (u : Check_implied.use) -> (u.kind, Check_implied.qual_ident tn.loc u))
+    (Check_implied.of_type_name tn.data)
+  @
+  match tn.data with
+  | Ast.Qual qi -> [ (Type, qi.data) ]
+  | Ast.String (Some e) -> expr_uses e
+  | _ -> []
 
-let rec expr_uses (e : Ast.expr Ast.node) =
+and expr_uses (e : Ast.expr Ast.node) =
   match e.data with
   | Ast.Ident _ | Ast.Absolute_ident _ | Ast.Dot _ -> (
       match Ast.qual_ident_of_expr e with

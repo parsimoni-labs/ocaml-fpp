@@ -315,13 +315,24 @@ let argument_errors tu_env arguments =
               })
       | Expand.Instance { scope; name; interface; instance } ->
           Check_topo.check_instance_arg ctx tu_env ~scope ~name ~interface
-            instance)
+            instance
+      | Expand.Type _ -> [])
     arguments
 
 let run config (tu : Ast.translation_unit) =
   let tu, expansions, arguments = Expand.run tu in
   let tu = { Ast.tu_members = Check_tu_env.merge_modules tu.tu_members } in
   let tu_env = Check_tu_env.build_tu_env tu.Ast.tu_members in
+  let type_args =
+    List.filter_map
+      (function
+        | Expand.Type t -> Some t
+        | Expand.Constant _ | Expand.Instance _ -> None)
+      arguments
+  in
+  let implied =
+    Check_implied.run ~scope:"<tu>" tu_env ~type_args tu.Ast.tu_members
+  in
   let tu_diags =
     Check_tu.run ~unconnected:config.unconnected ~sync_cycle:config.sync_cycle
       tu_env tu.Ast.tu_members
@@ -332,4 +343,4 @@ let run config (tu : Ast.translation_unit) =
       (fun (tu_env, scope, sm) -> state_machine_in ~tu_env ~scope config sm)
       sms
   in
-  expansions @ argument_errors tu_env arguments @ tu_diags @ sm_diags
+  expansions @ argument_errors tu_env arguments @ implied @ tu_diags @ sm_diags

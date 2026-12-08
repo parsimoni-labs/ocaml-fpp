@@ -954,6 +954,7 @@ type argument =
       interface : qual_ident node;
       instance : qual_ident node;
     }
+  | Type of type_name node
 
 (* The checks of an expansion [p] once the model [full] is known, and the
    arguments that are checked once it is expanded. *)
@@ -998,6 +999,7 @@ let check_expansion full p =
                      qi (absolutely full p.template_at) [] Interface interface;
                    instance = qi (absolutely full p.site) [] Instance q;
                  })
+        | Type_param _, Type_arg t -> Some (Type t)
         | _ -> None)
       p.pairs
   in

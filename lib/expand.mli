@@ -5,7 +5,8 @@
 (** The type for the arguments that are checked once the model is expanded, with
     absolute names: a constant converts to the type of its parameter, and an
     instance implements the interface of its parameter. [scope] is the module of
-    the expansion, for diagnostics, and [name] the parameter. *)
+    the expansion, for diagnostics, and [name] the parameter. A type argument,
+    as written, has the implied uses of its type name. *)
 type argument =
   | Constant of {
       scope : string;
@@ -19,6 +20,7 @@ type argument =
       interface : Ast.qual_ident Ast.node;
       instance : Ast.qual_ident Ast.node;
     }
+  | Type of Ast.type_name Ast.node
 
 val run :
   Ast.translation_unit ->

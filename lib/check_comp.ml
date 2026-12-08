@@ -474,14 +474,6 @@ let check_enum_def ~scope tu_env comp_types comp_constants (e : Ast.def_enum) =
 
 (* ── Special port and constant helpers ────────────────────────────── *)
 
-let resolve_fw_port tu_env fw_name =
-  match String.split_on_char '.' fw_name with
-  | [ modname; portname ] -> (
-      match SMap.find_opt modname tu_env.modules with
-      | Some sub -> SMap.mem portname sub.port_defs
-      | None -> false)
-  | _ -> false
-
 let special_port_allows_input_kind = function
   | Ast.Product_recv -> true
   | Command_recv | Command_reg | Command_resp | Event | Param_get | Param_set
@@ -525,17 +517,6 @@ let check_special_input_kind ~scope (s : Ast.port_instance_special) =
     ]
   else []
 
-(* The framework port type of a special port is defined. *)
-let check_special_port_type ~scope tu_env (s : Ast.port_instance_special) =
-  let fw_name = special_port_type s.kind in
-  if not (resolve_fw_port tu_env fw_name) then
-    [
-      error ~sm_name:scope s.name.loc
-        (Fmt.str "undefined port %s (required for %s port)" fw_name
-           (string_of_special_port_kind s.kind));
-    ]
-  else []
-
 let check_special_port_spec ~scope tu_env (comp : Ast.def_component)
     (s : Ast.port_instance_special) =
   let is_async = match s.input_kind with Some Async -> true | _ -> false in
@@ -551,7 +532,6 @@ let check_special_port_spec ~scope tu_env (comp : Ast.def_component)
        ]
      else [])
   @ check_special_input_kind ~scope s
-  @ check_special_port_type ~scope tu_env s
 
 let check_constant_def ~scope tu_env comp_types comp_constants
     (c : Ast.def_constant) =
