@@ -132,6 +132,8 @@ let expected_error_patterns =
       [ "common type of bool and Integer" ] );
     ( "state_machine/constants_shadowed_error.fpp",
       [ "common type of bool and Integer" ] );
+    ("array/default_shadowed_error.fpp", [ "to array A" ]);
+    ("struct/default_shadowed_error.fpp", [ "{ x: bool } to struct S" ]);
   ]
 
 (* ── Check runner ──────────────────────────────────────────────────── *)

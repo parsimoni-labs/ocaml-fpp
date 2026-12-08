@@ -166,6 +166,34 @@ let test_scoped_definitions () =
         ])
     [ sm; component ]
 
+(* The default of an array or a struct converts to its type, as fpp-check
+   converts values. *)
+let test_default_conversions () =
+  List.iter
+    (fun (defs, msg) -> expect_error ~substr:("cannot convert " ^ msg) defs)
+    [
+      ("array A = [2] U32 default [ true, false ]", "[2] bool to array A");
+      ( "type T = bool\narray A = [2] T default [ 1, 2 ]",
+        "[2] Integer to array A" );
+      ( "constant s = { x = false }\nstruct S { x: U32 } default s",
+        "{ x: bool } to struct S" );
+      ( "struct S { x: [2] U32 } default { x = [ 1, 2 ] }",
+        "{ x: [2] Integer } to struct S" );
+      ( "constant s = { x = 1 }\nstruct S { }\narray A = [2] S default [ s, s ]",
+        "[2] { x: Integer } to array A" );
+    ];
+  List.iter expect_no_errors
+    [
+      "struct S { x: U32, y: F32 } default { x = 1 }";
+      "array A = [3] U32 default 0";
+      "struct S { x: U32 } default 0";
+      "struct S { x: [2] U32 } default { x = 1 }";
+      "struct T { a: U8 }\narray A = [2] T default [ { a = 1 }, { a = 2 } ]";
+      "constant s = { x = 1 }\n\
+       module M { struct S { x: U8 }\n\
+       array A = [1] S default [ s ] }";
+    ]
+
 let suite =
   ( "check_def",
     [
@@ -186,6 +214,7 @@ let suite =
       Alcotest.test_case "enum_default_constant" `Quick
         test_enum_default_constant;
       Alcotest.test_case "scoped_definitions" `Quick test_scoped_definitions;
+      Alcotest.test_case "default_conversions" `Quick test_default_conversions;
       Alcotest.test_case "enum_no_constants" `Quick test_enum_no_constants;
       Alcotest.test_case "struct_valid" `Quick test_struct_valid;
       Alcotest.test_case "struct_with_default" `Quick test_struct_with_default;
