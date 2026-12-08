@@ -230,8 +230,8 @@ val check_converts :
   Ast.expr Ast.node ->
   Ast.type_name Ast.node ->
   Check_env.diagnostic list
-(** [check_converts ~scope env e tn] checks that the value of [e] converts to
-    the type [tn] in [env]. *)
+(** [check_converts ~scope env e tn] checks the expression [e], as {!check_expr}
+    does, and that its value converts to the type [tn] in [env]. *)
 
 val displayable : tu_env -> Ast.type_name -> bool
 (** [displayable env tn] is [true] iff the type [tn] of [env] is displayable: no

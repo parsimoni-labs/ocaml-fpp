@@ -44,15 +44,11 @@ let check_constant_exprs ~scope tu_env members =
       | Ast.Def_constant c ->
           check_array_expr ~scope tu_env c.value
           @ check_struct_expr_dupes ~scope c.value
-      | Ast.Def_array a ->
-          let size_diags = check_expr ~scope tu_env a.size in
-          let default_diags =
-            match a.default with
-            | Some e ->
-                check_expr ~scope tu_env e @ check_struct_expr_dupes ~scope e
-            | None -> []
-          in
-          size_diags @ default_diags
+      | Ast.Def_array a -> (
+          match a.default with
+          | Some e ->
+              check_expr ~scope tu_env e @ check_struct_expr_dupes ~scope e
+          | None -> [])
       | Ast.Def_enum e -> (
           List.concat_map
             (fun ann ->

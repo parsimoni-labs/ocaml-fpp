@@ -801,25 +801,32 @@ let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
       | Some (env, c) -> (fst (eval_constant ~scope env c), [])
       | None -> (Unknown, []))
   | Ast.Array es -> (
-      let vals =
-        List.map
-          (fun e ->
-            let v, _ = eval_typed ~scope tu_env e in
-            v)
-          es
+      let vals, diags = List.split (List.map (eval_typed ~scope tu_env) es) in
+      let diags =
+        List.concat diags
+        @
+        match common_list (List.map value_type vals) with
+        | Ok _ -> []
+        | Error (a, b, i) ->
+            [
+              errorf ~sm_name:scope (List.nth es i).loc
+                "cannot compute common type of %a and %a" pp_value_type a
+                pp_value_type b;
+            ]
       in
       match List.find_opt (function Array _ -> true | _ -> false) vals with
-      | Some shape -> (Array (List.map (promote shape) vals), [])
-      | None -> (Array vals, []))
+      | Some shape -> (Array (List.map (promote shape) vals), diags)
+      | None -> (Array vals, diags))
   | Ast.Struct ms ->
-      let vals =
-        List.map
-          (fun (m : Ast.struct_member Ast.node) ->
-            let v, _ = eval_typed ~scope tu_env m.data.value in
-            (m.data.name.data, v))
-          ms
+      let vals, diags =
+        List.split
+          (List.map
+             (fun (m : Ast.struct_member Ast.node) ->
+               let v, diags = eval_typed ~scope tu_env m.data.value in
+               ((m.data.name.data, v), diags))
+             ms)
       in
-      (Struct vals, [])
+      (Struct vals, List.concat diags)
   | Ast.Dot (inner, field) -> eval_qual_or_dot ~scope tu_env e.loc inner field
   | Ast.Subscript (arr, idx) ->
       let av, ad = eval_typed ~scope tu_env arr in
@@ -922,34 +929,6 @@ let check_nonneg_id ~scope tu_env (e : Ast.expr Ast.node) what =
         ]
   | _ -> diags
 
-(* The array expressions of [e] whose elements have no common type. *)
-let check_common_types ~scope tu_env (e : Ast.expr Ast.node) =
-  let rec walk (e : Ast.expr Ast.node) =
-    match e.data with
-    | Ast.Array es -> (
-        let types =
-          List.map (fun e -> value_type (fst (eval_typed ~scope tu_env e))) es
-        in
-        List.concat_map walk es
-        @
-        match common_list types with
-        | Ok _ -> []
-        | Error (a, b, i) ->
-            [
-              error ~sm_name:scope (List.nth es i).loc
-                (Fmt.str "cannot compute common type of %a and %a" pp_value_type
-                   a pp_value_type b);
-            ])
-    | Ast.Struct ms ->
-        List.concat_map
-          (fun (m : Ast.struct_member Ast.node) -> walk m.data.value)
-          ms
-    | Ast.Paren e | Ast.Unop (_, e) | Ast.Dot (e, _) -> walk e
-    | Ast.Binop (l, _, r) | Ast.Subscript (l, r) -> walk l @ walk r
-    | Ast.Literal _ | Ast.Ident _ | Ast.Absolute_ident _ | Ast.Sizeof _ -> []
-  in
-  walk e
-
 (* Whether a value of type [t] converts to the type [tn] in [env]. A value
    or a type that does not tell, such as an abstract type, converts. An enum
    value converts to a numeric type, and only its own enum accepts it. *)
@@ -1035,13 +1014,15 @@ let check_default ~scope env def (e : Ast.expr Ast.node) =
 
 let check_converts ~scope env (e : Ast.expr Ast.node)
     (tn : Ast.type_name Ast.node) =
-  let t = value_type (fst (eval_typed ~scope env e)) in
-  if converts ~visited:[] env t tn.data then []
+  let v, diags = eval_typed ~scope env e in
+  let t = value_type v in
+  if converts ~visited:[] env t tn.data then diags
   else
-    [
-      errorf ~sm_name:scope e.loc "cannot convert %a to %a" pp_value_type t
-        Print.pp_type_name tn.data;
-    ]
+    diags
+    @ [
+        errorf ~sm_name:scope e.loc "cannot convert %a to %a" pp_value_type t
+          Print.pp_type_name tn.data;
+      ]
 
 let displayable env tn = displayable ~visited:[] env tn
 
@@ -1049,7 +1030,7 @@ let check_array_expr ~scope tu_env (e : Ast.expr Ast.node) =
   let _, diags = eval_expr ~scope tu_env e in
   match e.data with
   | Ast.Array [] -> [ error ~sm_name:scope e.loc "empty array expression" ]
-  | _ -> diags @ check_common_types ~scope tu_env e
+  | _ -> diags
 
 let check_struct_expr_dupes ~scope (e : Ast.expr Ast.node) =
   match e.data with
