@@ -471,15 +471,10 @@ spec_state_transition:
   ON sig_ = ident grd = option(preceded(IF, ident)) act = transition_or_do
   { { signal = sig_; guard = grd; action = act } }
 
-(* Choice member: if/else branches *)
-choice_member:
-  | IF grd = option(ident) t = transition_expr { If (grd, t) }
-  | ELSE t = transition_expr { Else t }
-
-(* Choice definition *)
 def_choice:
-  CHOICE n = ident LBRACE ms = nonempty_list(choice_member) RBRACE
-  { ({ name = n; members = ms } : def_choice) }
+  CHOICE n = ident LBRACE IF g = ident t = transition_expr
+  ELSE e = transition_expr RBRACE
+  { ({ name = n; guard = g; if_ = t; else_ = e } : def_choice) }
 
 (* State definition *)
 state_member:

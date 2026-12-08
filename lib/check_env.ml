@@ -222,8 +222,7 @@ let rec resolve_name names ~scope name =
       in
       resolve_name names ~scope name
 
-let choice_transitions (c : Ast.def_choice) =
-  List.map (fun (Ast.If (_, te) | Ast.Else te) -> te) c.members
+let choice_transitions (c : Ast.def_choice) = [ c.if_; c.else_ ]
 
 (* ── State introspection ────────────────────────────────────────────── *)
 

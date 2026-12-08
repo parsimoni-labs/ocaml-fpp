@@ -346,13 +346,14 @@ and spec_state_transition = {
 }
 (** The type for state transitions, [on signal if guard ...]. *)
 
-and def_choice = { name : ident node; members : choice_member list }
-(** The type for choice definitions. *)
-
-(** The type for branches of a choice. *)
-and choice_member =
-  | If of ident node option * transition_expr node
-  | Else of transition_expr node
+and def_choice = {
+  name : ident node;
+  guard : ident node;
+  if_ : transition_expr node;
+  else_ : transition_expr node;
+}
+(** The type for choice definitions. A choice takes [if_] when [guard] holds and
+    [else_] otherwise. *)
 
 and def_state = {
   name : ident node;

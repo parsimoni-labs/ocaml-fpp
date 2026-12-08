@@ -228,23 +228,12 @@ let emit_choice_node ppf ids ~ind ~prefix (c : Ast.def_choice) =
   Fmt.pf ppf
     {|"%s" [shape=diamond style=filled fillcolor="#fff8e1" color="#f9ab00" fontcolor="#1a1a2e" label="%s"];@.|}
     (escape_dot id) (escape_dot c.name.data);
-  List.iter
-    (fun cm ->
-      match cm with
-      | Ast.If (guard_opt, te) ->
-          let guard_str =
-            match guard_opt with
-            | Some (g : Ast.ident Ast.node) -> Some g.data
-            | None -> Some "true"
-          in
-          let target = resolve_target ids ~prefix te.data.target in
-          let acts = actions_of_trans_expr te.data in
-          add_edge id target (edge_label "" guard_str acts)
-      | Ast.Else te ->
-          let target = resolve_target ids ~prefix te.data.target in
-          let acts = actions_of_trans_expr te.data in
-          add_edge id target (edge_label "else" None acts))
-    c.members
+  let edge event guard (te : Ast.transition_expr Ast.node) =
+    let target = resolve_target ids ~prefix te.data.target in
+    add_edge id target (edge_label event guard (actions_of_trans_expr te.data))
+  in
+  edge "" (Some c.guard.data) c.if_;
+  edge "else" None c.else_
 
 (* ── State nodes ──────────────────────────────────────────────────── *)
 

@@ -4,7 +4,7 @@ First release.
 
 - `ofpp check`: parse FPP files and check them with the errors of the
   upstream `fpp-check` (definitions, names, types and constants,
-  components, instances, topologies, state machines), and eight
+  components, instances, topologies, state machines), and seven
   warning-level analyses that `--warning` and `--error` control.
 - `ofpp dot`: Graphviz diagrams of state machines and topologies, as DOT
   text or rendered through `dot`.

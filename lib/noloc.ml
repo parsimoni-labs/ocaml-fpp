@@ -139,12 +139,9 @@ let transition t =
 let def_choice (c : def_choice) : def_choice =
   {
     name = leaf c.name;
-    members =
-      list
-        (function
-          | If (g, t) -> If (opt leaf g, transition t)
-          | Else t -> Else (transition t))
-        c.members;
+    guard = leaf c.guard;
+    if_ = transition c.if_;
+    else_ = transition c.else_;
   }
 
 let rec state_member : state_member -> state_member = function

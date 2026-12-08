@@ -23,9 +23,6 @@ type analysis =
   | Deadlock
       (** Deadlock detection: warns when a leaf state has no outgoing transition
           and no ancestor provides a handler. *)
-  | Completeness
-      (** Guard completeness: warns when a choice has no [else] branch, so that
-          it may fail to transition when no guard holds. *)
   | Unconnected
       (** Unconnected ports: warns when a sync or async input port of an
           instance has no incoming connection, direct or from a pattern, in a

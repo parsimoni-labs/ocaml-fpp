@@ -231,16 +231,9 @@ let verify_trans_expr ~sm_name env (te : Ast.transition_expr) =
   @ verify_target ~sm_name env te.target
 
 let verify_choice_members ~sm_name env (c : Ast.def_choice) =
-  List.concat_map
-    (fun cm ->
-      match cm with
-      | Ast.If (guard_opt, te) ->
-          (match guard_opt with
-            | Some g -> verify_guard ~sm_name env g
-            | None -> [])
-          @ verify_trans_expr ~sm_name env te.data
-      | Ast.Else te -> verify_trans_expr ~sm_name env te.data)
-    c.members
+  verify_guard ~sm_name env c.guard
+  @ verify_trans_expr ~sm_name env c.if_.data
+  @ verify_trans_expr ~sm_name env c.else_.data
 
 let verify_transition_or_do ~sm_name env : Ast.transition_or_do -> _ = function
   | Ast.Transition te -> verify_trans_expr ~sm_name env te.data
@@ -362,11 +355,8 @@ let collect_reachable_targets members =
   in
   let visit_trans_expr (te : Ast.transition_expr) = add_target te.target in
   let visit_choice (c : Ast.def_choice) =
-    List.iter
-      (function
-        | Ast.If (_, te) -> visit_trans_expr te.data
-        | Ast.Else te -> visit_trans_expr te.data)
-      c.members
+    visit_trans_expr c.if_.data;
+    visit_trans_expr c.else_.data
   in
   let rec visit_state (st : Ast.def_state) =
     List.iter
@@ -975,17 +965,11 @@ let choice_type names types ~scope (c : Ast.def_choice) =
   | None -> None
 
 let check_choice_typed ~sm_name ~tu_env env ~context_type (c : Ast.def_choice) =
-  List.concat_map
-    (fun cm ->
-      match cm with
-      | Ast.If (guard_opt, te) ->
-          verify_guard_type ~sm_name ~tu_env env ~context_type te.loc guard_opt
-          @ verify_action_type ~sm_name ~tu_env env ~context_type te.loc
-              te.data.actions
-      | Ast.Else te ->
-          verify_action_type ~sm_name ~tu_env env ~context_type te.loc
-            te.data.actions)
-    c.members
+  verify_guard_type ~sm_name ~tu_env env ~context_type c.if_.loc (Some c.guard)
+  @ verify_action_type ~sm_name ~tu_env env ~context_type c.if_.loc
+      c.if_.data.actions
+  @ verify_action_type ~sm_name ~tu_env env ~context_type c.else_.loc
+      c.else_.data.actions
 
 (* The guard and actions of a transition take the type of its signal. *)
 let check_transition_typed ~sm_name ~tu_env env (tr : Ast.spec_state_transition)

@@ -146,7 +146,6 @@ The warnings come from these analyses:
 | Unused declarations | `unused` | `unu` | an action, a guard or a signal is never used |
 | Transition shadowing | `shadowing` | `sha` | a state handles a signal that an ancestor also handles |
 | Deadlock | `deadlock` | `dea` | a leaf state has no outgoing transition, and no ancestor handles a signal for it |
-| Guard completeness | `completeness` | `com` | a choice has no `else` branch |
 | Unconnected ports | `unconnected` | `unc` | a general input port of a topology has no connection, direct or from a pattern |
 | Synchronous cycles | `sync_cycle` | `syn` | a cycle of connections goes only to synchronous input ports, which would recurse without bound |
 

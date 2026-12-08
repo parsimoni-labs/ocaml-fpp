@@ -309,17 +309,11 @@ let transition_expr ppf (t : transition_expr node) =
   | [] -> Fmt.pf ppf "enter %a" qi t.target
   | xs -> Fmt.pf ppf "do %a enter %a" actions xs qi t.target
 
-(* A choice stays on one line, as the reference grammar has a single [if] and a
-   single [else] there. *)
+(* A choice stays on one line, as the reference grammar reads no newline
+   between its [if] and its [else]. *)
 let def_choice ppf (c : def_choice) =
-  let member ppf : choice_member -> unit = function
-    | If (None, t) -> Fmt.pf ppf "if %a" transition_expr t
-    | If (Some g, t) -> Fmt.pf ppf "if %a %a" id g transition_expr t
-    | Else t -> Fmt.pf ppf "else %a" transition_expr t
-  in
-  Fmt.pf ppf "choice %a { %a }" id c.name
-    (Fmt.list ~sep:(Fmt.any " ") member)
-    c.members
+  Fmt.pf ppf "choice %a { if %a %a else %a }" id c.name id c.guard
+    transition_expr c.if_ transition_expr c.else_
 
 let rec state_member ind ppf (m : state_member node) =
   match m.data with

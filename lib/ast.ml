@@ -302,11 +302,12 @@ and spec_state_transition = {
   action : transition_or_do;
 }
 
-and def_choice = { name : ident node; members : choice_member list }
-
-and choice_member =
-  | If of ident node option * transition_expr node (* guard * transition *)
-  | Else of transition_expr node
+and def_choice = {
+  name : ident node;
+  guard : ident node;
+  if_ : transition_expr node;
+  else_ : transition_expr node;
+}
 
 and def_state = {
   name : ident node;

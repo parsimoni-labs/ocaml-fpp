@@ -11,21 +11,11 @@ type analysis =
   | Unused
   | Shadowing
   | Deadlock
-  | Completeness
   | Unconnected
   | Sync_cycle
 
 let all_analyses =
-  [
-    Coverage;
-    Liveness;
-    Unused;
-    Shadowing;
-    Deadlock;
-    Completeness;
-    Unconnected;
-    Sync_cycle;
-  ]
+  [ Coverage; Liveness; Unused; Shadowing; Deadlock; Unconnected; Sync_cycle ]
 
 let string_of_analysis = function
   | Coverage -> "coverage"
@@ -33,7 +23,6 @@ let string_of_analysis = function
   | Unused -> "unused"
   | Shadowing -> "shadowing"
   | Deadlock -> "deadlock"
-  | Completeness -> "completeness"
   | Unconnected -> "unconnected"
   | Sync_cycle -> "sync_cycle"
 
@@ -43,7 +32,6 @@ let analysis_of_string = function
   | "unused" | "unu" -> Some Unused
   | "shadowing" | "sha" -> Some Shadowing
   | "deadlock" | "dea" -> Some Deadlock
-  | "completeness" | "com" -> Some Completeness
   | "unconnected" | "unc" -> Some Unconnected
   | "sync_cycle" | "syn" -> Some Sync_cycle
   | _ -> None
@@ -55,7 +43,6 @@ let analyses =
     "unused";
     "shadowing";
     "deadlock";
-    "completeness";
     "unconnected";
     "sync_cycle";
   ]
@@ -119,7 +106,6 @@ type config = {
   unused : level;
   shadowing : level;
   deadlock : level;
-  completeness : level;
   unconnected : level;
   sync_cycle : level;
 }
@@ -131,7 +117,6 @@ let default =
     unused = Warning;
     shadowing = Warning;
     deadlock = Warning;
-    completeness = Warning;
     unconnected = Warning;
     sync_cycle = Warning;
   }
@@ -143,7 +128,6 @@ let set_level config analysis level =
   | Unused -> { config with unused = level }
   | Shadowing -> { config with shadowing = level }
   | Deadlock -> { config with deadlock = level }
-  | Completeness -> { config with completeness = level }
   | Unconnected -> { config with unconnected = level }
   | Sync_cycle -> { config with sync_cycle = level }
 
@@ -153,7 +137,6 @@ let level_of config = function
   | Unused -> config.unused
   | Shadowing -> config.shadowing
   | Deadlock -> config.deadlock
-  | Completeness -> config.completeness
   | Unconnected -> config.unconnected
   | Sync_cycle -> config.sync_cycle
 
@@ -248,11 +231,7 @@ let state_machine_in ~tu_env ~scope config (sm : Ast.def_state_machine) =
         run_analysis config Deadlock (fun () ->
             Check_warn.deadlock_states ~sm_name env members)
       in
-      let complete =
-        run_analysis config Completeness (fun () ->
-            Check_warn.guard_completeness ~sm_name members)
-      in
-      core @ coverage @ live @ unused @ shadow @ dead @ complete
+      core @ coverage @ live @ unused @ shadow @ dead
 
 let state_machine =
   state_machine_in ~tu_env:Check_tu_env.empty_tu_env ~scope:Check_env.empty_env
