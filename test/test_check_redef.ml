@@ -89,6 +89,18 @@ let test_constant_module_collision () =
     module c { }
   |}
 
+(* As in fpp-check, a module template is in the template name group, which a
+   module is in too, but not a system; a component and a state machine share
+   the value, type and state machine name groups. *)
+let test_name_groups () =
+  expect_error ~substr:"redefinition of symbol 'T'"
+    "module T { }\nmodule template T { }";
+  expect_error ~substr:"redefinition of symbol 'T'"
+    "module template T { }\nmodule template T { }";
+  expect_error ~substr:"redefinition of symbol 'C'"
+    "passive component C { }\nstate machine C { initial enter S\nstate S }";
+  expect_no_errors "deployment topology A { }\nmodule S { }\nsystem S: A"
+
 (* {1 Fail cases: member-level redefinitions} *)
 
 let test_duplicate_struct_member () =
@@ -137,6 +149,7 @@ let suite =
       Alcotest.test_case "duplicate_array" `Quick test_duplicate_array;
       Alcotest.test_case "constant_module_collision" `Quick
         test_constant_module_collision;
+      Alcotest.test_case "name_groups" `Quick test_name_groups;
       Alcotest.test_case "duplicate_struct_member" `Quick
         test_duplicate_struct_member;
       Alcotest.test_case "duplicate_enum_constant" `Quick

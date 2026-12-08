@@ -169,6 +169,46 @@ let test_shadowed_qualifier () =
     (instances "instance T: C base id 0x200");
   expect_error ~substr:"not a qualifier" (types "array M = [1] U32")
 
+(* As in fpp-check, a constant that shadows a module is the qualifier of a
+   value, whose member it selects; and a definition of the name group of a use
+   shadows those around it, whatever its kind: an enum is in the value name
+   group, a component in the state machine one. *)
+let test_shadowing_kinds () =
+  let constant value use =
+    Fmt.str
+      {|
+      module A { constant x = 1 }
+      module M {
+        constant A = %s
+        %s
+      }
+    |}
+      value use
+  in
+  expect_no_errors (constant "{ x = 2 }" "array X = [A.x] U32");
+  expect_error ~substr:"cannot access member of non-struct expression"
+    (constant "3" "constant z = A.x");
+  expect_error ~substr:"'E' is a type, not a constant"
+    {|
+    constant E = 1
+    module M {
+      enum E { A }
+      constant c = E
+    }
+  |};
+  expect_error ~substr:"'S' is a component, not a state machine"
+    {|
+    state machine S
+    port P
+    module M {
+      passive component S { }
+      active component X {
+        async input port p: P
+        state machine instance s: S
+      }
+    }
+  |}
+
 (* The elements of an array expression have a common type, as fpp-check
    computes it. *)
 let test_array_common_type () =
@@ -367,6 +407,7 @@ let suite =
       Alcotest.test_case "component_qualified_alias_format" `Quick
         test_component_qualified_alias_format;
       Alcotest.test_case "shadowed_qualifier" `Quick test_shadowed_qualifier;
+      Alcotest.test_case "shadowing_kinds" `Quick test_shadowing_kinds;
       Alcotest.test_case "array_common_type" `Quick test_array_common_type;
       Alcotest.test_case "string_concat" `Quick test_string_concat;
       Alcotest.test_case "binop_not_numeric" `Quick test_binop_not_numeric;
