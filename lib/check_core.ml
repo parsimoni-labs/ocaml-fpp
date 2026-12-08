@@ -10,6 +10,10 @@ open Check_env
 
 type name_kind = Action | Guard | Signal | State | Choice | Constant | Type
 
+(* Spec: states and choices reside in the state name group, and each other
+   kind of definition in its own. *)
+let name_group = function Choice -> State | k -> k
+
 let string_of_kind = function
   | Action -> "action"
   | Guard -> "guard"
@@ -27,7 +31,7 @@ let duplicate_names ~sm_name ~sm_loc members =
   Hashtbl.replace seen (string_of_kind Constant, "State") sm_loc;
   let diags = ref [] in
   let add loc kind (id : Ast.ident Ast.node) =
-    let key = (string_of_kind kind, id.data) in
+    let key = (string_of_kind (name_group kind), id.data) in
     match Hashtbl.find_opt seen key with
     | Some (prev_loc : Ast.loc) ->
         diags :=
@@ -61,7 +65,7 @@ let rec state_duplicate_names ~sm_name (st : Ast.def_state) =
   let seen = Hashtbl.create 8 in
   let diags = ref [] in
   let add loc kind (id : Ast.ident Ast.node) =
-    let key = (string_of_kind kind, id.data) in
+    let key = (string_of_kind (name_group kind), id.data) in
     match Hashtbl.find_opt seen key with
     | Some (prev_loc : Ast.loc) ->
         diags :=
