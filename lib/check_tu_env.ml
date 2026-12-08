@@ -364,10 +364,13 @@ let symbol ?(want = []) env qi =
 let resolve_symbol ?want env qi =
   Option.map (fun s -> (s.kind, s.loc)) (symbol ?want env qi)
 
-let article kind =
-  match (string_of_symbol_kind kind).[0] with
-  | 'a' | 'e' | 'i' | 'o' | 'u' -> "an"
-  | _ -> "a"
+let article word =
+  match word.[0] with 'a' | 'e' | 'i' | 'o' | 'u' -> "an" | _ -> "a"
+
+(* A kind of symbol, after its article. *)
+let pp_kind ppf kind =
+  let word = string_of_symbol_kind kind in
+  Fmt.pf ppf "%s %s" (article word) word
 
 (* The first name of [qi] that is not defined, as fpp-check reports it: an
    absolute name is reported at its dot. *)
@@ -393,12 +396,9 @@ let check_symbol_as kind ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   | Some s when List.mem s.kind want -> []
   | Some s when visible ~want s ->
       [
-        errorf ~scope qi.loc "'%s' is %s %s, not %s %s"
+        errorf ~scope qi.loc "'%s' is %a, not %a"
           (Ast.string_of_qual_ident qi.data)
-          (article s.kind)
-          (string_of_symbol_kind s.kind)
-          (article kind)
-          (string_of_symbol_kind kind);
+          pp_kind s.kind pp_kind kind;
       ]
   | Some _ | None -> (
       match non_qualifier ~want tu_env qi.data with
@@ -515,6 +515,10 @@ type value_type =
   | Array_type of int * value_type
   | Struct_type of (string * value_type) list
   | Any
+
+let pp_type_name ppf : Ast.type_name -> unit = function
+  | String _ -> Fmt.string ppf "string"
+  | tn -> Print.pp_type_name ppf tn
 
 let rec pp_value_type ppf = function
   | Integer -> Fmt.string ppf "Integer"
@@ -755,17 +759,11 @@ let eval_binop ~scope loc op ((_, lv) as l)
         )
     | ((Bool _ | Array _ | Struct _) as v), _
     | _, ((Bool _ | Array _ | Struct _) as v) ->
-        let what =
-          match v with
-          | Bool _ -> "bool"
-          | Array _ -> "an array"
-          | _ -> "a struct"
-        in
         ( Unknown,
           diags
           @ [
-              errorf ~scope loc "cannot convert %s to a numeric or string type"
-                what;
+              errorf ~scope loc "cannot convert %a to a numeric or string type"
+                pp_value_type (value_type v);
             ] )
     | Unknown, _ | _, Unknown -> (Unknown, diags)
   in
@@ -1046,7 +1044,7 @@ let check_converts ~scope env (e : Ast.expr Ast.node)
     diags
     @ [
         errorf ~scope e.loc "cannot convert %a to %a" pp_value_type t
-          Print.pp_type_name tn.data;
+          pp_type_name tn.data;
       ]
 
 let displayable env tn = displayable ~visited:[] env tn
@@ -1149,7 +1147,7 @@ let check_format ~scope env (fmt : string Ast.node) args =
   | Ok fields ->
       List.concat_map
         (fun (field, (t : Ast.type_name Ast.node)) ->
-          let name () = Fmt.str "%a" Print.pp_type_name t.data in
+          let name () = Fmt.str "%a" pp_type_name t.data in
           match (field, resolve_alias env t.data) with
           | _, Ast.Qual qi
             when Option.is_none (find env (fun e -> e.types) qi.data) ->

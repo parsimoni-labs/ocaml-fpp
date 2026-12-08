@@ -124,6 +124,14 @@ val symbol : ?want:symbol_kind list -> tu_env -> Ast.qual_ident -> symbol option
 (** [symbol ~want env qi] is the innermost definition of [qi] whose kind is in
     [want], or else its innermost definition. *)
 
+val article : string -> string
+(** [article word] is the indefinite article of [word]: ["an"] before a vowel,
+    ["a"] otherwise. *)
+
+val pp_type_name : Ast.type_name Fmt.t
+(** [pp_type_name] prints a type name in a diagnostic, as fpp-check does: a
+    string type is [string], whatever its size. *)
+
 val resolve_symbol :
   ?want:symbol_kind list ->
   tu_env ->

@@ -138,21 +138,6 @@ let rec interface_async_input tu_env visited (intf : Ast.def_interface) =
             | None -> None))
     intf.members
 
-let string_of_special_port_kind = function
-  | Ast.Command_recv -> "command recv"
-  | Command_reg -> "command reg"
-  | Command_resp -> "command resp"
-  | Event -> "event"
-  | Param_get -> "param get"
-  | Param_set -> "param set"
-  | Product_get -> "product get"
-  | Product_recv -> "product recv"
-  | Product_request -> "product request"
-  | Product_send -> "product send"
-  | Telemetry -> "telemetry"
-  | Text_event -> "text event"
-  | Time_get -> "time get"
-
 (* The special ports that a kind of dictionary specifier needs, as the FPP spec
    tables them. *)
 let required_ports =
@@ -181,7 +166,7 @@ let check_required_ports ~scope ~loc (comp : Ast.def_component) =
                 (error ~scope loc
                    (Fmt.str "component '%s' has %s but no %s port"
                       comp.name.data what
-                      (string_of_special_port_kind kind))))
+                      (Ast.string_of_special_port_kind kind))))
           kinds)
     required_ports
 
@@ -421,7 +406,7 @@ let check_special_input_kind ~scope ~loc (s : Ast.port_instance_special) =
      [
        error ~scope loc
          (Fmt.str "input kind not allowed on %s port"
-            (string_of_special_port_kind s.kind));
+            (Ast.string_of_special_port_kind s.kind));
      ]
    else [])
   @
@@ -429,7 +414,7 @@ let check_special_input_kind ~scope ~loc (s : Ast.port_instance_special) =
     [
       error ~scope loc
         (Fmt.str "%s port requires an input kind (sync, async, or guarded)"
-           (string_of_special_port_kind s.kind));
+           (Ast.string_of_special_port_kind s.kind));
     ]
   else []
 
@@ -677,7 +662,7 @@ let check_duplicate_special_ports ~scope members =
       let n = Ast.unannotate ann in
       match n.Ast.data with
       | Ast.Spec_port_instance (Special s) ->
-          let kind_str = string_of_special_port_kind s.kind in
+          let kind_str = Ast.string_of_special_port_kind s.kind in
           let diags =
             match Hashtbl.find_opt seen kind_str with
             | Some (prev_loc : Ast.loc) ->

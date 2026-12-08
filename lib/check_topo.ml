@@ -227,15 +227,6 @@ let check_duplicate_topo_instances ~scope members =
       | _ -> [])
     members
 
-let string_of_pattern_kind = function
-  | Ast.Command -> "command"
-  | Event -> "event"
-  | Health -> "health"
-  | Param -> "param"
-  | Telemetry -> "telemetry"
-  | Text_event -> "text event"
-  | Time -> "time"
-
 let check_duplicate_patterns ~scope members =
   let seen = Hashtbl.create 8 in
   List.concat_map
@@ -243,7 +234,7 @@ let check_duplicate_patterns ~scope members =
       let n = Ast.unannotate ann in
       match n.Ast.data with
       | Ast.Connection_graph (Pattern p) -> (
-          let kind_str = string_of_pattern_kind p.pattern_kind in
+          let kind_str = Ast.string_of_graph_pattern_kind p.pattern_kind in
           match Hashtbl.find_opt seen kind_str with
           | Some (prev_loc : Ast.loc) ->
               [
@@ -329,26 +320,11 @@ let check_source_port ?(dir = `In) ~scope loc comp port_type_name pattern_name =
     ]
   else []
 
-let string_of_special_kind = function
-  | Ast.Command_recv -> "command recv"
-  | Command_reg -> "command reg"
-  | Command_resp -> "command resp"
-  | Event -> "event"
-  | Param_get -> "param get"
-  | Param_set -> "param set"
-  | Product_get -> "product get"
-  | Product_recv -> "product recv"
-  | Product_request -> "product request"
-  | Product_send -> "product send"
-  | Telemetry -> "telemetry"
-  | Text_event -> "text event"
-  | Time_get -> "time get"
-
 let check_target_special ~scope loc comp kind pattern_name =
   if not (has_special_port_kind comp kind) then
     [
       errorf ~scope loc "%s pattern target has no %s port" pattern_name
-        (string_of_special_kind kind);
+        (Ast.string_of_special_port_kind kind);
     ]
   else []
 
