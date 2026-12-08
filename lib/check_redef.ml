@@ -5,6 +5,12 @@
 
 open Check_env
 
+module Loc_set = Set.Make (struct
+  type t = Ast.loc
+
+  let compare = compare
+end)
+
 (* ── Scope-level duplicate checks ─────────────────────────────────── *)
 
 (** The name spaces of a definition. The same name can be defined once in each.
@@ -129,9 +135,44 @@ let check_component_member_redefs ~scope (comp : Ast.def_component) =
 
 (* ── Recursive TU traversal ───────────────────────────────────────── *)
 
-let rec check_redefinitions ~scope members =
+(* [acc] with the locations of the definitions of [members], those of nested
+   modules included. *)
+let rec template_members acc members =
+  List.fold_left
+    (fun acc ann ->
+      let m = (Ast.unannotate ann).Ast.data in
+      let acc =
+        match definition m with
+        | Some (id, _) -> Loc_set.add id.Ast.loc acc
+        | None -> acc
+      in
+      match m with
+      | Ast.Def_module d -> template_members acc d.members
+      | _ -> acc)
+    acc members
+
+(* [acc] with the locations of the definitions in the module templates of
+   [members]. The definitions of an expansion keep these locations. *)
+let rec template_definitions acc members =
+  List.fold_left
+    (fun acc ann ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Def_module_template t -> template_members acc t.members
+      | Ast.Def_module m -> template_definitions acc m.members
+      | _ -> acc)
+    acc members
+
+(* As in fpp-check, the definitions of a scope come before those of its
+   expansions, so a name that both define is redefined by the expansion. *)
+let rec check_redefinitions ~expanded ~scope members =
+  let from_expansion ann =
+    match definition (Ast.unannotate ann).Ast.data with
+    | Some (id, _) -> Loc_set.mem id.loc expanded
+    | None -> false
+  in
+  let expansion, own = List.partition from_expansion members in
   let self =
-    duplicates ~scope (fun m -> Option.to_list (definition m)) members
+    duplicates ~scope (fun m -> Option.to_list (definition m)) (own @ expansion)
   in
   let nested =
     List.concat_map
@@ -140,7 +181,7 @@ let rec check_redefinitions ~scope members =
         match n.Ast.data with
         | Ast.Def_module m ->
             let scope = scope ^ "." ^ m.name.data in
-            check_redefinitions ~scope m.members
+            check_redefinitions ~expanded ~scope m.members
         | Ast.Def_component c ->
             let scope = scope ^ "." ^ c.name.data in
             check_component_member_redefs ~scope c
@@ -153,4 +194,6 @@ let rec check_redefinitions ~scope members =
 
 (* ── Entry point ───────────────────────────────────────────────────── *)
 
-let run ~scope members = check_redefinitions ~scope members
+let run ~scope members =
+  let expanded = template_definitions Loc_set.empty members in
+  check_redefinitions ~expanded ~scope members
