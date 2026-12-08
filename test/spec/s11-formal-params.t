@@ -40,7 +40,7 @@ FPP Spec §11 — Formal Parameters
 §11.5 Parameters in commands and events
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Cmd port CmdResponse port CmdReg port Log port Time }
+  > module Fw { port Cmd; port CmdResponse; port CmdReg; port Log; port Time }
   > active component C {
   >   async input port cmdIn: serial
   >   command recv port cmdRecv

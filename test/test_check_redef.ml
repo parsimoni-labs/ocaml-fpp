@@ -9,7 +9,7 @@ open Test_helpers
 (* ── Pass cases ──────────────────────────────────────────────────────── *)
 
 let test_distinct_constants () =
-  expect_no_errors {| constant a = 1  constant b = 2 |}
+  expect_no_errors {| constant a = 1; constant b = 2 |}
 
 let test_same_name_different_modules () =
   expect_no_errors
@@ -21,7 +21,7 @@ let test_same_name_different_modules () =
 let test_reopened_module () =
   expect_no_errors
     {|
-    module M { port P  module N { constant x = 0 } }
+    module M { port P; module N { constant x = 0 } }
     module M { passive component C { sync input port p: P } }
     module M { module N { constant y = x } }
   |}

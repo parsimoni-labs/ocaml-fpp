@@ -10,25 +10,25 @@ open Test_helpers
 let test_dup_action () =
   expect_error ~substr:"duplicate action"
     {|
-    state machine M { action a  action a }
+    state machine M { action a; action a }
   |}
 
 let test_dup_guard () =
   expect_error ~substr:"duplicate guard"
     {|
-    state machine M { guard g  guard g }
+    state machine M { guard g; guard g }
   |}
 
 let test_dup_signal () =
   expect_error ~substr:"duplicate signal"
     {|
-    state machine M { signal s  signal s }
+    state machine M { signal s; signal s }
   |}
 
 let test_dup_state () =
   expect_error ~substr:"duplicate state"
     {|
-    state machine M { state S  state S }
+    state machine M { state S; state S }
   |}
 
 let test_dup_choice () =
@@ -45,7 +45,7 @@ let test_dup_choice () =
 let test_dup_constant () =
   expect_error ~substr:"duplicate constant"
     {|
-    state machine SM { constant c = 0  constant c = 1 }
+    state machine SM { constant c = 0; constant c = 1 }
   |}
 
 let test_no_dup_ok () =

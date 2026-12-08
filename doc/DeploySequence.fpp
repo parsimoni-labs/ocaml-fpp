@@ -30,7 +30,7 @@ state machine DeploySequence {
     }
 
     choice Check {
-      if boomExtended do { startComms } enter Nominal
+      if boomExtended do { startComms } enter Nominal \
       else do { retryDeploy } enter Extending
     }
 
@@ -46,7 +46,7 @@ state machine DeploySequence {
     }
 
     choice Verify {
-      if diagnosticPass enter Active
+      if diagnosticPass enter Active \
       else do { logAnomaly } enter Degraded
     }
 

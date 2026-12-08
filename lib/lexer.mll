@@ -8,19 +8,23 @@ let error lexbuf msg = raise (Error (msg, lexbuf.Lexing.lex_start_p))
 
 let string_buf = Buffer.create 256
 
-(* Track whether a newline was crossed between tokens.
-   Used by the parser wrapper to insert virtual commas in array literals. *)
+(* Track whether a newline was crossed between tokens. The parser wrapper
+   turns it into an end-of-line token. *)
 let _saw_newline = ref false
 let saw_newline () = let v = !_saw_newline in _saw_newline := false; v
 let reset () = _saw_newline := false
 
-let newline lexbuf =
-  _saw_newline := true;
+(* A newline that does not separate tokens: in a string, or escaped. *)
+let next_line lexbuf =
   let pos = lexbuf.Lexing.lex_curr_p in
   lexbuf.Lexing.lex_curr_p <- { pos with
     Lexing.pos_lnum = pos.Lexing.pos_lnum + 1;
     Lexing.pos_bol = pos.Lexing.pos_cnum;
   }
+
+let newline lexbuf =
+  _saw_newline := true;
+  next_line lexbuf
 
 let keywords = Hashtbl.create 64
 let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
@@ -84,9 +88,9 @@ let newline = '\r'? '\n'
 rule token = parse
   | white       { token lexbuf }
   | newline     { newline lexbuf; token lexbuf }
-  | '\\' ' '* newline { let saved = !_saw_newline in newline lexbuf; _saw_newline := saved; token lexbuf }
+  | '\\' ' '* newline { next_line lexbuf; token lexbuf }
   | '#' [^ '\n']* { token lexbuf }
-  | ';'         { token lexbuf } (* FPP allows optional semicolons *)
+  | ';'         { SEMI }
   | '@' white? '<' { annotation_post lexbuf }
   | '@'         { annotation_pre lexbuf }
   | '{'         { LBRACE }
@@ -125,7 +129,7 @@ and string_literal = parse
 
 and multiline_string = parse
   | "\"\"\""    { () }
-  | newline     { newline lexbuf; Buffer.add_char string_buf '\n'; multiline_string lexbuf }
+  | newline     { next_line lexbuf; Buffer.add_char string_buf '\n'; multiline_string lexbuf }
   | eof         { error lexbuf "unterminated multiline string" }
   | _ as c      { Buffer.add_char string_buf c; multiline_string lexbuf }
 

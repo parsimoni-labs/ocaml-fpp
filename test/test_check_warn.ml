@@ -86,8 +86,8 @@ let test_liveness_cycle_with_exit () =
       signal s1
       signal s2
       initial enter A
-      state A { on s1 enter B on s2 enter C }
-      state B { on s1 enter A on s2 enter C }
+      state A { on s1 enter B; on s2 enter C }
+      state B { on s1 enter A; on s2 enter C }
       state C
     }
   |}

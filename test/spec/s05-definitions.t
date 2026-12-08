@@ -63,7 +63,7 @@ FPP Spec §5 — Definitions
 
   $ cat > t.fpp <<EOF
   > module Fw {
-  >   port Cmd port CmdResponse port CmdReg
+  >   port Cmd; port CmdResponse; port CmdReg
   > }
   > active component DeviceMgr {
   >   state machine Device {

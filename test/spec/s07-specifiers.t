@@ -4,7 +4,7 @@ FPP Spec §7 — Specifiers
 §7.1 Command specifiers — all kinds
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Cmd port CmdResponse port CmdReg }
+  > module Fw { port Cmd; port CmdResponse; port CmdReg }
   > active component Cmds {
   >   async input port cmdIn: serial
   >   command recv port cmdRecv
@@ -25,7 +25,7 @@ FPP Spec §7 — Specifiers
 §7.2 Container specifiers
 
   $ cat > t.fpp <<EOF
-  > module Fw { port DpRequest port DpResponse port DpSend }
+  > module Fw { port DpRequest; port DpResponse; port DpSend }
   > active component DpComp {
   >   async input port cmdIn: serial
   >   product request port productReq
@@ -43,7 +43,7 @@ FPP Spec §7 — Specifiers
 §7.3 Event specifiers — all severities
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Log port Time }
+  > module Fw { port Log; port Time }
   > active component Events {
   >   async input port cmdIn: serial
   >   event port evOut
@@ -63,7 +63,7 @@ FPP Spec §7 — Specifiers
 §7.3 Event with params, id, and throttle
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Log port Time }
+  > module Fw { port Log; port Time }
   > active component EventDetail {
   >   async input port cmdIn: serial
   >   event port evOut
@@ -79,7 +79,7 @@ FPP Spec §7 — Specifiers
 §7.3 Event throttle with every (timeout)
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Log port Time }
+  > module Fw { port Log; port Time }
   > active component EventThrottle {
   >   async input port cmdIn: serial
   >   event port evOut
@@ -138,8 +138,8 @@ FPP Spec §7 — Specifiers
 
   $ cat > t.fpp <<EOF
   > module Fw {
-  >   port Cmd port CmdResponse port CmdReg
-  >   port PrmGet port PrmSet
+  >   port Cmd; port CmdResponse; port CmdReg
+  >   port PrmGet; port PrmSet
   > }
   > active component Params {
   >   async input port cmdIn: serial
@@ -160,8 +160,8 @@ FPP Spec §7 — Specifiers
 
   $ cat > t.fpp <<EOF
   > module Fw {
-  >   port Cmd port CmdResponse port CmdReg
-  >   port PrmGet port PrmSet
+  >   port Cmd; port CmdResponse; port CmdReg
+  >   port PrmGet; port PrmSet
   > }
   > active component ExtParams {
   >   async input port cmdIn: serial
@@ -180,8 +180,8 @@ FPP Spec §7 — Specifiers
 
   $ cat > t.fpp <<EOF
   > module Fw {
-  >   port Cmd port CmdResponse port CmdReg
-  >   port PrmGet port PrmSet
+  >   port Cmd; port CmdResponse; port CmdReg
+  >   port PrmGet; port PrmSet
   > }
   > active component OpcodeParams {
   >   async input port cmdIn: serial
@@ -232,10 +232,10 @@ FPP Spec §7 — Specifiers
 
   $ cat > t.fpp <<EOF
   > module Fw {
-  >   port Cmd port CmdResponse port CmdReg
-  >   port Log port LogText port Time port Tlm
-  >   port PrmGet port PrmSet
-  >   port DpRequest port DpResponse port DpSend port DpGet
+  >   port Cmd; port CmdResponse; port CmdReg
+  >   port Log; port LogText; port Time; port Tlm
+  >   port PrmGet; port PrmSet
+  >   port DpRequest; port DpResponse; port DpSend; port DpGet
   > }
   > active component AllSpecial {
   >   async input port cmdIn: serial
@@ -300,7 +300,7 @@ FPP Spec §7 — Specifiers
 §7.10 Record specifiers
 
   $ cat > t.fpp <<EOF
-  > module Fw { port DpRequest port DpResponse port DpSend }
+  > module Fw { port DpRequest; port DpResponse; port DpSend }
   > active component Records {
   >   async input port cmdIn: serial
   >   product request port productReq
@@ -317,7 +317,7 @@ FPP Spec §7 — Specifiers
 §7.13 Telemetry channel specifiers
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Tlm port Time }
+  > module Fw { port Tlm; port Time }
   > active component Tlm {
   >   async input port cmdIn: serial
   >   telemetry port tlmOut
@@ -335,7 +335,7 @@ FPP Spec §7 — Specifiers
 §7.13 Telemetry with limits
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Tlm port Time }
+  > module Fw { port Tlm; port Time }
   > active component TlmLimits {
   >   async input port cmdIn: serial
   >   telemetry port tlmOut

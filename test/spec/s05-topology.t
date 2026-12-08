@@ -178,7 +178,7 @@ Empty topology
 §5.14 Pattern graph — event connections (§7.3)
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Log port Time }
+  > module Fw { port Log; port Time }
   > passive component EventLogger {
   >   sync input port logIn: Fw.Log
   > }
@@ -227,8 +227,8 @@ Empty topology
 
   $ cat > t.fpp <<EOF
   > module Fw {
-  >   port Cmd port CmdResponse port CmdReg
-  >   port PrmGet port PrmSet
+  >   port Cmd; port CmdResponse; port CmdReg
+  >   port PrmGet; port PrmSet
   > }
   > passive component ParamDb {
   >   output port prmGetOut: Fw.PrmGet
@@ -261,7 +261,7 @@ Empty topology
 §5.14 Pattern graph — telemetry connections (§7.3)
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Tlm port Time }
+  > module Fw { port Tlm; port Time }
   > passive component TelemetryDb {
   >   sync input port tlmIn: Fw.Tlm
   > }
@@ -375,8 +375,8 @@ Empty topology
 
   $ cat > t.fpp <<EOF
   > module Fw {
-  >   port Cmd port CmdResponse port CmdReg
-  >   port Log port LogText port Time port Tlm
+  >   port Cmd; port CmdResponse; port CmdReg
+  >   port Log; port LogText; port Time; port Tlm
   > }
   > passive component CommandDispatcher {
   >   output port cmdOut: [20] Fw.Cmd
@@ -446,8 +446,8 @@ Empty topology
   > passive component B { }
   > instance a: A base id 0x100
   > instance b: B base id 0x200
-  > topology Sub { instance a private instance b }
-  > topology Main { import Sub instance a }
+  > topology Sub { instance a; private instance b }
+  > topology Main { import Sub; instance a }
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -455,7 +455,7 @@ Empty topology
 §5.14 Telemetry packet sets — from spec §7.15 example
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Tlm port Time }
+  > module Fw { port Tlm; port Time }
   > active component CommandDispatcher {
   >   async input port cmdIn: serial
   >   telemetry port tlmOut
@@ -514,7 +514,7 @@ Empty topology
 §5.14 Telemetry packet — group is required, id is optional
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Tlm port Time }
+  > module Fw { port Tlm; port Time }
   > active component S {
   >   async input port cmdIn: serial
   >   telemetry port tlmOut
@@ -579,7 +579,7 @@ Empty topology
 §5.14 Telemetry packet — missing group is a syntax error
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Tlm port Time }
+  > module Fw { port Tlm; port Time }
   > active component S {
   >   async input port cmdIn: serial
   >   telemetry port tlmOut

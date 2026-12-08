@@ -17,12 +17,12 @@ state machine Thermostat {
   }
 
   choice Check {
-    if tooCold enter Heating
+    if tooCold enter Heating \
     else enter CheckHot
   }
 
   choice CheckHot {
-    if tooHot enter Cooling
+    if tooHot enter Cooling \
     else enter Idle
   }
 

@@ -392,11 +392,11 @@ let test_import () =
       {|
 module M {
   port P
-  passive component C { sync input port i: [2] P  output port o: [2] P }
+  passive component C { sync input port i: [2] P; output port o: [2] P }
   instance a: C base id 0x100
   instance b: C base id 0x200
   instance c: C base id 0x300
-  topology Sub { instance a  instance b  connections G { a.o -> b.i } }
+  topology Sub { instance a; instance b; connections G { a.o -> b.i } }
   topology Top {
     import Sub
     instance c
@@ -670,7 +670,7 @@ module M {
 let comp =
   {|
 port P
-passive component C { sync input port i: P  output port o: P }
+passive component C { sync input port i: P; output port o: P }
 |}
 
 let test_errors () =
@@ -688,7 +688,7 @@ let test_errors () =
   check_error ~substr:"instance 'zz' not in topology"
     (comp
    ^ "instance a: C base id 0\n\
-      topology T { instance a  connections G { a.o -> zz.i } }")
+      topology T { instance a; connections G { a.o -> zz.i } }")
     "T";
   check_error ~substr:"base id is not an integer constant"
     (comp ^ "instance a: C base id X\ntopology T { instance a }")
@@ -733,7 +733,7 @@ instance b: C base id 0x200
 topology T {
   instance a
   instance b
-  connections G { a.o -> b.i  a.o -> b.i }
+  connections G { a.o -> b.i, a.o -> b.i }
 }
 |}
     )

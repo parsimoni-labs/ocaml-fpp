@@ -37,14 +37,8 @@ let node startpos data = { Ast.loc = mk_loc startpos; data }
 %token RED ORANGE YELLOW
 %token ASSERT AT BASE BLOCK CPU DROP EVERY FORMAT GROUP HOOK ID MACHINE OMIT QUEUE REF SECONDS STACK STRING_KW
 %token LBRACE RBRACE LBRACKET RBRACKET LPAREN RPAREN
-%token COLON COMMA DOT EQUALS ARROW PLUS MINUS STAR SLASH
+%token COLON COMMA DOT EQUALS ARROW PLUS MINUS STAR SLASH SEMI EOL
 %token EOF
-
-(* Phantom token for precedence: empty optional productions are marked
-   PREC_BELOW so that "shift the clause token" always wins. *)
-%token PREC_BELOW
-%nonassoc PREC_BELOW
-%nonassoc SIZE FORMAT TYPE ARRAY
 
 %left PLUS MINUS
 %left STAR SLASH
@@ -56,8 +50,30 @@ let node startpos data = { Ast.loc = mk_loc startpos; data }
 %%
 
 translation_unit:
-  ms = list(annotated_module_member) EOF
+  ms = annotated_seq(SEMI, module_member) EOF
   { { tu_members = ms } }
+
+(* ========== Element sequences ========== *)
+
+(* A sequence of [X] where each element but the last ends with the
+   punctuation [P] or with an end of line. *)
+seq(P, X):
+  | { [] }
+  | x = X { [x] }
+  | x = X P xs = seq(P, X) { x :: xs }
+  | x = X EOL xs = seq(P, X) { x :: xs }
+
+(* A sequence of annotated [X]. A post-annotation ends at a newline, so it
+   ends its element; it may follow the punctuation. *)
+annotated_seq(P, X):
+  | { [] }
+  | pre = annotation_pre x = X post = annotation_post { [(pre, x, post)] }
+  | pre = annotation_pre x = X post = annotation_post EOL
+    xs = annotated_seq(P, X)
+    { (pre, x, post) :: xs }
+  | pre = annotation_pre x = X P post = annotation_post option(EOL)
+    xs = annotated_seq(P, X)
+    { (pre, x, post) :: xs }
 
 (* ========== Annotations ========== *)
 
@@ -68,14 +84,6 @@ annotation_pre:
 annotation_post:
   | { [] }
   | a = ANNOTATION_POST rest = annotation_post { a :: rest }
-
-annotated(X):
-  pre = annotation_pre x = X post = annotation_post
-  { (pre, x, post) }
-
-annotated_module_member:
-  pre = annotation_pre m = module_member post = annotation_post
-  { (pre, m, post) }
 
 (* ========== Identifiers ========== *)
 
@@ -147,8 +155,8 @@ expr:
   | l = literal { Literal l }
   | i = ident { Ident i }
   | LPAREN e = expr_node RPAREN { Paren e }
-  | LBRACKET es = loption(trailing_comma_expr_list) RBRACKET { Array es }
-  | LBRACE ms = loption(trailing_comma_struct_init_list) RBRACE { Struct ms }
+  | LBRACKET es = seq(COMMA, expr_node) RBRACKET { Array es }
+  | LBRACE ms = seq(COMMA, struct_member_init) RBRACE { Struct ms }
   | e1 = expr_node PLUS e2 = expr_node { Binop (e1, Add, e2) }
   | e1 = expr_node MINUS e2 = expr_node { Binop (e1, Sub, e2) }
   | e1 = expr_node STAR e2 = expr_node { Binop (e1, Mul, e2) }
@@ -161,16 +169,6 @@ expr:
 struct_member_init:
   n = ident EQUALS e = expr_node
   { node $startpos ({ name = n; value = e } : struct_member) }
-
-(* Comma-separated lists with trailing comma support *)
-trailing_comma_expr_list:
-  | e = expr_node { [e] }
-  | e = expr_node COMMA es = loption(trailing_comma_expr_list) { e :: es }
-
-trailing_comma_struct_init_list:
-  | m = struct_member_init { [m] }
-  | m = struct_member_init COMMA ms = loption(trailing_comma_struct_init_list) { m :: ms }
-  | m = struct_member_init ms = trailing_comma_struct_init_list { m :: ms }
 
 (* ========== Type System ========== *)
 
@@ -188,7 +186,7 @@ type_name:
       | "bool" -> Bool
       | _ -> Int U32  (* fallback *)
     }
-  | STRING_KW %prec PREC_BELOW { String None }
+  | STRING_KW { String None }
   | STRING_KW SIZE e = expr_node { String (Some e) }
   | q = qual_ident_node { Qual q }
 
@@ -202,18 +200,8 @@ formal_param:
   k = param_kind n = ident COLON t = type_name_node
   { node $startpos { kind = k; name = n; type_ = t } }
 
-(* Formal parameters can be separated by commas or newlines.
-   Post-annotations (@<) may appear after a comma (FPP convention). *)
-formal_param_list:
-  | p = annotated(formal_param) { [p] }
-  | pre = annotation_pre fp = formal_param COMMA post = annotation_post
-    ps = loption(formal_param_list)
-    { (pre, fp, post) :: ps }
-  | p = annotated(formal_param) ps = formal_param_list { p :: ps }
-
 formal_params:
-  | LPAREN RPAREN { [] }
-  | LPAREN ps = formal_param_list RPAREN { ps }
+  LPAREN ps = annotated_seq(COMMA, formal_param) RPAREN { ps }
 
 formal_params_opt:
   | { [] }
@@ -389,7 +377,7 @@ tlm_limit:
   c = limit_kind e = expr_node
   { (node $startpos c, e) }
 
-tlm_limits: LBRACE ls = separated_list(COMMA, tlm_limit) RBRACE { ls }
+tlm_limits: LBRACE ls = seq(COMMA, tlm_limit) RBRACE { ls }
 low_limits: LOW ls = tlm_limits { ls }
 high_limits: HIGH ls = tlm_limits { ls }
 
@@ -444,7 +432,7 @@ spec_container:
       default_priority = pri } }
 
 array_flag:
-  | %prec PREC_BELOW { false }
+  | { false }
   | ARRAY { true }
 
 spec_record:
@@ -463,7 +451,7 @@ transition_expr:
 
 ident_list:
   | i = ident { [i] }
-  | LBRACE is = separated_list(COMMA, ident) RBRACE { is }
+  | LBRACE is = seq(COMMA, ident) RBRACE { is }
 
 (* Transition or do-action.
    Both alternatives start with DO ident_list; we factor the prefix
@@ -505,7 +493,7 @@ state_member:
   | INCLUDE s = STRING { node $startpos (Include (node $startpos s) : state_member) }
 
 def_state:
-  STATE n = ident ms = loption(delimited(LBRACE, list(annotated(state_member)), RBRACE))
+  STATE n = ident ms = loption(delimited(LBRACE, annotated_seq(SEMI, state_member), RBRACE))
   { ({ name = n; members = ms } : def_state) }
 
 (* State machine member *)
@@ -530,7 +518,7 @@ state_machine_member:
 
 (* State machine definition *)
 def_state_machine:
-  STATE MACHINE n = ident body = option(delimited(LBRACE, list(annotated(state_machine_member)), RBRACE))
+  STATE MACHINE n = ident body = option(delimited(LBRACE, annotated_seq(SEMI, state_machine_member), RBRACE))
   { ({ name = n; members = body } : def_state_machine) }
 
 (* State machine instance in component *)
@@ -555,7 +543,7 @@ def_array:
       dictionary = false } }
 
 format_clause_opt:
-  | %prec PREC_BELOW { None }
+  | { None }
   | FORMAT s = STRING { Some (node $startpos s) }
 
 struct_type_member:
@@ -566,17 +554,8 @@ struct_type_member:
       size = sz;
       format = fmt } }
 
-(* Struct members can be separated by commas or newlines.
-   Post-annotations (@<) may appear after a comma. *)
-struct_member_list:
-  | m = annotated(struct_type_member) { [m] }
-  | pre = annotation_pre m = struct_type_member COMMA post = annotation_post
-    ms = loption(struct_member_list)
-    { (pre, m, post) :: ms }
-  | m = annotated(struct_type_member) ms = struct_member_list { m :: ms }
-
 def_struct:
-  STRUCT n = ident LBRACE ms = loption(struct_member_list) RBRACE
+  STRUCT n = ident LBRACE ms = annotated_seq(COMMA, struct_type_member) RBRACE
   def = option(default_clause)
   { { name = n;
       members = ms;
@@ -587,18 +566,9 @@ def_enum_constant:
   n = ident v = option(preceded(EQUALS, expr_node))
   { node $startpos ({ name = n; value = v } : def_enum_constant) }
 
-(* Enum constants can be separated by commas or newlines.
-   Post-annotations (@<) may appear after a comma. *)
-enum_constant_list:
-  | c = annotated(def_enum_constant) { [c] }
-  | pre = annotation_pre c = def_enum_constant COMMA post = annotation_post
-    cs = loption(enum_constant_list)
-    { (pre, c, post) :: cs }
-  | c = annotated(def_enum_constant) cs = enum_constant_list { c :: cs }
-
 def_enum:
   ENUM n = ident t = option(preceded(COLON, type_name_node)) LBRACE
-  cs = loption(enum_constant_list) RBRACE
+  cs = annotated_seq(COMMA, def_enum_constant) RBRACE
   def = option(default_clause)
   { { name = n;
       type_ = t;
@@ -701,7 +671,7 @@ comp_member:
   | IMPORT i = qual_ident_node { node $startpos (Spec_import_interface i) }
 
 def_component:
-  k = component_kind COMPONENT n = ident LBRACE ms = list(annotated(comp_member)) RBRACE
+  k = component_kind COMPONENT n = ident LBRACE ms = annotated_seq(SEMI, comp_member) RBRACE
   { { kind = k;
       name = n;
       members = ms } }
@@ -713,7 +683,7 @@ intf_member:
   | IMPORT i = qual_ident_node { node $startpos (Import i) }
 
 def_interface:
-  INTERFACE n = ident LBRACE ms = list(annotated(intf_member)) RBRACE
+  INTERFACE n = ident LBRACE ms = annotated_seq(SEMI, intf_member) RBRACE
   { ({ name = n; members = ms } : def_interface) }
 
 (* ========== Component Instance Definition ========== *)
@@ -723,7 +693,7 @@ spec_init:
   { node $startpos { phase = n; code = node $startpos s } }
 
 impl_type_opt:
-  | %prec PREC_BELOW { None }
+  | { None }
   | TYPE s = STRING { Some s }
 
 def_component_instance:
@@ -732,7 +702,7 @@ def_component_instance:
   qs = option(preceded(pair(QUEUE, SIZE), expr_node))
   ss = option(preceded(pair(STACK, SIZE), expr_node))
   pri = option(priority_clause) cpu = option(preceded(CPU, expr_node))
-  inits = loption(delimited(LBRACE, list(annotated(spec_init)), RBRACE))
+  inits = loption(delimited(LBRACE, annotated_seq(SEMI, spec_init), RBRACE))
   { { name = n;
       component = t;
       base_id = bid;
@@ -769,7 +739,7 @@ connection:
       to_index = dst_idx } }
 
 graph_direct:
-  CONNECTIONS n = ident LBRACE cs = list(annotated(connection)) RBRACE
+  CONNECTIONS n = ident LBRACE cs = annotated_seq(COMMA, connection) RBRACE
   { Direct { graph_name = n; graph_connections = cs } }
 
 graph_pattern_kind:
@@ -783,7 +753,7 @@ graph_pattern_kind:
 
 graph_pattern:
   k = graph_pattern_kind CONNECTIONS INSTANCE src = qual_ident_node
-  targets = loption(delimited(LBRACE, separated_list(COMMA, qual_ident_node), RBRACE))
+  targets = loption(delimited(LBRACE, seq(COMMA, qual_ident_node), RBRACE))
   { Pattern {
       pattern_kind = k;
       pattern_source = src;
@@ -812,7 +782,7 @@ spec_comp_instance:
 
 tlm_packet:
   PACKET n = ident id = option(id_clause) GROUP grp = expr_node
-  LBRACE cs = list(qual_ident_node) RBRACE
+  LBRACE cs = seq(COMMA, qual_ident_node) RBRACE
   { { name = n;
       id = id;
       group = grp;
@@ -824,8 +794,8 @@ tlm_packet_set_member:
 
 spec_tlm_packet_set:
   TELEMETRY PACKETS n = ident LBRACE
-  ms = list(annotated(tlm_packet_set_member)) RBRACE
-  om = loption(preceded(OMIT, delimited(LBRACE, list(qual_ident_node), RBRACE)))
+  ms = annotated_seq(COMMA, tlm_packet_set_member) RBRACE
+  om = loption(preceded(OMIT, delimited(LBRACE, seq(COMMA, qual_ident_node), RBRACE)))
   { { name = n;
       members = ms;
       omit = om } }
@@ -839,7 +809,7 @@ topo_member:
   | PORT n = ident EQUALS p = port_instance_id { node $startpos (Port { name = n; port = p } : topology_member) }
 
 def_topology:
-  d = boption(DEPLOYMENT) TOPOLOGY n = ident LBRACE ms = list(annotated(topo_member)) RBRACE
+  d = boption(DEPLOYMENT) TOPOLOGY n = ident LBRACE ms = annotated_seq(SEMI, topo_member) RBRACE
   { { deployment = d; name = n; members = ms } }
 
 def_system:
@@ -868,7 +838,7 @@ spec_loc:
 (* ========== Module Definition ========== *)
 
 module_member:
-  | MODULE n = ident LBRACE ms = list(annotated_module_member) RBRACE
+  | MODULE n = ident LBRACE ms = annotated_seq(SEMI, module_member) RBRACE
     { node $startpos (Def_module { name = n; members = ms }) }
   | c = def_component { node $startpos (Def_component c) }
   | i = def_interface { node $startpos (Def_interface i) }

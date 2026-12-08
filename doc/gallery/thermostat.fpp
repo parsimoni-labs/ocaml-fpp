@@ -20,12 +20,12 @@ state machine Thermostat {
   }
 
   choice IdleCold {
-    if tooCold do { startHeating, logTransition } enter Heating
+    if tooCold do { startHeating, logTransition } enter Heating \
     else enter IdleHot
   }
 
   choice IdleHot {
-    if tooHot do { startCooling, logTransition } enter Cooling
+    if tooHot do { startCooling, logTransition } enter Cooling \
     else enter Idle
   }
 
@@ -36,7 +36,7 @@ state machine Thermostat {
   }
 
   choice HeatingNext {
-    if tooHot do { stopHvac, startCooling, logTransition } enter Cooling
+    if tooHot do { stopHvac, startCooling, logTransition } enter Cooling \
     else do { stopHvac, logTransition } enter Idle
   }
 
@@ -47,7 +47,7 @@ state machine Thermostat {
   }
 
   choice CoolingNext {
-    if tooCold do { stopHvac, startHeating, logTransition } enter Heating
+    if tooCold do { stopHvac, startHeating, logTransition } enter Heating \
     else do { stopHvac, logTransition } enter Idle
   }
 

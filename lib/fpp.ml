@@ -23,84 +23,48 @@ let pp_error ppf e = Fmt.pf ppf "%s:%d:%d: %s" e.file e.line e.col e.msg
 
 (** {1 Parsing} *)
 
-let is_contextual_keyword = function
-  | Parser.ENTRY | Parser.EXIT | Parser.STATE | Parser.ACTION | Parser.GUARD
-  | Parser.SIGNAL | Parser.MACHINE | Parser.PHASE | Parser.FORMAT | Parser.ID
-  | Parser.SIZE | Parser.TIME | Parser.ON | Parser.CHANGE | Parser.HIGH
-  | Parser.LOW | Parser.RED | Parser.ORANGE | Parser.YELLOW | Parser.ALWAYS
-  | Parser.BLOCK | Parser.DROP | Parser.HOOK | Parser.BASE | Parser.CPU
-  | Parser.STACK | Parser.QUEUE | Parser.GROUP | Parser.TEXT | Parser.GET
-  | Parser.SET | Parser.SEND | Parser.RECV | Parser.RESP | Parser.REG
-  | Parser.SAVE | Parser.SECONDS ->
+(* Newlines after these tokens make no end-of-line token. *)
+let consumes_newlines_after = function
+  | Parser.LPAREN | Parser.STAR | Parser.PLUS | Parser.COMMA | Parser.MINUS
+  | Parser.ARROW | Parser.SLASH | Parser.COLON | Parser.SEMI | Parser.EQUALS
+  | Parser.LBRACKET | Parser.LBRACE | Parser.ANNOTATION_PRE _ ->
       true
   | _ -> false
 
-let is_value_end tok =
-  match tok with
-  | Parser.INT _ | Parser.FLOAT _ | Parser.STRING _ | Parser.BOOL _
-  | Parser.IDENT _ | Parser.PRIM_TYPE _ | Parser.RPAREN | Parser.RBRACKET
-  | Parser.RBRACE ->
+(* Newlines before these tokens make no end-of-line token either: a closing
+   bracket ends its sequence, and a post-annotation belongs to the element
+   before it. *)
+let consumes_newlines_before = function
+  | Parser.RPAREN | Parser.RBRACKET | Parser.RBRACE | Parser.ANNOTATION_POST _
+  | Parser.EOF ->
       true
-  | tok -> is_contextual_keyword tok
+  | _ -> false
 
-let is_value_start tok =
-  match tok with
-  | Parser.INT _ | Parser.FLOAT _ | Parser.STRING _ | Parser.BOOL _
-  | Parser.IDENT _ | Parser.PRIM_TYPE _ | Parser.LPAREN | Parser.LBRACKET
-  | Parser.LBRACE | Parser.MINUS ->
-      true
-  | tok -> is_contextual_keyword tok
-
-(* Wrap the lexer to insert virtual commas for newline-separated elements
-   inside array literals, action lists ([do { ... }]), telemetry limits
-   ([low { ... }]) and the targets of a connection pattern. When a newline is
-   crossed between a value-ending and a value-starting token there, emit a
-   COMMA. *)
+(* Wrap the lexer to emit an end-of-line token, which ends an element of a
+   sequence, where newlines separate two tokens. *)
 let newline_aware_lexer base_lexer =
-  (* For each open bracket or brace, whether a newline separates elements. *)
-  let enclosing = ref [] in
-  let separates () = match !enclosing with b :: _ -> b | [] -> false in
-  let last_token = ref Parser.EOF in
-  (* Between [connections instance] and the next brace. *)
-  let in_pattern = ref false in
-  let pending = Queue.create () in
+  let last_token = ref Parser.LBRACE in
+  let pending = ref None in
   Lexer.reset ();
   fun lexbuf ->
-    if not (Queue.is_empty pending) then begin
-      let tok = Queue.pop pending in
-      last_token := tok;
-      tok
-    end
-    else begin
-      let tok = base_lexer lexbuf in
-      let nl = Lexer.saw_newline () in
-      if separates () && nl && is_value_end !last_token && is_value_start tok
-      then begin
-        Queue.push tok pending;
-        last_token := Parser.COMMA;
-        Parser.COMMA
-      end
-      else begin
-        (match tok with
-        | Parser.LBRACKET -> enclosing := true :: !enclosing
-        | Parser.LBRACE ->
-            let list =
-              match !last_token with
-              | Parser.DO | Parser.LOW | Parser.HIGH -> true
-              | _ -> !in_pattern || separates ()
-            in
-            in_pattern := false;
-            enclosing := list :: !enclosing
-        | Parser.RBRACKET | Parser.RBRACE -> (
-            enclosing := match !enclosing with _ :: l -> l | [] -> [])
-        | Parser.INSTANCE when !last_token = Parser.CONNECTIONS ->
-            in_pattern := true
-        | Parser.IDENT _ | Parser.DOT -> ()
-        | tok -> if not (is_contextual_keyword tok) then in_pattern := false);
-        last_token := tok;
-        tok
-      end
-    end
+    let tok =
+      match !pending with
+      | Some tok ->
+          pending := None;
+          tok
+      | None ->
+          let tok = base_lexer lexbuf in
+          if
+            Lexer.saw_newline ()
+            && (not (consumes_newlines_after !last_token))
+            && not (consumes_newlines_before tok)
+          then (
+            pending := Some tok;
+            Parser.EOL)
+          else tok
+    in
+    last_token := tok;
+    tok
 
 let error_of_pos msg pos =
   {

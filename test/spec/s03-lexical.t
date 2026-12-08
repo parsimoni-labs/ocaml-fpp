@@ -139,7 +139,7 @@ FPP Spec §3 — Lexical Elements
 
   $ cat > t.fpp <<EOF
   > constant a = 1; constant b = 2
-  > enum Color { Red; Green; Blue }
+  > enum Color { Red, Green, Blue }
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp

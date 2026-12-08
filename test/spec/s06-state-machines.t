@@ -24,11 +24,8 @@ FPP Spec §6 — State Machine Behavior Elements
   >   guard ready
   >   guard valid
   >   action prepare
-  >   choice Route {
-  >     if ready do prepare enter Running
-  >     if valid enter Standby
-  >     else enter Error
-  >   }
+  >   choice Route { if ready do prepare enter Running else enter Fallback }
+  >   choice Fallback { if valid enter Standby else enter Error }
   >   state Idle { on Check enter Route }
   >   state Running { on Check enter Idle }
   >   state Standby { on Check enter Idle }
@@ -37,7 +34,7 @@ FPP Spec §6 — State Machine Behavior Elements
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:14:8: warning in SM 'Choosy': states {'Error', 'Idle', 'Running', 'Standby'} form a cycle with no exit
+  ! t.fpp:11:8: warning in SM 'Choosy': states {'Error', 'Idle', 'Running', 'Standby'} form a cycle with no exit
   ✓ t.fpp
 
 §6.3 Do expressions — internal transitions (do without enter)
