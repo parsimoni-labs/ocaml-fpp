@@ -1,113 +1,14 @@
-; --- SVG generation rules ---
+; The rules of the gallery, generated from the entries of
+; scripts/gallery/gen_index.ml; dune promote updates them.
+
+(include dune.inc)
 
 (rule
- (mode promote)
- (enabled_if %{bin-available:dot})
- (target toggle.svg)
- (deps toggle.fpp)
- (action
-  (run %{bin:ofpp} dot -o %{target} %{deps})))
+ (with-stdout-to
+  dune.inc.gen
+  (run %{exe:../../scripts/gallery/gen_index.exe} dune)))
 
 (rule
- (mode promote)
- (enabled_if %{bin-available:dot})
- (target entry_exit.svg)
- (deps entry_exit.fpp)
+ (alias runtest)
  (action
-  (run %{bin:ofpp} dot -o %{target} %{deps})))
-
-(rule
- (mode promote)
- (enabled_if %{bin-available:dot})
- (target simple_choice.svg)
- (deps simple_choice.fpp)
- (action
-  (run %{bin:ofpp} dot -o %{target} %{deps})))
-
-(rule
- (mode promote)
- (enabled_if %{bin-available:dot})
- (target thermostat.svg)
- (deps thermostat.fpp)
- (action
-  (run %{bin:ofpp} dot -o %{target} %{deps})))
-
-(rule
- (mode promote)
- (enabled_if %{bin-available:dot})
- (target deploy.svg)
- (deps deploy.fpp)
- (action
-  (run %{bin:ofpp} dot -o %{target} %{deps})))
-
-(rule
- (mode promote)
- (enabled_if %{bin-available:dot})
- (target fan_out.svg)
- (deps fan_out.fpp)
- (action
-  (run %{bin:ofpp} dot -o %{target} %{deps})))
-
-(rule
- (mode promote)
- (enabled_if %{bin-available:dot})
- (target self_loops.svg)
- (deps self_loops.fpp)
- (action
-  (run %{bin:ofpp} dot -o %{target} %{deps})))
-
-(rule
- (mode promote)
- (enabled_if %{bin-available:dot})
- (target choice_chain.svg)
- (deps choice_chain.fpp)
- (action
-  (run %{bin:ofpp} dot -o %{target} %{deps})))
-
-(rule
- (mode promote)
- (enabled_if %{bin-available:dot})
- (target deep_nesting.svg)
- (deps deep_nesting.fpp)
- (action
-  (run %{bin:ofpp} dot -o %{target} %{deps})))
-
-(rule
- (mode promote)
- (enabled_if %{bin-available:dot})
- (target spaghetti.svg)
- (deps spaghetti.fpp)
- (action
-  (run %{bin:ofpp} dot -o %{target} %{deps})))
-
-; --- HTML gallery ---
-
-(rule
- (mode promote)
- (enabled_if %{bin-available:dot})
- (target index.html)
- (deps
-  toggle.fpp
-  toggle.svg
-  entry_exit.fpp
-  entry_exit.svg
-  simple_choice.fpp
-  simple_choice.svg
-  thermostat.fpp
-  thermostat.svg
-  deploy.fpp
-  deploy.svg
-  fan_out.fpp
-  fan_out.svg
-  self_loops.fpp
-  self_loops.svg
-  choice_chain.fpp
-  choice_chain.svg
-  deep_nesting.fpp
-  deep_nesting.svg
-  spaghetti.fpp
-  spaghetti.svg)
- (action
-  (with-stdout-to
-   %{target}
-   (run %{exe:../../scripts/gallery/gen_index.exe} .))))
+  (diff dune.inc dune.inc.gen)))

@@ -364,6 +364,11 @@ let test_topology_all_connections () =
 
 (* {1 Suite} *)
 
+let test_escape_html () =
+  Alcotest.(check string)
+    "entities" "a &lt;b&gt; &amp;&amp; \"c\""
+    (Fpp.Dot.escape_html {|a <b> && "c"|})
+
 let suite =
   ( "dot",
     [
@@ -381,4 +386,5 @@ let suite =
       Alcotest.test_case "topology_import" `Quick test_topology_with_import;
       Alcotest.test_case "topology_all_connections" `Quick
         test_topology_all_connections;
+      Alcotest.test_case "escape_html" `Quick test_escape_html;
     ] )

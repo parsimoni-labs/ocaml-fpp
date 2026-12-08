@@ -20,7 +20,7 @@ mkdir -p "$OUTDIR"
 if [ $# -ge 1 ]; then
   topos="$*"
 else
-  topos=$(grep -h '^topology ' $FILES | sed 's/topology \([^ ]*\).*/\1/')
+  topos=$(dune exec -- scripts/topologies.exe $FILES)
 fi
 
 for topo in $topos; do
