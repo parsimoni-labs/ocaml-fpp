@@ -214,6 +214,8 @@ let test_dictionary_definitions () =
       "passive component C { " ^ defs ^ " }";
       "state machine M { " ^ defs ^ " }";
       "locate dictionary constant c at \"c.fpp\"";
+      "locate system S at \"S.fpp\"";
+      "module M { locate system .S at \"S.fpp\" }";
     ]
 
 let test_limits () =

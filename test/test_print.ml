@@ -364,6 +364,8 @@ let test_misc () =
     ~expected:
       {|locate dictionary type M.T at "T.fpp"
 
+locate system S at "S.fpp"
+
 dictionary type T = U32
 
 interface I {
@@ -379,6 +381,7 @@ state machine Empty
 state machine E { }
 |}
     {|locate dictionary type M.T at "T.fpp"
+locate system S at "S.fpp"
 dictionary type T = U32
 interface I { sync input port p: P
 import J }

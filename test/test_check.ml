@@ -55,8 +55,6 @@ let elsewhere = "error reported at another line"
 let expected_failures =
   [
     (* ofpp cannot parse the input *)
-    ("spec_loc/system_ok", "location specifier of a system not parsed");
-    ("spec_loc/system_path_error", "location specifier of a system not parsed");
     (* ofpp accepts the input *)
     ("framework_defs/dp_state_not_enum", framework);
     ("framework_defs/fw_assert_arg_type_not_integer", framework);
@@ -91,7 +89,6 @@ let expected_failures =
     ( "port_instance/shadowed_time_get",
       "implied use of Fw.Time not resolved from the root" );
     ("state_machine/redef/state_enum", "implied State enum not a symbol");
-    ("system/duplicate", "second system definition not rejected");
     ( "template/constant_param_array_promote_bad_subscript",
       "subscript of a promoted array not range-checked" );
     ("top_ports/internal_port", "topology port to an internal port accepted");

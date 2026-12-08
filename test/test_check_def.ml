@@ -6,6 +6,22 @@
 
 open Test_helpers
 
+(* ── Location specifiers ─────────────────────────────────────────────── *)
+
+(* The path of a system location specifier names the file of the system, as
+   the specifier resolves it. *)
+let test_locate_system () =
+  let src locate =
+    Fmt.str "deployment topology T {}\nmodule M { system S: T }\n%s\n" locate
+  in
+  expect_no_errors (src {|locate system M.S at "<string>"|});
+  expect_no_errors (src {|module M { locate system S at "<string>" }|});
+  expect_no_errors (src {|locate system S at "other.fpp"|});
+  expect_error ~substr:"location path 'other.fpp'"
+    (src {|locate system M.S at "other.fpp"|});
+  expect_error ~substr:"location path 'other.fpp'"
+    (src {|module M { locate system S at "other.fpp" }|})
+
 (* ── Array pass cases ────────────────────────────────────────────────── *)
 
 let test_array_valid () = expect_no_errors {| array A = [3] U32 |}
@@ -230,4 +246,5 @@ let suite =
         test_dictionary_in_component;
       Alcotest.test_case "constant_undefined_ref" `Quick
         test_constant_undefined_ref;
+      Alcotest.test_case "locate_system" `Quick test_locate_system;
     ] )

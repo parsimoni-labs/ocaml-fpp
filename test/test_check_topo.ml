@@ -328,6 +328,20 @@ let test_implements () =
       ("'P' is a port, not an interface", "I, P", "");
     ]
 
+(* A model has at most one system, in any module. *)
+let test_one_system () =
+  let src systems = "deployment topology T {}\n" ^ systems in
+  expect_no_errors (src "system S: T");
+  expect_no_errors (src "module M { system S: T }");
+  List.iter
+    (fun systems ->
+      expect_error ~substr:"duplicate system definition 'S2'" (src systems))
+    [
+      "system S1: T\nsystem S2: T";
+      "system S1: T\nmodule M { system S2: T }";
+      "module M { system S1: T }\nmodule M { system S2: T }";
+    ]
+
 let test_flatten_topology_instance () =
   let conns =
     List.assoc "T" (Fpp.flatten (parse subtopology))
@@ -643,5 +657,6 @@ let suite =
       Alcotest.test_case "numbering_matched" `Quick test_numbering_matched;
       Alcotest.test_case "queues" `Quick test_queues;
       Alcotest.test_case "implements" `Quick test_implements;
+      Alcotest.test_case "one_system" `Quick test_one_system;
       Alcotest.test_case "unmatched_either_end" `Quick test_unmatched_either_end;
     ] )
