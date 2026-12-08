@@ -113,6 +113,35 @@ let test_locate_included () =
         ]
         (errors {|locate constant c at "l.fppi"|}))
 
+(* A location specifier names the definition of its kind with its name in its
+   module: it is not resolved in the enclosing modules. *)
+let test_locate_own_module () =
+  List.iter expect_no_errors
+    [
+      {|constant c = 0
+        module M { locate constant c at "wrong.fpp" }|};
+      {|module N { constant c = 0 }
+        module M { locate constant N.c at "wrong.fpp" }|};
+      {|module template T { }
+        module M { locate template T at "wrong.fpp" }|};
+      {|module M { }
+        locate constant M at "wrong.fpp"|};
+      {|constant c = 0
+        locate type c at "wrong.fpp"|};
+    ];
+  List.iter
+    (expect_error ~substr:"location path 'wrong.fpp'")
+    [
+      {|module M { constant c = 0
+        locate constant c at "wrong.fpp" }|};
+      {|constant c = 0
+        module M { locate constant .c at "wrong.fpp" }|};
+      {|module M { constant c = 0 }
+        module M { locate constant c at "wrong.fpp" }|};
+      {|module N { module M { constant c = 0 } }
+        module N { locate constant M.c at "wrong.fpp" }|};
+    ]
+
 (* ── Array pass cases ────────────────────────────────────────────────── *)
 
 let test_array_valid () = expect_no_errors {| array A = [3] U32 |}
@@ -413,6 +442,7 @@ let suite =
       Alcotest.test_case "locate_once" `Quick test_locate_once;
       Alcotest.test_case "locate_file" `Quick test_locate_file;
       Alcotest.test_case "locate_included" `Quick test_locate_included;
+      Alcotest.test_case "locate_own_module" `Quick test_locate_own_module;
       Alcotest.test_case "array_valid" `Quick test_array_valid;
       Alcotest.test_case "array_with_default" `Quick test_array_with_default;
       Alcotest.test_case "array_negative_size" `Quick test_array_negative_size;
