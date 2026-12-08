@@ -140,6 +140,36 @@ let test_shadowed_qualifier () =
     (instances "instance T: C base id 0x200");
   expect_error ~substr:"not a qualifier" (types "array M = [1] U32")
 
+(* The elements of an array expression have a common type, as fpp-check
+   computes it. *)
+let test_array_common_type () =
+  let constant e = Fmt.str "enum E { A }\nconstant c = %s" e in
+  List.iter
+    (fun (e, types) ->
+      expect_error
+        ~substr:("cannot compute common type of " ^ types)
+        (constant e))
+    [
+      ("[ true, 1 ]", "bool and Integer");
+      ({|[ "a", 1 ]|}, "string and Integer");
+      ("[ [ 1, 2 ], [ 1, 2, 3 ] ]", "[2] Integer and [3] Integer");
+      ("[ 1, 2.0, true ]", "F64 and bool");
+      ("[ { x = 1 }, { x = true } ]", "{ x: Integer } and { x: bool }");
+      ("[ [ true ], [ 1 ] ]", "[1] bool and [1] Integer");
+      ( "[ { x = 1, y = 2.0 }, [ 3, 4.0 ] ]",
+        "{ x: Integer, y: F64 } and [2] F64" );
+    ];
+  List.iter
+    (fun e -> expect_no_errors (constant e))
+    [
+      "[ { x = 1 }, 2 ]";
+      "[ E.A, 1 ]";
+      "[ 0, [ 1, 2.0 ] ]";
+      "[ { x = 1, y = 2 }, { z = 3 } ]";
+      "[ [ 1, 2 ], [ [ 3, 4, 5 ], [ 6, 7, 8 ] ] ]";
+      "[ { x = 1 }, { x = { y = 1 } } ]";
+    ]
+
 let suite =
   ( "check_tu_env",
     [
@@ -166,4 +196,5 @@ let suite =
       Alcotest.test_case "component_qualified_alias_format" `Quick
         test_component_qualified_alias_format;
       Alcotest.test_case "shadowed_qualifier" `Quick test_shadowed_qualifier;
+      Alcotest.test_case "array_common_type" `Quick test_array_common_type;
     ] )

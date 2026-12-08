@@ -127,6 +127,11 @@ let expected_error_patterns =
     ("component_instance_def/shadowed_error.fpp", [ "requires queue size" ]);
     ("state_machine/types_shadowed_error.fpp", [ "dependency cycle" ]);
     ("instance_spec/shadowed_error.fpp", [ "not a qualifier" ]);
+    ("constant/shadowed_error.fpp", [ "common type of bool and Integer" ]);
+    ( "component/shadowed_constant_error.fpp",
+      [ "common type of bool and Integer" ] );
+    ( "state_machine/constants_shadowed_error.fpp",
+      [ "common type of bool and Integer" ] );
   ]
 
 (* ── Check runner ──────────────────────────────────────────────────── *)
