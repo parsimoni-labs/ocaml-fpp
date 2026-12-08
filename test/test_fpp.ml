@@ -176,6 +176,37 @@ let test_pattern_targets () =
   |}
     ()
 
+(* Each element of a sequence but the last ends with its punctuation or a
+   newline, as fpp-check reads it. *)
+let test_separators () =
+  List.iter
+    (fun s -> test_rejected s ())
+    [
+      "port Cmd port CmdResponse";
+      "type T = U32 module N { }";
+      "module M { constant a = 0 constant b = 1 }";
+      "module M { constant a = 0;; constant b = 1 }";
+      "passive component C { sync input port p: serial output port q: serial }";
+      "struct S { a: U32 b: U32 }";
+      "enum E { X Y }";
+      "port P(a: U32 b: U32)";
+      "constant c = { a = 1 b = 2 }";
+      "constant a\n  = 1";
+    ];
+  List.iter
+    (fun s -> test_string s ())
+    [
+      "port Cmd; port CmdResponse";
+      "module M { constant a = 0; constant b = 1 }";
+      "constant a = 0 @< doc\nconstant b = 1";
+      "struct S { a: U32, b: U32 }";
+      "struct S {\n  a: U32 @< doc\n  b: U32, @< doc\n}";
+      "enum E {\n  X\n  Y\n}";
+      "port P(\n  a: U32\n  b: U32\n)";
+      "constant c = (1\n)";
+      "constant a = 0\n@< doc\n";
+    ]
+
 let with_files files f =
   let dir = Filename.temp_dir "fpp" "" in
   let path name = Filename.concat dir name in
@@ -303,6 +334,7 @@ let suite =
         (test_rejected
            "passive component C { telemetry X: F32 low { red 3 orange 2 } }");
       Alcotest.test_case "pattern_targets" `Quick test_pattern_targets;
+      Alcotest.test_case "separators" `Quick test_separators;
       Alcotest.test_case "includes" `Quick test_includes;
       Alcotest.test_case "include_errors" `Quick test_include_errors;
     ]
