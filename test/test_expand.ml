@@ -212,6 +212,18 @@ let test_argument_conversion () =
   expect_value src ~size:"y" 2;
   expect_value src ~size:"e" 7
 
+(* A constant that the member list of an expansion defines is not replaced by
+   its value in an argument: its value uses the parameters of its expansion. *)
+let test_listed_constant_argument () =
+  expect_value
+    {|
+    module template T(constant b: U32) { constant c = b }
+    module N { expand T(constant 1) { constant c = b + 1 } }
+    module template U(constant x: U32) { constant y = x }
+    expand U(constant N.c)
+    |}
+    ~size:"y" 2
+
 (* A copy of a template is at its place in the template, expanded where the
    expansion is; the members that an expansion lists are where it lists them. *)
 let test_provenance () =
@@ -258,4 +270,6 @@ let suite =
       Alcotest.test_case "arguments" `Quick test_arguments;
       Alcotest.test_case "provenance" `Quick test_provenance;
       Alcotest.test_case "argument conversion" `Quick test_argument_conversion;
+      Alcotest.test_case "listed constant argument" `Quick
+        test_listed_constant_argument;
     ] )
