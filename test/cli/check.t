@@ -84,6 +84,42 @@ Report an include specifier whose file is missing
   ✗ 1/1 file failed
   [1]
 
+Report an include cycle, through the file given on the command line too
+  $ cat > cycle.fpp <<EOF
+  > include "cycle.fppi"
+  > EOF
+  $ cat > cycle.fppi <<EOF
+  > include "cycle.fpp"
+  > EOF
+  $ ofpp check cycle.fpp
+  ✗ ./cycle.fppi:1:0: include cycle: cycle.fpp includes cycle.fppi includes cycle.fpp
+  
+  ✗ 1/1 file failed
+  [1]
+  $ cat > self.fpp <<EOF
+  > include "self.fppi"
+  > EOF
+  $ cat > self.fppi <<EOF
+  > include "self.fppi"
+  > EOF
+  $ ofpp check self.fpp
+  ✗ ./self.fppi:1:0: include cycle: self.fppi includes self.fppi
+  
+  ✗ 1/1 file failed
+  [1]
+  $ mkdir -p up
+  $ cat > up.fpp <<EOF
+  > include "up/up.fppi"
+  > EOF
+  $ cat > up/up.fppi <<EOF
+  > include "../up.fpp"
+  > EOF
+  $ ofpp check up.fpp
+  ✗ ./up/up.fppi:1:0: include cycle: up.fpp includes up/up.fppi includes up.fpp
+  
+  ✗ 1/1 file failed
+  [1]
+
 
 Missing file
   $ (r=$(ofpp check nonexistent.fpp 2>&1); rc=$?; printf '%s\n' "$r" | sed "s/'//g"; exit $rc)
