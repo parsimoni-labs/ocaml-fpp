@@ -22,7 +22,7 @@ Duplicate action name
   $ ofpp check dup_action.fpp
   ! dup_action.fpp:3:9: warning in SM 'M': unused action 'a'
   ✗ dup_action.fpp:3:9: error in SM 'M': duplicate action 'a' (first defined at dup_action.fpp:2:9)
-  ✗ dup_action.fpp:2:2: error in SM 'M': state machine has no initial transition
+  ✗ dup_action.fpp:1:14: error in SM 'M': state machine has no initial transition
   
   ✗ 1/1 file failed
   [1]
@@ -37,7 +37,7 @@ Missing initial transition
   > }
   > EOF
   $ ofpp check no_init.fpp
-  ✗ no_init.fpp:2:2: error in SM 'M': state machine has no initial transition
+  ✗ no_init.fpp:1:14: error in SM 'M': state machine has no initial transition
   ✗ no_init.fpp:2:8: error in SM 'M': unreachable state 'S'
   
   ✗ 1/1 file failed
@@ -56,7 +56,7 @@ Multiple initial transitions
   > }
   > EOF
   $ ofpp check multi_init.fpp
-  ✗ multi_init.fpp:3:2: error in SM 'M': state machine has multiple initial transitions
+  ✗ multi_init.fpp:1:14: error in SM 'M': state machine has multiple initial transitions
   
   ✗ 1/1 file failed
   [1]
@@ -191,7 +191,7 @@ Mix of valid and failing files
   ✗ dup_action.fpp:1:14: error in SM '<tu>': duplicate definition 'M' (first defined at ok.fpp:1:14)
   ✗ external.fpp:1:14: error in SM '<tu>': duplicate definition 'M' (first defined at ok.fpp:1:14)
   ✗ dup_action.fpp:3:9: error in SM 'M': duplicate action 'a' (first defined at dup_action.fpp:2:9)
-  ✗ dup_action.fpp:2:2: error in SM 'M': state machine has no initial transition
+  ✗ dup_action.fpp:1:14: error in SM 'M': state machine has no initial transition
   
   ✗ 2/3 files failed
   [1]
