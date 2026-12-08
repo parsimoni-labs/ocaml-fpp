@@ -312,7 +312,7 @@ let resolve_def t { env; scope; def } =
             let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
             let v =
               match c.value with
-              | Some e -> int_exn ~what:"enumerated constant" env e
+              | Some x -> int_exn ~what:"enumerated constant" env (in_enum e x)
               | None -> next
             in
             (v + 1, (c.name.data, v) :: acc))

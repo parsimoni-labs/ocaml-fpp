@@ -171,6 +171,14 @@ type eval_result =
   | Struct of (string * eval_result) list
   | Unknown  (** A value that cannot be computed. *)
 
+val enum_has_constant : Ast.def_enum -> string -> bool
+(** [enum_has_constant e name] is [true] iff [e] has a constant [name]. *)
+
+val in_enum : Ast.def_enum -> Ast.expr Ast.node -> Ast.expr Ast.node
+(** [in_enum e x] is the expression [x] of the body of [e], where each name of a
+    constant of [e] is qualified by [e]: in the body of an enum, the name of one
+    of its constants refers to it. *)
+
 val eval_expr :
   scope:string ->
   tu_env ->

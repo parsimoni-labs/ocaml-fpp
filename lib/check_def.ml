@@ -54,7 +54,7 @@ let check_constant_exprs ~scope tu_env members =
             (fun ann ->
               let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
               match c.value with
-              | Some e -> check_expr ~scope tu_env e
+              | Some x -> check_expr ~scope tu_env (in_enum e x)
               | None -> [])
             e.constants
           @
@@ -118,8 +118,7 @@ let undefined_qualified ~scope ~root_env tu_env qi =
         (Ast.string_of_qual_ident qi);
     ]
 
-let check_undef_constant_refs ~scope ~root_env tu_env ~extra
-    (e : Ast.expr Ast.node) =
+let check_undef_constant_refs ~scope ~root_env tu_env (e : Ast.expr Ast.node) =
   let rec walk (e : Ast.expr Ast.node) =
     match e.data with
     | Ast.Ident id ->
@@ -127,7 +126,6 @@ let check_undef_constant_refs ~scope ~root_env tu_env ~extra
           Option.is_none (SMap.find_opt id.data tu_env.constants)
           && Option.is_none (resolve_symbol tu_env (Ast.Unqualified id))
           && Option.is_none (resolve_symbol root_env (Ast.Unqualified id))
-          && not (SSet.mem id.data extra)
         then
           [
             error ~sm_name:scope id.loc
@@ -166,22 +164,16 @@ let rec check_undef_constants ~scope ~root_env tu_env members =
       let n = Ast.unannotate ann in
       match n.Ast.data with
       | Ast.Def_constant c ->
-          check_undef_constant_refs ~scope ~root_env tu_env ~extra:SSet.empty
-            c.value
+          check_undef_constant_refs ~scope ~root_env tu_env c.value
       | Ast.Def_enum e ->
-          let known = ref SSet.empty in
           List.concat_map
             (fun ann ->
               let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-              let diags =
-                match c.value with
-                | Some expr ->
-                    check_undef_constant_refs ~scope ~root_env tu_env
-                      ~extra:!known expr
-                | None -> []
-              in
-              known := SSet.add c.name.data !known;
-              diags)
+              match c.value with
+              | Some expr ->
+                  check_undef_constant_refs ~scope ~root_env tu_env
+                    (in_enum e expr)
+              | None -> [])
             e.constants
       | Ast.Def_module m ->
           let sub = enter_module tu_env m.name.data in
@@ -487,7 +479,7 @@ let check_enum_constant_types ~scope tu_env (e : Ast.def_enum) =
       let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
       match c.value with
       | Some expr -> (
-          let v, _ = eval_expr ~scope tu_env expr in
+          let v, _ = eval_expr ~scope tu_env (in_enum e expr) in
           match v with
           | String _ | Bool _ ->
               [
@@ -509,7 +501,7 @@ let check_enum_duplicate_values ~scope tu_env (e : Ast.def_enum) =
       let value =
         match c.value with
         | Some expr -> (
-            let v, _ = eval_expr ~scope tu_env expr in
+            let v, _ = eval_expr ~scope tu_env (in_enum e expr) in
             match v with
             | Int n ->
                 next_implicit := n + 1;
@@ -553,13 +545,6 @@ let check_enum_mixed_values ~scope ~loc (e : Ast.def_enum) =
                    c.name.data);
             ]
           else [])
-    e.constants
-
-let enum_has_constant (e : Ast.def_enum) name =
-  List.exists
-    (fun ann ->
-      let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-      c.name.data = name)
     e.constants
 
 (* The type of the value [v], as fpp-check spells it. *)

@@ -715,6 +715,37 @@ let rec promote shape v =
 
 let eval_visiting = Hashtbl.create 16
 
+let enum_has_constant (e : Ast.def_enum) name =
+  List.exists
+    (fun ann ->
+      let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
+      c.name.data = name)
+    e.constants
+
+(* Spec: in the body of an enum, the name of one of its constants refers to
+   it. *)
+let rec in_enum (e : Ast.def_enum) (x : Ast.expr Ast.node) =
+  let sub = in_enum e in
+  let data : Ast.expr =
+    match x.data with
+    | Ident id when enum_has_constant e id.data ->
+        Dot ({ x with data = Ident { e.name with loc = id.loc } }, id)
+    | (Ident _ | Absolute_ident _ | Literal _ | Sizeof _) as d -> d
+    | Paren i -> Paren (sub i)
+    | Unop (op, i) -> Unop (op, sub i)
+    | Binop (l, op, r) -> Binop (sub l, op, sub r)
+    | Array es -> Array (List.map sub es)
+    | Struct ms ->
+        Struct
+          (List.map
+             (fun (m : Ast.struct_member Ast.node) ->
+               { m with data = { m.data with value = sub m.data.value } })
+             ms)
+    | Subscript (a, i) -> Subscript (sub a, sub i)
+    | Dot (i, f) -> Dot (sub i, f)
+  in
+  { x with data }
+
 (* [n << s] or [n >> s]: integer or enum operands and an amount in [0, 255].
    A result past the range of [int] is unknown. *)
 let eval_shift ~scope op ((l : Ast.expr Ast.node), lv)
@@ -913,8 +944,12 @@ and eval_qual_or_dot ~scope tu_env inner field =
                   in
                   let v =
                     match c.Ast.value with
+                    | Some _ when Hashtbl.mem eval_visiting c.name.loc -> None
                     | Some x -> (
-                        match eval_typed ~scope env x with
+                        Hashtbl.replace eval_visiting c.name.loc ();
+                        let v = eval_typed ~scope env (in_enum e x) in
+                        Hashtbl.remove eval_visiting c.name.loc;
+                        match v with
                         | (Int n | Enum { value = n; _ }), _ -> Some n
                         | _ -> None)
                     | None -> Option.map succ prev

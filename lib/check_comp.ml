@@ -490,7 +490,7 @@ let check_enum_def ~scope tu_env comp_types comp_constants (e : Ast.def_enum) =
       let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
       match c.value with
       | Some expr ->
-          let ids = Check_core.expr_ident_refs expr in
+          let ids = Check_core.expr_ident_refs (in_enum e expr) in
           List.iter
             (fun (id : Ast.ident Ast.node) ->
               if

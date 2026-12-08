@@ -483,7 +483,8 @@ let undef_constant_refs ~sm_name env members =
             (fun ann ->
               let (c : Ast.def_enum_constant) = (Ast.unannotate ann).Ast.data in
               match c.value with
-              | Some e -> verify_expr_constants ~sm_name env e
+              | Some x ->
+                  verify_expr_constants ~sm_name env (Check_tu_env.in_enum e x)
               | None -> [])
             e.constants
           @

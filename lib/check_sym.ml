@@ -166,16 +166,33 @@ and expr_uses (e : Ast.expr Ast.node) =
         (fun (m : Ast.struct_member Ast.node) -> expr_uses m.data.value)
         ms
 
-(* The definition of [module_member] [n], keyed by its name group and its
-   qualified name, and the definitions that its uses resolve to in [env]. *)
+(* The definition that [qi] names in [env], in the name group of [kind], by its
+   full name: a constant of an enum is named by the enum. *)
+let dep env (kind, qi) =
+  match symbol ~want:[ kind ] env qi with
+  | Some s when s.kind = kind -> Some (kind, s.full_name)
+  | _ -> (
+      match qi with
+      | Ast.Qualified (q, id) when kind = Constant -> (
+          match
+            ( symbol ~want:[ Type ] env q.data,
+              find env (fun e -> e.enums) q.data )
+          with
+          | Some { kind = Type; full_name; _ }, Some (_, e)
+            when enum_has_constant e id.data ->
+              Some (Constant, full_name ^ "." ^ id.data)
+          | _ -> None)
+      | _ -> None)
+
+(* The definitions of [module_member] [n], each keyed by its name group and its
+   qualified name, with its location and the definitions that its uses resolve
+   to in [env]. An enum defines its type and its constants. *)
 let def_deps ~path env (n : Ast.module_member Ast.node) =
+  let at loc kind name uses =
+    ((kind, path ^ name), loc, List.filter_map (dep env) uses)
+  in
   let def kind (id : Ast.ident Ast.node) uses =
-    let dep (kind, qi) =
-      match symbol ~want:[ kind ] env qi with
-      | Some s when s.kind = kind -> Some (kind, s.full_name)
-      | _ -> None
-    in
-    Some ((kind, path ^ id.data), n.Ast.loc, List.filter_map dep uses)
+    [ at n.Ast.loc kind id.data uses ]
   in
   match n.data with
   | Ast.Def_constant c -> def Constant c.name (expr_uses c.value)
@@ -190,13 +207,16 @@ let def_deps ~path env (n : Ast.module_member Ast.node) =
            s.members)
   | Ast.Def_enum e ->
       let rep = match e.type_ with Some t -> type_uses t | None -> [] in
-      def Type e.name
-        (rep
-        @ List.concat_map
-            (fun ann ->
-              let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-              match c.value with Some e -> expr_uses e | None -> [])
-            e.constants)
+      let constant ann =
+        let (c : Ast.def_enum_constant Ast.node) = Ast.unannotate ann in
+        let uses =
+          match c.data.value with
+          | Some x -> expr_uses (in_enum e x)
+          | None -> []
+        in
+        at c.loc Constant (e.name.data ^ "." ^ c.data.name.data) uses
+      in
+      def Type e.name rep @ List.map constant e.constants
   | Ast.Def_interface i ->
       def Interface i.name
         (List.filter_map
@@ -214,7 +234,7 @@ let def_deps ~path env (n : Ast.module_member Ast.node) =
              | Ast.Comp_instance ci -> Some (Topology, ci.instance.data)
              | _ -> None)
            t.members)
-  | _ -> None
+  | _ -> []
 
 (* The definitions of the scopes of [members], in [env], and their uses, and
    the definitions in source order. *)
@@ -234,13 +254,13 @@ let build_dep_graph env members =
         | Ast.Def_component c -> scope c.name (defs component_def c.members)
         | Ast.Def_state_machine ({ members = Some ms; _ } as sm) ->
             scope sm.name (defs state_machine_def ms)
-        | _ -> (
-            match def_deps ~path env n with
-            | Some (key, loc, deps) ->
+        | _ ->
+            List.iter
+              (fun (key, loc, deps) ->
                 if not (Hashtbl.mem graph key) then order := key :: !order;
                 Hashtbl.replace locs key loc;
-                Hashtbl.replace graph key deps
-            | None -> ()))
+                Hashtbl.replace graph key deps)
+              (def_deps ~path env n))
       members
   in
   walk ~path:"" env members;
