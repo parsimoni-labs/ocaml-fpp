@@ -36,26 +36,6 @@ let expected_failures : (string * string) list =
   [
     ( "array/dictionary_not_displayable",
       "ofpp locates a definition or specifier at its name" );
-    ( "array/format_alias_float_not_int",
-      "ofpp locates a format string at the keyword format" );
-    ( "array/format_alias_int_not_rational",
-      "ofpp locates a format string at the keyword format" );
-    ( "array/format_alias_not_numeric",
-      "ofpp locates a format string at the keyword format" );
-    ( "array/format_bad_syntax",
-      "ofpp locates a format string at the keyword format" );
-    ( "array/format_float_not_int",
-      "ofpp locates a format string at the keyword format" );
-    ( "array/format_int_not_rational",
-      "ofpp locates a format string at the keyword format" );
-    ( "array/format_missing_repl",
-      "ofpp locates a format string at the keyword format" );
-    ( "array/format_not_numeric",
-      "ofpp locates a format string at the keyword format" );
-    ( "array/format_precision_too_large",
-      "ofpp locates a format string at the keyword format" );
-    ( "array/format_too_many_repls",
-      "ofpp locates a format string at the keyword format" );
     ( "command/async_passive",
       "ofpp locates a definition or specifier at its name" );
     ( "command/duplicate_name",
@@ -75,22 +55,14 @@ let expected_failures : (string * string) list =
     ("command/ref_params", "ofpp locates a definition or specifier at its name");
     ( "component/active_no_async_input",
       "ofpp locates a definition or specifier at its name" );
-    ( "component/array_alias_format_not_numeric",
-      "ofpp locates a format string at the keyword format" );
-    ( "component/array_format_not_numeric",
-      "ofpp locates a format string at the keyword format" );
     ( "component/queued_no_async_input",
       "ofpp locates a definition or specifier at its name" );
     ( "component/shadowed_constant_error",
       "ofpp locates a common type error at the element" );
     ( "component/shadowed_type_error",
       "ofpp locates a definition or specifier at its name" );
-    ( "component/struct_alias_format_not_numeric",
-      "ofpp locates a format string at the keyword format" );
     ( "component/struct_default_error",
       "ofpp locates a struct conversion error at the member" );
-    ( "component/struct_format_not_numeric",
-      "ofpp locates a format string at the keyword format" );
     ( "component_instance_def/active_no_queue_size",
       "ofpp locates a definition or specifier at its name" );
     ( "component_instance_def/passive_stack_size",
@@ -145,14 +117,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "event/duplicate_name",
       "ofpp locates a definition or specifier at its name" );
-    ( "event/format_alias_not_numeric",
-      "ofpp locates a format string at the keyword format" );
-    ( "event/format_missing_repl",
-      "ofpp locates a format string at the keyword format" );
-    ( "event/format_not_numeric",
-      "ofpp locates a format string at the keyword format" );
-    ( "event/format_too_many_repls",
-      "ofpp locates a format string at the keyword format" );
     ("event/missing_ports", "ofpp locates a definition or specifier at its name");
     ( "event/not_displayable",
       "ofpp locates a parameter type error at the parameter" );
@@ -465,18 +429,10 @@ let expected_failures : (string * string) list =
       "ofpp locates a typed action at its transition" );
     ( "state_machine/typed_elements/state_transition_bad_guard_type",
       "ofpp locates a typed guard at its transition" );
-    ( "state_machine/types/array_alias_format_not_numeric",
-      "ofpp locates a format string at the keyword format" );
-    ( "state_machine/types/array_format_not_numeric",
-      "ofpp locates a format string at the keyword format" );
     ( "state_machine/types/shadowed_error",
       "ofpp locates a definition or specifier at its name" );
-    ( "state_machine/types/struct_alias_format_not_numeric",
-      "ofpp locates a format string at the keyword format" );
     ( "state_machine/types/struct_default_error",
       "ofpp locates a struct conversion error at the member" );
-    ( "state_machine/types/struct_format_not_numeric",
-      "ofpp locates a format string at the keyword format" );
     ( "state_machine_instance/inside_passive",
       "ofpp locates a definition or specifier at its name" );
     ( "state_machine_instance/outside_passive",
@@ -485,16 +441,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a struct conversion error at the member" );
     ( "struct/dictionary_not_displayable",
       "ofpp locates a definition or specifier at its name" );
-    ( "struct/format_alias_not_numeric",
-      "ofpp locates a format string at the keyword format" );
-    ( "struct/format_bad_syntax",
-      "ofpp locates a format string at the keyword format" );
-    ( "struct/format_missing_repl",
-      "ofpp locates a format string at the keyword format" );
-    ( "struct/format_not_numeric",
-      "ofpp locates a format string at the keyword format" );
-    ( "struct/format_too_many_repls",
-      "ofpp locates a format string at the keyword format" );
     ("system/duplicate", "ofpp locates a definition or specifier at its name");
     ( "system/not_deployment_topology",
       "ofpp locates a definition or specifier at its name" );
@@ -518,14 +464,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "tlm_channel/duplicate_name",
       "ofpp locates a definition or specifier at its name" );
-    ( "tlm_channel/format_alias_not_numeric",
-      "ofpp locates a format string at the keyword format" );
-    ( "tlm_channel/format_missing_repl",
-      "ofpp locates a format string at the keyword format" );
-    ( "tlm_channel/format_not_numeric",
-      "ofpp locates a format string at the keyword format" );
-    ( "tlm_channel/format_too_many_repls",
-      "ofpp locates a format string at the keyword format" );
     ( "tlm_channel/missing_ports",
       "ofpp locates a definition or specifier at its name" );
     ( "tlm_channel/not_displayable",
