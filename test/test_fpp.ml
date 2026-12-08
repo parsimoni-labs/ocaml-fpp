@@ -592,12 +592,6 @@ let syntax_root = Filename.concat Test_helpers.Upstream.dir "fpp-syntax"
 (** The fpp-syntax tests ofpp gets wrong, with the reason. *)
 let expected_failures : (string * string) list =
   [
-    ( "fpp-syntax/include_cycle_1",
-      "ofpp locates an include error at the keyword include" );
-    ( "fpp-syntax/include_cycle_2",
-      "ofpp locates an include error at the keyword include" );
-    ( "fpp-syntax/include_missing_file",
-      "ofpp locates an include error at the keyword include" );
     ( "fpp-syntax/include_parse_error",
       "ofpp locates a parse error at a later token" );
     ("fpp-syntax/parse_error", "ofpp locates a parse error at a later token");
