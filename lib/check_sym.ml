@@ -226,11 +226,10 @@ let def_deps ~path env (n : Ast.module_member Ast.node) =
            t.members)
   | _ -> []
 
-(* The definitions of the scopes of [members], in [env], and their uses, and
-   the definitions in source order. *)
+(* The definitions of the scopes of [members], in [env], each with its location
+   and its uses, and the definitions in source order. *)
 let build_dep_graph env members =
   let graph = Hashtbl.create 32 in
-  let locs = Hashtbl.create 32 in
   let order = ref [] in
   let rec walk ~path env members =
     List.iter
@@ -248,29 +247,25 @@ let build_dep_graph env members =
             List.iter
               (fun (key, loc, deps) ->
                 if not (Hashtbl.mem graph key) then order := key :: !order;
-                Hashtbl.replace locs key loc;
-                Hashtbl.replace graph key deps)
+                Hashtbl.replace graph key (loc, deps))
               (def_deps ~path env n))
       members
   in
   walk ~path:"" env members;
-  (graph, locs, List.rev !order)
+  (graph, List.rev !order)
 
 (* Spec: no definition depends on itself. As fpp-check, the definitions are
    visited in source order and a cycle is reported at the first of its
    definitions that the visit reaches. *)
 let check_cycles ~scope env members =
-  let graph, locs, order = build_dep_graph env members in
+  let graph, order = build_dep_graph env members in
   let visited = Hashtbl.create 32 in
   let in_stack = Hashtbl.create 32 in
   let diags = ref [] in
+  (* [dfs] only visits the definitions of [graph]. *)
   let rec dfs ((_, name) as node) =
+    let loc, deps = Hashtbl.find graph node in
     if Hashtbl.mem in_stack node then
-      let loc =
-        match Hashtbl.find_opt locs node with
-        | Some l -> l
-        | None -> Ast.dummy_loc
-      in
       diags :=
         error ~sm_name:scope loc
           (Fmt.str "definition '%s' is part of a dependency cycle" name)
@@ -278,10 +273,7 @@ let check_cycles ~scope env members =
     else if not (Hashtbl.mem visited node) then (
       Hashtbl.replace visited node true;
       Hashtbl.replace in_stack node true;
-      (match Hashtbl.find_opt graph node with
-      | Some deps ->
-          List.iter (fun dep -> if Hashtbl.mem graph dep then dfs dep) deps
-      | None -> ());
+      List.iter (fun dep -> if Hashtbl.mem graph dep then dfs dep) deps;
       Hashtbl.remove in_stack node)
   in
   List.iter dfs order;
