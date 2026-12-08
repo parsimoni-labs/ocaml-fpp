@@ -1,3 +1,0 @@
-active component C {
-
-}

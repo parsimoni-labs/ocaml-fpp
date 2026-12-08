@@ -1,2 +1,0 @@
-topology M { }
-module M { }

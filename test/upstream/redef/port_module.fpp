@@ -1,2 +1,0 @@
-port P
-module P { }

@@ -1,5 +1,0 @@
-topology B {
-
-  import A
-
-}

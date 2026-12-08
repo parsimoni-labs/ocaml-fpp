@@ -1,1 +1,0 @@
-constant x = -1

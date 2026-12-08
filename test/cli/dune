@@ -7,5 +7,7 @@
 
 (cram
  (applies_to dot-render)
+ (deps
+  (source_tree ../upstream/fpp-check/state_machine))
  (runtest_alias false)
  (alias run-graphviz))

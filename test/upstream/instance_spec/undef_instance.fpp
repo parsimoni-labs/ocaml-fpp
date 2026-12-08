@@ -1,5 +1,0 @@
-topology T {
-
-  instance c
-
-}

@@ -1,1 +1,0 @@
-constant b = M.a
