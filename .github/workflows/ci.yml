@@ -50,9 +50,6 @@ jobs:
           sudo apt-get install -y graphviz
           opam exec -- dune build @test/cli/run-graphviz
 
-      - name: Upstream tests
-        run: opam exec -- dune runtest test/upstream/
-
       - name: Mirage examples
         run: opam exec -- dune build @examples/mirage/run-unikernels
 

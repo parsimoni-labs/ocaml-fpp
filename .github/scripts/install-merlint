@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# merlint and its dependencies come from the tangled overlay, whose versions
-# need not agree with the MirageOS packages the examples are built with, so
-# merlint gets a switch of its own. It reads the project with readers the
-# project's compiler builds; its own compiler is the project's version so
-# that the .cmt files it reads are in the format it knows.
+# merlint comes from the tangled overlay, whose packages may conflict with
+# those of the MirageOS examples, so it gets a switch of its own. That switch
+# has the project's compiler, so that merlint can read the project's .cmt
+# files.
 switch=merlint
 
 if ! opam switch list --short | grep -Fx -- "$switch" >/dev/null; then
@@ -15,9 +14,8 @@ if ! opam switch list --short | grep -Fx -- "$switch" >/dev/null; then
 fi
 opam update tangled
 
-# A switch kept from an earlier run can hold installed dev packages whose
-# version has not changed while their source has. Upgrade the overlay
-# packages before compiling merlint.
+# A cached switch can hold dev packages whose source changed under the same
+# version, so upgrade the overlay packages first.
 packages=$(opam list --switch="$switch" --installed --short --repos=tangled)
 if [[ -n "$packages" ]]; then
   # opam package names have no whitespace or glob characters.
