@@ -1,9 +1,9 @@
 (** Diagnostics and state machine environments.
 
-    [Check_env] defines the diagnostics that every check reports, and the
-    environment of names of a state machine that {!Check_core} (errors) and
-    {!Check_warn} (warning-level analyses) share. This module is internal to the
-    [fpp] library. *)
+    [Check_env] defines the diagnostics that every check reports, and the state
+    tree and environment of names of a state machine that {!Check_core}
+    (errors), {!Check_warn} (warning-level analyses), {!Dot} and {!Gen_ml_sm}
+    share. This module is internal to the [fpp] library. *)
 
 (** {1:maps Ordered maps and sets over strings} *)
 
@@ -69,32 +69,6 @@ val run_analysis : level -> (unit -> diagnostic list) -> diagnostic list
     When [level] is {!constructor-Error}, all diagnostics returned by [f] are
     promoted to errors. *)
 
-(** {1:env Name environment}
-
-    The environment maps each action, guard, signal, state and choice of a state
-    machine to its source location. It also records the optional types of the
-    actions, guards and signals. The other definitions of a state machine are
-    those of its scope, in {!Check_tu_env}. *)
-
-type env = {
-  actions : Ast.loc SMap.t;
-  guards : Ast.loc SMap.t;
-  signals : Ast.loc SMap.t;
-  states : Ast.loc SMap.t;
-  choices : Ast.loc SMap.t;
-  action_types : Ast.type_name Ast.node option SMap.t;
-  guard_types : Ast.type_name Ast.node option SMap.t;
-  signal_types : Ast.type_name Ast.node option SMap.t;
-}
-
-val build_sm_env : Ast.state_machine_member Ast.node Ast.annotated list -> env
-(** [build_sm_env members] is the environment of the top-level declarations of
-    the state machine body [members]. *)
-
-val build_state_env : Ast.def_state -> env -> env
-(** [build_state_env state env] is [env] with the states and choices defined
-    directly inside [state]. *)
-
 (** {1:special Special ports} *)
 
 val special_port_type : Ast.special_port_kind -> string
@@ -106,7 +80,12 @@ val general_of_special : Ast.port_instance_special -> Ast.port_instance_general
     {!special_port_type}, and it is an input for [command recv] and
     [product recv], an output otherwise. *)
 
-(** {1:targets Transition targets} *)
+(** {1:tree The state tree}
+
+    The states and choices of a state machine form a tree: each is in the state
+    machine itself or in a state. A name is qualified by the states that enclose
+    it, and names a state or a choice inside the state that is its scope: [""]
+    for the state machine itself. *)
 
 val target_name : Ast.qual_ident Ast.node -> string
 (** [target_name qi] is the dotted name of the transition target [qi]. *)
@@ -115,29 +94,46 @@ val is_qualified_target : Ast.qual_ident Ast.node -> bool
 (** [is_qualified_target qi] is [true] iff [qi] is a dotted path to a substate.
 *)
 
-(** A state, or a choice with the name of the state that encloses it, located at
-    its definition. *)
+(** A state or a choice, located at its definition. *)
 type sm_node =
   | State of Ast.def_state Ast.node
-  | Choice of string * Ast.def_choice Ast.node
+  | Choice of Ast.def_choice Ast.node
 
-type sm_names = (string, sm_node) Hashtbl.t
-(** The states and choices of a state machine. A name is qualified by the
-    enclosing states, since two states can each have a choice of the same name.
-*)
-
-val qualify_name : string -> string -> string
-(** [qualify_name scope name] is the key of {!sm_names} for [name] defined in
-    the state [scope], or at the top level if [scope] is [""]. *)
+type sm_names
+(** The type for the state tree of a state machine. *)
 
 val sm_names : Ast.state_machine_member Ast.node Ast.annotated list -> sm_names
-(** [sm_names members] is the names in the body of a state machine. *)
+(** [sm_names members] is the state tree of the state machine body [members]. *)
+
+val qualify_name : string -> string -> string
+(** [qualify_name scope name] is the qualified name of [name] defined in the
+    state [scope]. *)
+
+val scope_of : string -> string
+(** [scope_of q] is the scope that the qualified name [q] is defined in. *)
+
+val nodes : sm_names -> (string * sm_node) list
+(** [nodes names] is the states and choices of [names] by qualified name, each
+    state before its members, in source order. *)
+
+val find : sm_names -> string -> sm_node option
+(** [find names q] is what the qualified name [q] names in [names]: its last
+    definition, if it has several. *)
+
+val root : sm_names -> Ast.state_member Ast.node list
+(** [root names] is the states, choices and initial transitions of the state
+    machine itself, in source order. *)
+
+val members : sm_names -> (string * Ast.state_member Ast.node) list
+(** [members names] is the {!root} members and those of each state at every
+    depth, each with its scope, each state before its members, in source order.
+*)
 
 val resolve_name :
   sm_names -> scope:string -> string -> (string * sm_node) option
-(** [resolve_name names ~scope name] is what [name] means inside the state
-    [scope] ([""] for the state machine itself), with its qualified name. It is
-    looked up in [scope], then in the states around it. *)
+(** [resolve_name names ~scope name] is what the identifier [name] means inside
+    [scope], with its qualified name. It is looked up in [scope], then in the
+    states around it. *)
 
 val target_node :
   sm_names ->
@@ -145,25 +141,81 @@ val target_node :
   Ast.qual_ident Ast.node ->
   (string * sm_node) option
 (** [target_node names ~scope qi] is what the transition target [qi] means
-    inside the state [scope]: [resolve_name names ~scope] of its name, or of its
-    name inside the state machine itself if [qi] is absolute. *)
+    inside [scope]: its first name as {!resolve_name} resolves it, from the
+    state machine itself if [qi] is absolute, then each next name inside the
+    state before it. *)
 
 val choice_transitions : Ast.def_choice -> Ast.transition_expr Ast.node list
 (** [choice_transitions c] is the branches of [c]. *)
 
-(** {1:states States} *)
-
-val state_direct_signals : Ast.def_state -> SSet.t
-(** [state_direct_signals st] is the signals that an [on signal ...] of [st]
-    handles. *)
-
 val state_has_substates : Ast.def_state -> bool
 (** [state_has_substates st] is [true] iff [st] defines a nested state. *)
 
-val collect_substates : Ast.def_state -> Ast.def_state list
-(** [collect_substates st] is the states defined directly in [st]. *)
+val initial_transition :
+  Ast.state_member Ast.node list -> Ast.transition_expr Ast.node option
+(** [initial_transition members] is the first initial transition of [members],
+    if any. *)
 
-val collect_sm_states :
-  Ast.state_machine_member Ast.node Ast.annotated list -> Ast.def_state list
-(** [collect_sm_states members] is the top-level states of the state machine
-    body [members]. *)
+val entry_actions : Ast.def_state -> Ast.ident Ast.node list
+(** [entry_actions st] is the actions of the [entry] specifiers of [st], in
+    source order. *)
+
+val exit_actions : Ast.def_state -> Ast.ident Ast.node list
+(** [exit_actions st] is the actions of the [exit] specifiers of [st], in source
+    order. *)
+
+val enter :
+  sm_names ->
+  string * sm_node ->
+  (Ast.transition_expr Ast.node list * (string * sm_node)) option
+(** [enter names n] is where entering [n] ends: [n] if it is a choice or a state
+    without substates, else where entering the target of its initial transition
+    ends, with the initial transitions taken, outermost first. It is [None] when
+    a state with substates has no initial transition or one whose target is not
+    one of its members. *)
+
+val reach :
+  ?enter:bool ->
+  sm_names ->
+  scope:string ->
+  Ast.qual_ident Ast.node ->
+  (Ast.qual_ident Ast.node * (string * sm_node) option) list
+(** [reach names ~scope qi] is each target that a transition to [qi] written in
+    [scope] reaches through choices, in source order, with what it means, if
+    anything. Each choice is followed once. With [~enter:true] (default [false])
+    each target is {!enter}ed first, and means nothing if entering it ends
+    nowhere. *)
+
+val ancestors : sm_names -> string -> (string * Ast.def_state Ast.node) list
+(** [ancestors names q] is the states that enclose [q], innermost first. *)
+
+val transitions :
+  sm_names -> string -> (string * Ast.spec_state_transition) list
+(** [transitions names q] is the transitions of the state [q]: its own, then
+    those of each of its {!ancestors} on the signals that no state below it
+    handles, each with the state that it is in. *)
+
+val leaves : sm_names -> (string * Ast.def_state Ast.node) list
+(** [leaves names] is the states of [names] without substates, as {!nodes}
+    orders them. *)
+
+(** {1:env Name environment}
+
+    The environment holds the state tree of a state machine, and maps each
+    action, guard and signal to its source location and its optional type. The
+    other definitions of a state machine are those of its scope, in
+    {!Check_tu_env}. *)
+
+type env = {
+  names : sm_names;
+  actions : Ast.loc SMap.t;
+  guards : Ast.loc SMap.t;
+  signals : Ast.loc SMap.t;
+  action_types : Ast.type_name Ast.node option SMap.t;
+  guard_types : Ast.type_name Ast.node option SMap.t;
+  signal_types : Ast.type_name Ast.node option SMap.t;
+}
+
+val build_sm_env : Ast.state_machine_member Ast.node Ast.annotated list -> env
+(** [build_sm_env members] is the environment of the state machine body
+    [members]. *)

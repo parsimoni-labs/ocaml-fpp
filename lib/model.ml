@@ -196,14 +196,10 @@ let add_def defs ~env path name def =
    represented by the smallest unsigned integer type that holds their number
    plus one. *)
 let state_enum members =
-  let rec leaves prefix (st : Ast.def_state) =
-    let name = prefix ^ st.name.data in
-    match Check_env.collect_substates st with
-    | [] -> [ name ]
-    | subs -> List.concat_map (leaves (name ^ "_")) subs
-  in
   let states =
-    List.concat_map (leaves "") (Check_env.collect_sm_states members)
+    List.map
+      (fun (q, _) -> String.map (function '.' -> '_' | c -> c) q)
+      (Check_env.leaves (Check_env.sm_names members))
   in
   let n = List.length states + 1 in
   let rep : Ast.type_int =

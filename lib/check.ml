@@ -184,22 +184,22 @@ let state_machine_in ~sm ~tu_env ~loc config (def : Ast.def_state_machine) =
       let core = Check_core.run ~sm ~sm_loc:loc ~tu_env env members in
       let coverage =
         run_analysis config Coverage (fun () ->
-            Check_warn.signal_coverage ~sm env members)
+            Check_warn.signal_coverage ~sm env)
       in
       let live =
-        run_analysis config Liveness (fun () -> Check_warn.liveness ~sm members)
+        run_analysis config Liveness (fun () -> Check_warn.liveness ~sm env)
       in
       let unused =
         run_analysis config Unused (fun () ->
-            Check_warn.unused_declarations ~sm env members)
+            Check_warn.unused_declarations ~sm env)
       in
       let shadow =
         run_analysis config Shadowing (fun () ->
-            Check_warn.transition_shadowing ~sm members)
+            Check_warn.transition_shadowing ~sm env)
       in
       let dead =
         run_analysis config Deadlock (fun () ->
-            Check_warn.deadlock_states ~sm env members)
+            Check_warn.deadlock_states ~sm env)
       in
       core @ coverage @ live @ unused @ shadow @ dead
 

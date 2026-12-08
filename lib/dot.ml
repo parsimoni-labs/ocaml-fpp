@@ -1,59 +1,24 @@
 module SSet = Set.Make (String)
 
-let node_id prefix name = match prefix with "" -> name | p -> p ^ "." ^ name
-
-let collect_ids members =
-  let ids = ref SSet.empty in
-  let rec from_state ~prefix (st : Ast.def_state) =
-    let id = node_id prefix st.name.data in
-    ids := SSet.add id !ids;
-    List.iter
-      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Def_state sub -> from_state ~prefix:id sub
-        | Ast.Def_choice c -> ids := SSet.add (node_id id c.name.data) !ids
-        | _ -> ())
-      st.members
-  in
-  List.iter
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_state st -> from_state ~prefix:"" st
-      | Ast.Def_choice c -> ids := SSet.add c.name.data !ids
-      | _ -> ())
-    members;
-  !ids
-
 (* The composite states, by node id. *)
-let collect_composites members =
-  let rec from_state ~prefix acc (st : Ast.def_state) =
-    let id = node_id prefix st.name.data in
-    let acc =
-      if Check_env.state_has_substates st then SSet.add id acc else acc
-    in
-    List.fold_left
-      (fun acc (ann : Ast.state_member Ast.node Ast.annotated) ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Def_state sub -> from_state ~prefix:id acc sub
-        | _ -> acc)
-      acc st.members
-  in
+let composites names =
   List.fold_left
-    (fun acc ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_state st -> from_state ~prefix:"" acc st
+    (fun acc -> function
+      | id, Check_env.State st when Check_env.state_has_substates st.data ->
+          SSet.add id acc
       | _ -> acc)
-    SSet.empty members
+    SSet.empty (Check_env.nodes names)
 
 (* Graphviz has no edge to a cluster: an edge that names a composite state
    ends at the invisible node inside its cluster, clipped at the cluster's
    border by [lhead] or [ltail]. *)
 let anchor id = id ^ ".__anchor__"
 
-let resolve_target ids ~prefix (qi : Ast.qual_ident Ast.node) =
-  let raw = Check_env.target_name qi in
-  let local = node_id prefix raw in
-  if SSet.mem local ids then local else raw
+(* The node id of the target [qi] of a transition in the state [scope]. *)
+let resolve_target names ~scope (qi : Ast.qual_ident Ast.node) =
+  match Check_env.target_node names ~scope qi with
+  | Some (id, _) -> id
+  | None -> Check_env.target_name qi
 
 let escape_dot s =
   let buf = Buffer.create (String.length s) in
@@ -129,38 +94,20 @@ let emit_initial ppf ~ind id =
     {|"%s" [shape=circle width=0.25 fixedsize=true style=filled fillcolor="#1a1a2e" label=""];@.|}
     (escape_dot id)
 
-let action_names members tag =
-  List.filter_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | m when tag m ->
-          let acts =
-            match m with
-            | Ast.Entry acts | Ast.Exit acts ->
-                List.map (fun (a : Ast.ident Ast.node) -> a.data) acts
-            | _ -> []
-          in
-          Some acts
-      | _ -> None)
-    members
-  |> List.concat
-
 let state_annotations (st : Ast.def_state) =
-  let entry =
-    let acts =
-      action_names st.Ast.members (function Ast.Entry _ -> true | _ -> false)
-    in
-    if acts = [] then []
-    else [ "<b>entry</b> / " ^ String.concat ", " (List.map escape_html acts) ]
+  let annotation kind = function
+    | [] -> []
+    | acts ->
+        [
+          Fmt.str "<b>%s</b> / %s" kind
+            (String.concat ", "
+               (List.map
+                  (fun (a : Ast.ident Ast.node) -> escape_html a.data)
+                  acts));
+        ]
   in
-  let exit_ =
-    let acts =
-      action_names st.Ast.members (function Ast.Exit _ -> true | _ -> false)
-    in
-    if acts = [] then []
-    else [ "<b>exit</b> / " ^ String.concat ", " (List.map escape_html acts) ]
-  in
-  entry @ exit_
+  annotation "entry" (Check_env.entry_actions st)
+  @ annotation "exit" (Check_env.exit_actions st)
 
 (* Build an HTML table label for a state with entry/exit actions. *)
 let html_state_label name extras =
@@ -179,7 +126,7 @@ let html_state_label name extras =
   Buffer.contents buf
 
 let emit_leaf ppf ~ind ~prefix (st : Ast.def_state) =
-  let id = node_id prefix st.name.data in
+  let id = Check_env.qualify_name prefix st.name.data in
   let extras = state_annotations st in
   indent ppf ind;
   if extras = [] then
@@ -192,21 +139,21 @@ let emit_leaf ppf ~ind ~prefix (st : Ast.def_state) =
       {|"%s" [shape=box style="rounded,filled" fillcolor="#e8f0fe" color="#4285f4" fontcolor="#1a1a2e" label=%s];@.|}
       (escape_dot id) label
 
-let emit_choice_node ppf ids ~ind ~prefix (c : Ast.def_choice) =
-  let id = node_id prefix c.name.data in
+let emit_choice_node ppf names ~ind ~prefix (c : Ast.def_choice) =
+  let id = Check_env.qualify_name prefix c.name.data in
   indent ppf ind;
   Fmt.pf ppf
     {|"%s" [shape=diamond style=filled fillcolor="#fff8e1" color="#f9ab00" fontcolor="#1a1a2e" label="%s"];@.|}
     (escape_dot id) (escape_dot c.name.data);
   let edge event guard (te : Ast.transition_expr Ast.node) =
-    let target = resolve_target ids ~prefix te.data.target in
+    let target = resolve_target names ~scope:prefix te.data.target in
     add_edge id target (edge_label event guard (actions_of_trans_expr te.data))
   in
   edge "" (Some c.guard.data) c.if_;
   edge "else" None c.else_
 
-let rec emit_composite ppf ids ~depth ~prefix (st : Ast.def_state) =
-  let id = node_id prefix st.name.data in
+let rec emit_composite ppf names ~depth ~prefix (st : Ast.def_state) =
+  let id = Check_env.qualify_name prefix st.name.data in
   indent ppf depth;
   Fmt.pf ppf {|subgraph "cluster_%s" {@.|} (escape_dot id);
   indent ppf (depth + 1);
@@ -227,9 +174,9 @@ let rec emit_composite ppf ids ~depth ~prefix (st : Ast.def_state) =
     (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Def_state sub ->
-          emit_state_node ppf ids ~depth:(depth + 1) ~prefix:id sub
+          emit_state_node ppf names ~depth:(depth + 1) ~prefix:id sub
       | Ast.Def_choice c ->
-          emit_choice_node ppf ids ~ind:(depth + 1) ~prefix:id c
+          emit_choice_node ppf names ~ind:(depth + 1) ~prefix:id c
       | _ -> ())
     st.members;
   (* Initial transition inside composite *)
@@ -237,7 +184,7 @@ let rec emit_composite ppf ids ~depth ~prefix (st : Ast.def_state) =
     (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Initial te ->
-          let target = resolve_target ids ~prefix:id te.data.target in
+          let target = resolve_target names ~scope:id te.data.target in
           let acts = actions_of_trans_expr te.data in
           let init_id = id ^ ".__init__" in
           emit_initial ppf ~ind:(depth + 1) init_id;
@@ -247,10 +194,10 @@ let rec emit_composite ppf ids ~depth ~prefix (st : Ast.def_state) =
   indent ppf depth;
   Fmt.pf ppf "}@."
 
-and emit_state_node ppf ids ~depth ~prefix (st : Ast.def_state) =
-  let id = node_id prefix st.name.data in
+and emit_state_node ppf names ~depth ~prefix (st : Ast.def_state) =
+  let id = Check_env.qualify_name prefix st.name.data in
   if Check_env.state_has_substates st then
-    emit_composite ppf ids ~depth ~prefix st
+    emit_composite ppf names ~depth ~prefix st
   else emit_leaf ppf ~ind:depth ~prefix st;
   (* Transitions from this state *)
   List.iter
@@ -264,7 +211,7 @@ and emit_state_node ppf ids ~depth ~prefix (st : Ast.def_state) =
           let acts = actions_of_transition tr in
           match tr.action with
           | Ast.Transition te ->
-              let target = resolve_target ids ~prefix te.data.target in
+              let target = resolve_target names ~scope:id te.data.target in
               add_edge id target (edge_label signal guard acts)
           | Ast.Do _ -> add_edge id id (edge_label signal guard acts))
       | _ -> ())
@@ -412,20 +359,20 @@ let pp ppf (sm : Ast.def_state_machine) =
   | None -> ()
   | Some members ->
       let name = sm.name.data in
-      let ids = collect_ids members in
-      let composites = collect_composites members in
+      let names = Check_env.sm_names members in
+      let composites = composites names in
       edges := [];
       pp_preamble ppf name;
       List.iter
         (fun ann ->
           match (Ast.unannotate ann).Ast.data with
           | Ast.Initial te ->
-              let target = resolve_target ids ~prefix:"" te.data.target in
+              let target = resolve_target names ~scope:"" te.data.target in
               let acts = actions_of_trans_expr te.data in
               emit_initial ppf ~ind:1 "__init__";
               add_edge "__init__" target (edge_label "" None acts)
-          | Ast.Def_state st -> emit_state_node ppf ids ~depth:1 ~prefix:"" st
-          | Ast.Def_choice c -> emit_choice_node ppf ids ~ind:1 ~prefix:"" c
+          | Ast.Def_state st -> emit_state_node ppf names ~depth:1 ~prefix:"" st
+          | Ast.Def_choice c -> emit_choice_node ppf names ~ind:1 ~prefix:"" c
           | _ -> ())
         members;
       emit_edges ppf composites (List.rev !edges);
