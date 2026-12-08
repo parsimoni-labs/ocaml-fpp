@@ -291,6 +291,7 @@ let rec collect_state_machines tu_env scope members =
     members
 
 let run config (tu : Ast.translation_unit) =
+  let tu, expansions = Expand.run tu in
   let tu = { Ast.tu_members = Check_tu_env.merge_modules tu.tu_members } in
   let tu_env = Check_tu_env.build_tu_env tu.Ast.tu_members in
   let tu_diags =
@@ -303,4 +304,4 @@ let run config (tu : Ast.translation_unit) =
       (fun (tu_env, scope, sm) -> state_machine_in ~tu_env ~scope config sm)
       sms
   in
-  tu_diags @ sm_diags
+  expansions @ tu_diags @ sm_diags

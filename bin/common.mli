@@ -53,6 +53,9 @@ val merge : (string * Fpp.Ast.translation_unit) list -> Fpp.Ast.translation_unit
 (** [merge per_file] is the translation unit holding the members of every unit
     of [per_file], in order. *)
 
+val model : (string * Fpp.Ast.translation_unit) list -> Fpp.Ast.translation_unit
+(** [model per_file] is [merge per_file] with its templates expanded. *)
+
 val state_machines :
   name:string option ->
   Fpp.Ast.translation_unit ->

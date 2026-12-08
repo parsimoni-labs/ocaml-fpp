@@ -109,5 +109,6 @@ val state_machine : config -> Ast.def_state_machine -> diagnostic list
     of each enabled state machine analysis. It is [[]] if [sm] has no body. *)
 
 val run : config -> Ast.translation_unit -> diagnostic list
-(** [run config tu] is the diagnostics of [tu]: those of its definitions, then
-    those of each state machine in [tu], its modules and its components. *)
+(** [run config tu] is the diagnostics of [tu] once its templates are expanded
+    (see {!Fpp.expand}): those of its expansions, of its definitions, then of
+    each state machine in [tu], its modules and its components. *)

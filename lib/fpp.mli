@@ -79,6 +79,18 @@ val parse_file : ?includes:bool -> string -> Ast.translation_unit
       or that is part of an include cycle.
     @raise Sys_error if [file] cannot be opened. *)
 
+(** {1:templates Templates} *)
+
+val expand : Ast.translation_unit -> Ast.translation_unit
+(** [expand tu] is [tu] with each template expansion specifier replaced by the
+    members that it expands to: those of its template, or its own member list if
+    it has one. Their names are rewritten to resolve where they land as the
+    {{:https://nasa.github.io/fpp/fpp-spec.html#Scoping-of-Names_Resolution-of-Identifiers_Inside-an-Expanded-Template}FPP
+     spec} resolves them inside the expansion, and each parameter of the
+    template is replaced by its argument. An expansion that names no template,
+    or whose arguments do not match the parameters, expands to nothing;
+    {!Check.run} reports it. Template definitions are kept. *)
+
 (** {1:queries Queries} *)
 
 val modules : Ast.translation_unit -> Ast.def_module list

@@ -46,7 +46,7 @@ let run ~output ~sm_name ~topo_name files =
     match Common.parse_files files with
     | None -> 1
     | Some per_file ->
-        let merged = Common.merge per_file in
+        let merged = Common.model per_file in
         let ok = ref true in
         let buf = Buffer.create 4096 in
         let ppf = Fmt.with_buffer buf in

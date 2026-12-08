@@ -69,6 +69,8 @@ let merge per_file =
   in
   { Fpp.Ast.tu_members = members }
 
+let model per_file = Fpp.expand (merge per_file)
+
 let state_machines ~name tu =
   let sms = Fpp.state_machines tu in
   match name with
