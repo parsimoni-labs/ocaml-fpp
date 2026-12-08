@@ -58,9 +58,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a format string at the keyword format" );
     ( "command/async_passive",
       "ofpp locates a definition or specifier at its name" );
-    ("command/bad_opcode", "ofpp locates a string literal at its closing quote");
-    ( "command/bad_priority",
-      "ofpp locates a string literal at its closing quote" );
     ( "command/duplicate_name",
       "ofpp locates a definition or specifier at its name" );
     ( "command/duplicate_name_param_save",
@@ -80,12 +77,8 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "component/array_alias_format_not_numeric",
       "ofpp locates a format string at the keyword format" );
-    ( "component/array_default_error",
-      "ofpp locates a string literal at its closing quote" );
     ( "component/array_format_not_numeric",
       "ofpp locates a format string at the keyword format" );
-    ( "component/enum_default_error",
-      "ofpp locates a string literal at its closing quote" );
     ( "component/queued_no_async_input",
       "ofpp locates a definition or specifier at its name" );
     ( "component/shadowed_constant_error",
@@ -123,16 +116,12 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "container/duplicate_name",
       "ofpp locates a definition or specifier at its name" );
-    ( "container/id_not_numeric",
-      "ofpp locates a string literal at its closing quote" );
     ( "container/missing_ports",
       "ofpp locates a definition or specifier at its name" );
     ( "container/missing_product_recv_port",
       "ofpp locates a definition or specifier at its name" );
     ( "container/missing_product_send_port",
       "ofpp locates a definition or specifier at its name" );
-    ( "container/priority_not_numeric",
-      "ofpp locates a string literal at its closing quote" );
     ("cycle/alias", "ofpp locates a definition or specifier at its name");
     ("cycle/array", "ofpp locates a definition or specifier at its name");
     ("cycle/constant_1", "ofpp locates a definition or specifier at its name");
@@ -144,15 +133,12 @@ let expected_failures : (string * string) list =
     ( "cycle/sizeof_string_2",
       "ofpp locates a definition or specifier at its name" );
     ("cycle/struct", "ofpp locates a definition or specifier at its name");
-    ("enum/bad_constant", "ofpp locates a string literal at its closing quote");
     ( "enum/invalid_constants",
       "ofpp locates a definition or specifier at its name" );
     ( "enum/missing_constant",
       "ofpp locates a definition or specifier at its name" );
     ( "enum/undef_constant_2",
       "ofpp locates an undefined member at its qualifier" );
-    ("event/bad_id", "ofpp locates a string literal at its closing quote");
-    ("event/bad_throttle", "ofpp locates a string literal at its closing quote");
     ( "event/duplicate_id_explicit",
       "ofpp locates a definition or specifier at its name" );
     ( "event/duplicate_id_implicit",
@@ -210,8 +196,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "interface/duplicate_name",
       "ofpp locates a definition or specifier at its name" );
-    ( "internal_port/bad_priority",
-      "ofpp locates a string literal at its closing quote" );
     ( "internal_port/duplicate",
       "ofpp locates a definition or specifier at its name" );
     ( "internal_port/duplicate_general",
@@ -222,13 +206,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "invalid_symbols/constant_integer_as_qualifier",
       "ofpp locates a member selection at its stem" );
-    ( "numeric_shift/shift_invalid_type_error",
-      "ofpp locates a string literal at its closing quote" );
-    ("param/bad_id", "ofpp locates a string literal at its closing quote");
-    ( "param/bad_save_opcode",
-      "ofpp locates a string literal at its closing quote" );
-    ( "param/bad_set_opcode",
-      "ofpp locates a string literal at its closing quote" );
     ( "param/duplicate_id_explicit",
       "ofpp locates a definition or specifier at its name" );
     ( "param/duplicate_id_implicit",
@@ -251,12 +228,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "port_instance/async_product_recv_passive",
       "ofpp locates a definition or specifier at its name" );
-    ( "port_instance/bad_array_size",
-      "ofpp locates a string literal at its closing quote" );
-    ( "port_instance/bad_priority",
-      "ofpp locates a string literal at its closing quote" );
-    ( "port_instance/bad_priority_product_recv",
-      "ofpp locates a string literal at its closing quote" );
     ( "port_instance/duplicate_command_recv",
       "ofpp locates a definition or specifier at its name" );
     ( "port_instance/duplicate_general",
@@ -305,8 +276,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "record/duplicate_name",
       "ofpp locates a definition or specifier at its name" );
-    ( "record/id_not_numeric",
-      "ofpp locates a string literal at its closing quote" );
     ( "record/missing_ports",
       "ofpp locates a definition or specifier at its name" );
     ( "record/missing_product_recv_port",
@@ -498,12 +467,8 @@ let expected_failures : (string * string) list =
       "ofpp locates a typed guard at its transition" );
     ( "state_machine/types/array_alias_format_not_numeric",
       "ofpp locates a format string at the keyword format" );
-    ( "state_machine/types/array_default_error",
-      "ofpp locates a string literal at its closing quote" );
     ( "state_machine/types/array_format_not_numeric",
       "ofpp locates a format string at the keyword format" );
-    ( "state_machine/types/enum_default_error",
-      "ofpp locates a string literal at its closing quote" );
     ( "state_machine/types/shadowed_error",
       "ofpp locates a definition or specifier at its name" );
     ( "state_machine/types/struct_alias_format_not_numeric",
@@ -512,8 +477,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a struct conversion error at the member" );
     ( "state_machine/types/struct_format_not_numeric",
       "ofpp locates a format string at the keyword format" );
-    ( "state_machine_instance/bad_priority",
-      "ofpp locates a string literal at its closing quote" );
     ( "state_machine_instance/inside_passive",
       "ofpp locates a definition or specifier at its name" );
     ( "state_machine_instance/outside_passive",
@@ -532,8 +495,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a format string at the keyword format" );
     ( "struct/format_too_many_repls",
       "ofpp locates a format string at the keyword format" );
-    ( "struct/size_not_numeric",
-      "ofpp locates a string literal at its closing quote" );
     ("system/duplicate", "ofpp locates a definition or specifier at its name");
     ( "system/not_deployment_topology",
       "ofpp locates a definition or specifier at its name" );
@@ -551,7 +512,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a parameter conflict at the argument kind" );
     ( "template/struct_parameter_bad_concat",
       "ofpp locates a common type error at the element" );
-    ("tlm_channel/bad_id", "ofpp locates a string literal at its closing quote");
     ( "tlm_channel/duplicate_id_explicit",
       "ofpp locates a definition or specifier at its name" );
     ( "tlm_channel/duplicate_id_implicit",
@@ -566,8 +526,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a format string at the keyword format" );
     ( "tlm_channel/format_too_many_repls",
       "ofpp locates a format string at the keyword format" );
-    ( "tlm_channel/limit_not_numeric",
-      "ofpp locates a string literal at its closing quote" );
     ( "tlm_channel/missing_ports",
       "ofpp locates a definition or specifier at its name" );
     ( "tlm_channel/not_displayable",
@@ -588,10 +546,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "tlm_packets/duplicate_set_name",
       "ofpp locates a definition or specifier at its name" );
-    ( "tlm_packets/id_not_numeric",
-      "ofpp locates a string literal at its closing quote" );
-    ( "tlm_packets/level_not_numeric",
-      "ofpp locates a string literal at its closing quote" );
     ( "tlm_packets/not_deployment_topology",
       "ofpp locates a definition or specifier at its name" );
     ( "tlm_packets/shadowed_instance_error",
@@ -605,8 +559,6 @@ let expected_failures : (string * string) list =
     ("top_ports/out_to_out", "ofpp locates a direction error at the target port");
     ( "type/alias_dictionary_not_displayable",
       "ofpp locates a definition or specifier at its name" );
-    ( "type/string_size_not_numeric",
-      "ofpp locates a string literal at its closing quote" );
   ]
 
 (* ── Running ofpp ─────────────────────────────────────────────────── *)
