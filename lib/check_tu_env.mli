@@ -214,6 +214,15 @@ val check_default :
 (** [check_default ~scope env def e] checks that the value of [e] converts to
     the type that [def] defines in [env], as its default. *)
 
+val check_converts :
+  scope:string ->
+  tu_env ->
+  Ast.expr Ast.node ->
+  Ast.type_name Ast.node ->
+  Check_env.diagnostic list
+(** [check_converts ~scope env e tn] checks that the value of [e] converts to
+    the type [tn] in [env]. *)
+
 val check_struct_expr_dupes :
   scope:string -> Ast.expr Ast.node -> Check_env.diagnostic list
 (** [check_struct_expr_dupes ~scope e] checks for duplicate member names in a

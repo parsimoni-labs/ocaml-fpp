@@ -1003,6 +1003,16 @@ let check_default ~scope env def (e : Ast.expr Ast.node) =
         (Fmt.str "cannot convert %a to %s" pp_value_type t what);
     ]
 
+let check_converts ~scope env (e : Ast.expr Ast.node)
+    (tn : Ast.type_name Ast.node) =
+  let t = value_type (fst (eval_expr ~scope env e)) in
+  if converts ~visited:[] env t tn.data then []
+  else
+    [
+      errorf ~sm_name:scope e.loc "cannot convert %a to %a" pp_value_type t
+        Print.pp_type_name tn.data;
+    ]
+
 let check_array_expr ~scope tu_env (e : Ast.expr Ast.node) =
   let _, diags = eval_expr ~scope tu_env e in
   match e.data with

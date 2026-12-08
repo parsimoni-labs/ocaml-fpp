@@ -610,6 +610,41 @@ let check_sm_instance ~scope tu_env (comp : Ast.def_component)
     ]
   else []
 
+(* ── Telemetry limits ─────────────────────────────────────────────── *)
+
+let string_of_limit_kind = function
+  | Ast.Red -> "red"
+  | Orange -> "orange"
+  | Yellow -> "yellow"
+
+(* Each level appears once in [limits]. *)
+let check_duplicate_limits ~scope (limits : Ast.tlm_limit list) =
+  let seen = Hashtbl.create 3 in
+  List.filter_map
+    (fun ((kind : Ast.limit_kind Ast.node), _) ->
+      match Hashtbl.find_opt seen kind.data with
+      | Some (prev : Ast.loc) ->
+          Some
+            (errorf ~sm_name:scope kind.loc
+               "duplicate %s limit (first at %s:%d:%d)"
+               (string_of_limit_kind kind.data)
+               prev.file prev.line prev.col)
+      | None ->
+          Hashtbl.replace seen kind.data kind.loc;
+          None)
+    limits
+
+(* A limit is numeric and converts to the type of its channel. *)
+let check_limits ~scope tu_env (t : Ast.spec_tlm_channel) =
+  check_duplicate_limits ~scope t.low
+  @ check_duplicate_limits ~scope t.high
+  @ List.concat_map
+      (fun (_, e) ->
+        match check_numeric_expr ~scope tu_env e "telemetry limit" with
+        | [] -> check_converts ~scope tu_env e t.type_
+        | diags -> diags)
+      (t.low @ t.high)
+
 (* ── Per-member dispatch ──────────────────────────────────────────── *)
 
 let check_member ~scope tu_env (comp : Ast.def_component) comp_types
@@ -635,9 +670,7 @@ let check_member ~scope tu_env (comp : Ast.def_component) comp_types
       @ (match t.format with
         | Some fmt -> check_format ~scope tu_env fmt [ t.type_ ]
         | None -> [])
-      @ List.concat_map
-          (fun (_, e) -> check_numeric_expr ~scope tu_env e "telemetry limit")
-          (t.low @ t.high)
+      @ check_limits ~scope tu_env t
   | Ast.Spec_port_instance (General g) ->
       check_general_port_spec ~scope tu_env comp g
   | Ast.Spec_port_instance (Special s) ->
