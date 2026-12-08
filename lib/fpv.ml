@@ -1,4 +1,3 @@
-module SSet = Set.Make (String)
 module J = Jsont.Json
 
 let index_of x xs =
@@ -8,12 +7,6 @@ let index_of x xs =
     | _ :: rest -> go (i + 1) rest
   in
   go 0 xs
-
-let connected_instances connections =
-  List.fold_left
-    (fun acc (c : Topology.connection) ->
-      SSet.add c.from.instance (SSet.add c.to_.instance acc))
-    SSet.empty connections
 
 let compute_layers names connections =
   let seen_edge = Hashtbl.create 64 in
@@ -152,10 +145,7 @@ let build_connections_json conn_tuples =
 
 let pp_json ppf (t : Topology.t) =
   let connections = Topology.connections t.env t.members in
-  let connected = connected_instances connections in
-  let instances =
-    List.filter (fun (n, _) -> SSet.mem n connected) (Topology.instances t)
-  in
+  let instances = Topology.connected_instances t connections in
   let names = List.map fst instances in
   let layer_of = compute_layers names connections in
   let max_layer =

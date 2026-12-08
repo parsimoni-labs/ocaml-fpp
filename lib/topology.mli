@@ -126,6 +126,11 @@ val connection_errors :
     connection with no match or several, numbers that differ or are taken, no
     number left. *)
 
+val connected_instances :
+  t -> connection list -> (string * Ast.def_component) list
+(** [connected_instances t conns] is the instances of [t], as {!instances}, that
+    a connection of [conns] goes from or to. *)
+
 (** {1:queues Message queues} *)
 
 (** The type for kinds of asynchronous inputs. *)

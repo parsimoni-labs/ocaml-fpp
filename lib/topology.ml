@@ -156,7 +156,7 @@ let pp ppf t =
     Fmt.(list ~sep:nop instance)
     (instance_names t.members)
 
-let connected_instances members =
+let connection_ends members =
   let name (p : Ast.port_instance_id Ast.node) =
     Ast.string_of_qual_ident p.data.component.data
   in
@@ -396,8 +396,7 @@ let instance_env ctx members own =
             components = SMap.add full comp env.components;
           })
     { ctx.root with instances = SMap.empty }
-    (instance_names members |> List.map fst
-    |> List.append (connected_instances own))
+    (instance_names members |> List.map fst |> List.append (connection_ends own))
 
 let rec expand ctx full env (topo : Ast.def_topology) =
   match Hashtbl.find_opt ctx.expanded full with
@@ -953,6 +952,12 @@ let numbered env members =
 
 let connections env members = fst (numbered env members)
 let connection_errors env members = snd (numbered env members)
+
+let connected_instances t conns =
+  let connected (name, _) =
+    List.exists (fun c -> c.from.instance = name || c.to_.instance = name) conns
+  in
+  List.filter connected (instances t)
 
 type async_kind = Port | Command | Internal | State_machine
 
