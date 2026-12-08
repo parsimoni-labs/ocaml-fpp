@@ -55,9 +55,6 @@ let expected_failures =
     ("event/ref_params", ref_params);
     ("event/not_displayable", displayable);
     ("param/not_displayable", displayable);
-    ("tlm_channel/bad_limit_type", "limit not converted to the channel type");
-    ("tlm_channel/duplicate_limit_high", "duplicate limit not detected");
-    ("tlm_channel/duplicate_limit_low", "duplicate limit not detected");
     ("param/bad_default", "default not converted to the param type");
     ("container/priority_negative", "container priority not range-checked");
     ("enum/undef_constant_2", "use of an undefined enum constant not reported");

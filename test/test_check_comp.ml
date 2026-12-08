@@ -128,6 +128,24 @@ let test_event_throttle_ranges () =
     (event "throttle 10 every { useconds = 1000000 }");
   expect_error ~substr:"seconds" (event "throttle 10 every { seconds = -1 }")
 
+(* Each level of limit appears once in a specifier, and each limit converts
+   to the type of the channel. *)
+let test_telemetry_limits () =
+  let channel spec =
+    Fmt.str {| passive component C { telemetry T: %s } |} spec
+  in
+  expect_error ~substr:"duplicate red limit"
+    (channel "U32 high { red 10, red 11 }");
+  expect_error ~substr:"cannot convert Integer to bool"
+    (channel "bool low { red 0 }");
+  expect_error ~substr:"cannot convert Integer to B"
+    {|
+    passive component C {
+      type B = bool
+      telemetry T: B low { yellow 1 }
+    }
+  |}
+
 (* ── Undefined type in component ─────────────────────────────────────── *)
 
 let test_undefined_type () =
@@ -359,6 +377,7 @@ let suite =
       Alcotest.test_case "event_format_types" `Quick test_event_format_types;
       Alcotest.test_case "event_throttle_ranges" `Quick
         test_event_throttle_ranges;
+      Alcotest.test_case "telemetry_limits" `Quick test_telemetry_limits;
       Alcotest.test_case "undefined_type" `Quick test_undefined_type;
       Alcotest.test_case "duplicate_command_opcode" `Quick
         test_duplicate_command_opcode;
