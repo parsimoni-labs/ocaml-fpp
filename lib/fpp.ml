@@ -221,107 +221,27 @@ let rec collect f members =
           | _ -> []))
     members
 
-let modules tu =
-  List.filter_map
-    (fun ann ->
-      match unannotate_node ann with Ast.Def_module m -> Some m | _ -> None)
-    tu.Ast.tu_members
-
 let components tu =
   collect
     (function Ast.Def_component c -> Some c | _ -> None)
     tu.Ast.tu_members
 
-let rec collect_with_ns f ?(ns = []) members =
-  List.concat_map
-    (fun ann ->
-      match f ns (unannotate_node ann) with
-      | Some x -> [ x ]
-      | None -> (
-          match unannotate_node ann with
-          | Ast.Def_module m ->
-              let ns = ns @ [ m.Ast.name.data ] in
-              collect_with_ns f ~ns m.Ast.members
-          | _ -> []))
-    members
-
-let components_with_namespace tu =
-  collect_with_ns
-    (fun ns -> function Ast.Def_component c -> Some (ns, c) | _ -> None)
-    tu.Ast.tu_members
-
-let component_namespace tu (comp : Ast.def_component) =
-  let pairs = components_with_namespace tu in
-  match
-    List.find_opt
-      (fun (_, (c : Ast.def_component)) -> c.Ast.name.data = comp.Ast.name.data)
-      pairs
-  with
-  | Some (ns, _) -> String.concat "::" ns
-  | None -> ""
-
-let require_components tu =
-  match components tu with
-  | [] ->
-      raise
-        (Parse_error
-           {
-             msg =
-               "No component definition found. FPP components are defined with:\n\
-               \  active component Name { ... }\n\
-               \  passive component Name { ... }\n\
-               \  queued component Name { ... }\n\
-                Make sure your .fpp file contains a component definition.";
-             file = "<input>";
-             line = 0;
-             col = 0;
-           })
-  | comps -> comps
-
-let component ?name tu =
-  let comps = require_components tu in
-  match name with
-  | Some n -> (
-      match
-        List.find_opt (fun (c : Ast.def_component) -> c.Ast.name.data = n) comps
-      with
-      | Some c -> c
-      | None ->
-          let names =
-            List.map (fun (c : Ast.def_component) -> c.Ast.name.data) comps
-          in
-          raise
-            (Parse_error
-               {
-                 msg =
-                   Fmt.str "Component '%s' not found. Available: %s" n
-                     (String.concat ", " names);
-                 file = "<input>";
-                 line = 0;
-                 col = 0;
-               }))
-  | None -> (
-      match comps with
-      | [ c ] -> c
-      | _ ->
-          let names =
-            List.map (fun (c : Ast.def_component) -> c.Ast.name.data) comps
-          in
-          raise
-            (Parse_error
-               {
-                 msg =
-                   Fmt.str
-                     "Multiple components found: %s. Pass ~name to choose one."
-                     (String.concat ", " names);
-                 file = "<input>";
-                 line = 0;
-                 col = 0;
-               }))
-
 let topologies tu =
   collect
     (function Ast.Def_topology t -> Some t | _ -> None)
+    tu.Ast.tu_members
+
+let port_defs tu =
+  collect (function Ast.Def_port p -> Some p | _ -> None) tu.Ast.tu_members
+
+let constants tu =
+  collect
+    (function Ast.Def_constant c -> Some c | _ -> None)
+    tu.Ast.tu_members
+
+let state_machines tu =
+  collect
+    (function Ast.Def_state_machine sm -> Some sm | _ -> None)
     tu.Ast.tu_members
 
 type endpoint = Topology.endpoint = {
@@ -366,114 +286,3 @@ type queue = Topology.queue = {
 }
 
 let queues = Topology.queues
-
-let instances tu =
-  collect
-    (function Ast.Def_component_instance i -> Some i | _ -> None)
-    tu.Ast.tu_members
-
-let port_defs tu =
-  collect (function Ast.Def_port p -> Some p | _ -> None) tu.Ast.tu_members
-
-let enums tu =
-  collect (function Ast.Def_enum e -> Some e | _ -> None) tu.Ast.tu_members
-
-let structs tu =
-  collect (function Ast.Def_struct s -> Some s | _ -> None) tu.Ast.tu_members
-
-let constants tu =
-  collect
-    (function Ast.Def_constant c -> Some c | _ -> None)
-    tu.Ast.tu_members
-
-let state_machines tu =
-  collect
-    (function Ast.Def_state_machine sm -> Some sm | _ -> None)
-    tu.Ast.tu_members
-
-(** {1 AST Helpers} *)
-
-let string_of_type = function
-  | Ast.Bool -> "bool"
-  | Ast.Int i -> (
-      match i with
-      | Ast.U8 -> "U8"
-      | Ast.U16 -> "U16"
-      | Ast.U32 -> "U32"
-      | Ast.U64 -> "U64"
-      | Ast.I8 -> "I8"
-      | Ast.I16 -> "I16"
-      | Ast.I32 -> "I32"
-      | Ast.I64 -> "I64")
-  | Ast.Float f -> ( match f with Ast.F32 -> "F32" | Ast.F64 -> "F64")
-  | Ast.String _ -> "string"
-  | Ast.Qual q -> Ast.string_of_qual_ident q.Ast.data
-
-let rec int_of_expr = function
-  | Ast.Literal (Ast.Int s) -> int_of_string_opt s
-  | Ast.Paren { data; _ } -> int_of_expr data
-  | _ -> None
-
-let rec string_of_expr = function
-  | Ast.Literal (Ast.Int s) -> s
-  | Ast.Literal (Ast.Float s) -> s
-  | Ast.Literal (Ast.String s) -> s
-  | Ast.Literal (Ast.Bool b) -> string_of_bool b
-  | Ast.Ident { data; _ } -> data
-  | Ast.Paren { data; _ } -> string_of_expr data
-  | Ast.Unop (Ast.Minus, { data; _ }) -> "-" ^ string_of_expr data
-  | _ -> ""
-
-let string_of_qual_ident = Ast.string_of_qual_ident
-
-(** {1 Component Member Extractors} *)
-
-let filter_comp_members f (comp : Ast.def_component) =
-  List.filter_map (fun (_, m, _) -> f m.Ast.data) comp.Ast.members
-
-let commands comp =
-  filter_comp_members (function Ast.Spec_command c -> Some c | _ -> None) comp
-
-let ports comp =
-  filter_comp_members
-    (function Ast.Spec_port_instance (Ast.General p) -> Some p | _ -> None)
-    comp
-
-let events comp =
-  filter_comp_members (function Ast.Spec_event e -> Some e | _ -> None) comp
-
-let telemetry comp =
-  filter_comp_members
-    (function Ast.Spec_tlm_channel t -> Some t | _ -> None)
-    comp
-
-let params comp =
-  filter_comp_members (function Ast.Spec_param p -> Some p | _ -> None) comp
-
-let is_input = function
-  | Ast.Async_input | Ast.Guarded_input | Ast.Sync_input -> true
-  | Ast.Output -> false
-
-let is_output = function Ast.Output -> true | _ -> false
-
-let component_enums comp =
-  filter_comp_members (function Ast.Def_enum e -> Some e | _ -> None) comp
-
-let enums_with_namespace tu =
-  collect_with_ns
-    (fun ns -> function
-      | Ast.Def_enum e -> Some (ns, e)
-      | Ast.Def_component c ->
-          let comp_ns = ns @ [ c.Ast.name.data ] in
-          (* Return first enum if any; the rest are handled by concat_map *)
-          ignore comp_ns;
-          None
-      | _ -> None)
-    tu.Ast.tu_members
-  @
-  (* Also collect enums inside components *)
-  List.concat_map
-    (fun (ns, (c : Ast.def_component)) ->
-      let comp_ns = ns @ [ c.Ast.name.data ] in
-      List.map (fun e -> (comp_ns, e)) (component_enums c))
-    (components_with_namespace tu)

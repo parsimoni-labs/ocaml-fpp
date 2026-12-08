@@ -464,15 +464,6 @@ let instances t =
 type endpoint = { instance : string; port : string; index : int option }
 type connection = { graph : string; from : endpoint; to_ : endpoint }
 
-let pattern_graphs : Ast.graph_pattern_kind -> string list = function
-  | Command -> [ "Command"; "CommandRegistration"; "CommandResponse" ]
-  | Event -> [ "Events" ]
-  | Health -> [ "Health" ]
-  | Param -> [ "Parameters" ]
-  | Telemetry -> [ "Telemetry" ]
-  | Text_event -> [ "TextEvents" ]
-  | Time -> [ "Time" ]
-
 let ports (comp : Ast.def_component) =
   List.filter_map
     (fun ann ->

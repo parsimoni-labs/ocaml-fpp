@@ -35,7 +35,6 @@ let unnode n = n.data
 
 type 'a annotated = string list * 'a * string list
 
-let annotate ?(pre = []) ?(post = []) x = (pre, x, post)
 let unannotate (_, x, _) = x
 
 (** {1 Identifiers} *)

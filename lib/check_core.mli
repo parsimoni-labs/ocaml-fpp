@@ -33,8 +33,5 @@ val run :
     qualified type name is resolved in the scope [tu_env] of the translation
     unit. *)
 
-val is_builtin_type : string -> bool
-(** [is_builtin_type name] is [true] iff [name] is a built-in FPP type. *)
-
 val expr_ident_refs : Ast.expr Ast.node -> Ast.ident Ast.node list
 (** [expr_ident_refs e] is the identifiers that [e] refers to. *)

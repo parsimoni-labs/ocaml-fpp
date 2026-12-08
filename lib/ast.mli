@@ -45,10 +45,6 @@ type 'a annotated = string list * 'a * string list
 (** The type for values with the lines of their annotation comments, before
     ([@]) and after ([@<]) them. *)
 
-val annotate : ?pre:string list -> ?post:string list -> 'a -> 'a annotated
-(** [annotate ~pre ~post x] is [(pre, x, post)], each list defaulting to [[]].
-*)
-
 val unannotate : 'a annotated -> 'a
 (** [unannotate (_, x, _)] is [x]. *)
 

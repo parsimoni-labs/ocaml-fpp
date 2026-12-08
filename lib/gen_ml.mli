@@ -15,11 +15,6 @@ val target_of_string : string -> target option
 (** [target_of_string s] is the target named [s], case ignored, with ["macosx"]
     or ["macos"] for {!MacOS}, and [None] if there is none. *)
 
-val os_module_of_target : target -> string
-(** [os_module_of_target t] is the OS main module of [t]: ["Unix_os"] for
-    {!Unix} and {!MacOS}, ["Xen_os"] for {!Xen} and {!Qubes}, and ["Solo5_os"]
-    otherwise. *)
-
 (** {1:sm State machines} *)
 
 val pp : Ast.def_state_machine Fmt.t
@@ -56,7 +51,9 @@ val pp_entry_point :
     entry point named [topo_name]. It parses [Mirage_bootvar.argv], sets up
     logging and the random number generator, forces the lazy binding named by
     the first component of the last element of [names], and runs the main loop
-    of [os_module_of_target target]. It formats nothing if [names] is empty. *)
+    of the OS module of [target]: [Unix_os] for {!Unix} and {!MacOS}, [Xen_os]
+    for {!Xen} and {!Qubes}, [Solo5_os] otherwise. It formats nothing if [names]
+    is empty. *)
 
 val pp_topology_module_types : Ast.translation_unit -> Ast.def_topology Fmt.t
 (** [pp_topology_module_types tu] formats [module type X = P] for each instance

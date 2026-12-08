@@ -15,8 +15,10 @@
               sync input port toggle: Toggle
             }|}
 
-    let comp = Fpp.component tu
-    let () = assert (Fpp.Ast.unnode comp.name = "Led")
+    let () =
+      match Fpp.components tu with
+      | [ comp ] -> assert (Fpp.Ast.unnode comp.name = "Led")
+      | _ -> assert false
     ]} *)
 
 module Ast = Ast
@@ -93,36 +95,22 @@ val expand : Ast.translation_unit -> Ast.translation_unit
 
 (** {1:queries Queries} *)
 
-val modules : Ast.translation_unit -> Ast.def_module list
-(** [modules tu] is the top-level module definitions of [tu]. *)
-
 val components : Ast.translation_unit -> Ast.def_component list
 (** [components tu] is the component definitions of [tu] and of its modules. *)
 
-val components_with_namespace :
-  Ast.translation_unit -> (string list * Ast.def_component) list
-(** [components_with_namespace tu] is [(ns, c)] for each component [c] of
-    [components tu], where [ns] is the names of the modules around [c]. *)
-
-val component_namespace : Ast.translation_unit -> Ast.def_component -> string
-(** [component_namespace tu c] is the [::]-separated path of the modules around
-    the first component of [tu] named like [c], or [""] if it is at top level or
-    absent. *)
-
-val require_components : Ast.translation_unit -> Ast.def_component list
-(** [require_components tu] is [components tu].
-
-    @raise Parse_error if [tu] has no component. *)
-
-val component : ?name:string -> Ast.translation_unit -> Ast.def_component
-(** [component ~name tu] is the component of [tu] called [name] or, without
-    [name], its only component.
-
-    @raise Parse_error
-      if [tu] has no component, none called [name], or several and no [name]. *)
-
 val topologies : Ast.translation_unit -> Ast.def_topology list
 (** [topologies tu] is the topology definitions of [tu] and of its modules. *)
+
+val port_defs : Ast.translation_unit -> Ast.def_port list
+(** [port_defs tu] is the port definitions of [tu] and of its modules. *)
+
+val constants : Ast.translation_unit -> Ast.def_constant list
+(** [constants tu] is the constant definitions of [tu] and of its modules, not
+    those inside a component. *)
+
+val state_machines : Ast.translation_unit -> Ast.def_state_machine list
+(** [state_machines tu] is the state machine definitions of [tu] and of its
+    modules, not those inside a component. *)
 
 (** {2:flatten Flattened topologies} *)
 
@@ -185,76 +173,3 @@ val queues : Ast.translation_unit -> (string * queue list) list
 (** [queues tu] is each topology of [tu], by full name, with the queue of each
     active or queued instance once the topology is expanded, as {!flatten}
     expands it. Sizes, priorities and queue sizes are evaluated. *)
-
-val instances : Ast.translation_unit -> Ast.def_component_instance list
-(** [instances tu] is the component instance definitions of [tu] and of its
-    modules. *)
-
-val port_defs : Ast.translation_unit -> Ast.def_port list
-(** [port_defs tu] is the port definitions of [tu] and of its modules. *)
-
-val enums : Ast.translation_unit -> Ast.def_enum list
-(** [enums tu] is the enum definitions of [tu] and of its modules, not those
-    inside a component; see {!enums_with_namespace}. *)
-
-val structs : Ast.translation_unit -> Ast.def_struct list
-(** [structs tu] is the struct definitions of [tu] and of its modules, not those
-    inside a component. *)
-
-val constants : Ast.translation_unit -> Ast.def_constant list
-(** [constants tu] is the constant definitions of [tu] and of its modules, not
-    those inside a component. *)
-
-val state_machines : Ast.translation_unit -> Ast.def_state_machine list
-(** [state_machines tu] is the state machine definitions of [tu] and of its
-    modules, not those inside a component. *)
-
-(** {1:helpers Expressions and types} *)
-
-val string_of_type : Ast.type_name -> string
-(** [string_of_type t] is the FPP name of [t], without the size of a string
-    type. *)
-
-val int_of_expr : Ast.expr -> int option
-(** [int_of_expr e] is the value of [e] when [e] is an integer literal, possibly
-    parenthesised, and [None] otherwise. *)
-
-val string_of_expr : Ast.expr -> string
-(** [string_of_expr e] is the source text of [e] when [e] is a literal, an
-    identifier, a negation or a parenthesised expression of these, and [""]
-    otherwise. *)
-
-val string_of_qual_ident : Ast.qual_ident -> string
-(** [string_of_qual_ident q] is [Ast.string_of_qual_ident q]. *)
-
-(** {1:members Component members} *)
-
-val commands : Ast.def_component -> Ast.spec_command list
-(** [commands c] is the commands of component [c]. *)
-
-val ports : Ast.def_component -> Ast.port_instance_general list
-(** [ports c] is the general port instances of component [c]. *)
-
-val events : Ast.def_component -> Ast.spec_event list
-(** [events c] is the events of component [c]. *)
-
-val telemetry : Ast.def_component -> Ast.spec_tlm_channel list
-(** [telemetry c] is the telemetry channels of component [c]. *)
-
-val params : Ast.def_component -> Ast.spec_param list
-(** [params c] is the parameters of component [c]. *)
-
-val is_input : Ast.general_port_kind -> bool
-(** [is_input k] is [true] iff [k] is an input port kind. *)
-
-val is_output : Ast.general_port_kind -> bool
-(** [is_output k] is [true] iff [k] is [Output]. *)
-
-val component_enums : Ast.def_component -> Ast.def_enum list
-(** [component_enums c] is the enums defined in component [c]. *)
-
-val enums_with_namespace :
-  Ast.translation_unit -> (string list * Ast.def_enum) list
-(** [enums_with_namespace tu] is [(ns, e)] for each enum [e] of [tu], of its
-    modules and of its components, where [ns] is the names of the modules and
-    the component around [e]. *)

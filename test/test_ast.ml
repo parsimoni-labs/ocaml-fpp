@@ -20,14 +20,9 @@ let test_qual_ident_roundtrip () =
   Alcotest.(check string) "second" "B" (Ast.unnode (List.nth ids' 1));
   Alcotest.(check string) "third" "C" (Ast.unnode (List.nth ids' 2))
 
-let test_annotate () =
-  let x = Ast.annotate ~pre:[ "doc" ] ~post:[ "end" ] 42 in
-  Alcotest.(check int) "value" 42 (Ast.unannotate x)
-
 let suite =
   ( "ast",
     [
       Alcotest.test_case "string_of_qual_ident" `Quick test_qual_ident_to_string;
       Alcotest.test_case "qual_ident_roundtrip" `Quick test_qual_ident_roundtrip;
-      Alcotest.test_case "annotate" `Quick test_annotate;
     ] )

@@ -56,16 +56,9 @@ type tu_env = {
 }
 (** The type for symbol environments of a translation unit. *)
 
-val empty_tu_env : tu_env
-(** [empty_tu_env] is the environment that defines no symbol. *)
-
 val build_tu_env : Ast.module_member Ast.node Ast.annotated list -> tu_env
 (** [build_tu_env members] walks all module members and builds a symbol
     environment recording every definition with its kind and location. *)
-
-val overlay_env : parent:tu_env -> child:tu_env -> tu_env
-(** [overlay_env ~parent ~child] merges [child]'s bindings on top of [parent],
-    so that unqualified lookups find module-local names first. *)
 
 val defs :
   ('a -> Ast.module_member option) ->
@@ -262,18 +255,6 @@ val is_integer_type_resolved : tu_env -> Ast.type_name Ast.node -> bool
     type, following type aliases. *)
 
 (** {1:format Format strings} *)
-
-(** The type for replacement fields of format strings. *)
-type format_field =
-  | Default  (** [{}], for any type. *)
-  | Integer  (** [{c}], [{d}], [{x}] or [{o}], for an integer type. *)
-  | Rational of int option
-      (** [{e}], [{f}] or [{g}], for a floating-point type, with an optional
-          precision. *)
-
-val format_fields : string -> (format_field list, string) result
-(** [format_fields s] is the replacement fields of the format string [s], in
-    order, or why [s] is not a format string. [{{] and [}}] stand for braces. *)
 
 val check_format :
   scope:string ->

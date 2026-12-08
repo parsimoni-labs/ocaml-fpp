@@ -78,10 +78,6 @@ type endpoint = { instance : string; port : string; index : int option }
 type connection = { graph : string; from : endpoint; to_ : endpoint }
 (** A connection, in the graph [graph]. *)
 
-val pattern_graphs : Ast.graph_pattern_kind -> string list
-(** [pattern_graphs k] is the names of the graphs that a pattern of kind [k]
-    makes, as [fpp-to-layout] names them: ["Command"], ["Events"], ... *)
-
 val connections :
   Check_tu_env.tu_env ->
   Ast.topology_member Ast.node Ast.annotated list ->

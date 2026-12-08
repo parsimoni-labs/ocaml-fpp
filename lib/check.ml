@@ -36,17 +36,6 @@ let analysis_of_string = function
   | "sync_cycle" | "syn" -> Some Sync_cycle
   | _ -> None
 
-let analyses =
-  [
-    "coverage";
-    "liveness";
-    "unused";
-    "shadowing";
-    "deadlock";
-    "unconnected";
-    "sync_cycle";
-  ]
-
 (* ── Error helpers ──────────────────────────────────────────────────── *)
 
 let err_unknown_analysis name = Fmt.error "unknown analysis '%s'" name

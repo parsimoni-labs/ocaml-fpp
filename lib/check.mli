@@ -35,16 +35,8 @@ type analysis =
 val all_analyses : analysis list
 (** [all_analyses] is every analysis, in declaration order. *)
 
-val analysis_of_string : string -> analysis option
-(** [analysis_of_string s] is the analysis named [s], by its full name
-    (["coverage"]) or its three-letter abbreviation (["cov"]), and [None] if
-    there is none. *)
-
 val string_of_analysis : analysis -> string
 (** [string_of_analysis a] is the full name of [a]. *)
-
-val analyses : string list
-(** [analyses] is [List.map string_of_analysis all_analyses]. *)
 
 (** {1:levels Levels} *)
 
