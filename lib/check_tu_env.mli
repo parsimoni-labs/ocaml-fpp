@@ -221,15 +221,8 @@ val check_struct_expr_dupes :
 
 (** {1:helpers Type helpers} *)
 
-val is_numeric_type : Ast.type_name -> bool
-(** [is_numeric_type tn] is [true] if [tn] is a primitive numeric type. *)
-
 val resolve_alias : tu_env -> Ast.type_name -> Ast.type_name
 (** [resolve_alias env tn] is [tn] with type aliases followed. *)
-
-val is_numeric_resolved_tu : tu_env -> Ast.type_name Ast.node -> bool
-(** [is_numeric_resolved_tu env tn] is [true] if [tn] resolves to a numeric type
-    in [env]. *)
 
 val is_integer_type : Ast.type_name -> bool
 (** [is_integer_type tn] is [true] if [tn] is an integer type. *)
@@ -238,30 +231,29 @@ val is_integer_type_resolved : tu_env -> Ast.type_name Ast.node -> bool
 (** [is_integer_type_resolved env tn] is [true] if [tn] resolves to an integer
     type, following type aliases. *)
 
-val is_float_type : Ast.type_name -> bool
-(** [is_float_type tn] is [true] if [tn] is a floating-point type. *)
+(** {1:format Format strings} *)
 
-val is_float_type_resolved : tu_env -> Ast.type_name Ast.node -> bool
-(** [is_float_type_resolved env tn] is [true] if [tn] resolves to a
-    floating-point type, following type aliases. *)
+(** The type for replacement fields of format strings. *)
+type format_field =
+  | Default  (** [{}], for any type. *)
+  | Integer  (** [{c}], [{d}], [{x}] or [{o}], for an integer type. *)
+  | Rational of int option
+      (** [{e}], [{f}] or [{g}], for a floating-point type, with an optional
+          precision. *)
 
-val count_format_repls : string -> int
-(** [count_format_repls s] counts the number of replacement fields in [s]. *)
+val format_fields : string -> (format_field list, string) result
+(** [format_fields s] is the replacement fields of the format string [s], in
+    order, or why [s] is not a format string. [{{] and [}}] stand for braces. *)
 
-(** The kind of a format specifier. *)
-type format_spec_kind =
-  | Default  (** [{}], for any numeric type. *)
-  | Integer  (** [d], [x] or [o]. *)
-  | Float of int option  (** [e], [f] or [g], with an optional precision. *)
-
-val extract_format_spec : string -> format_spec_kind
-(** [extract_format_spec fmt] returns the kind of the first format specifier
-    found in [fmt]. *)
-
-val check_format_string :
-  scope:string -> Ast.loc -> string -> int -> Check_env.diagnostic list
-(** [check_format_string ~scope loc fmt n] validates a format string [fmt]
-    expecting [n] replacements. *)
+val check_format :
+  scope:string ->
+  tu_env ->
+  string Ast.node ->
+  Ast.type_name Ast.node list ->
+  Check_env.diagnostic list
+(** [check_format ~scope env fmt args] checks that the format string [fmt] has
+    one replacement field for each type of [args], in [env], and that each field
+    fits its type. *)
 
 (** {1:lookup Component lookup} *)
 

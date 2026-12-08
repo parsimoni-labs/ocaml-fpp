@@ -399,53 +399,10 @@ let check_type_string_size ~scope tu_env (type_node : Ast.type_name Ast.node) =
       | _ -> [])
   | _ -> []
 
-let check_format_against_type ~scope tu_env fmt_opt type_node desc =
+let check_format_against_type ~scope tu_env fmt_opt type_node =
   match fmt_opt with
   | None -> []
-  | Some (fmt : string Ast.node) -> (
-      check_format_string ~scope fmt.loc fmt.data 1
-      @
-      let spec = extract_format_spec fmt.data in
-      match spec with
-      | Integer ->
-          if
-            (not (is_integer_type type_node.Ast.data))
-            && not (is_integer_type_resolved tu_env type_node)
-          then
-            [
-              error ~sm_name:scope fmt.loc
-                (Fmt.str "format specifier requires integer type for %s" desc);
-            ]
-          else []
-      | Float prec -> (
-          (if
-             (not (is_float_type type_node.Ast.data))
-             && not (is_float_type_resolved tu_env type_node)
-           then
-             [
-               error ~sm_name:scope fmt.loc
-                 (Fmt.str "format specifier requires floating-point type for %s"
-                    desc);
-             ]
-           else [])
-          @
-          match prec with
-          | Some n when n > 100 ->
-              [
-                error ~sm_name:scope fmt.loc
-                  (Fmt.str "precision value %d is out of range" n);
-              ]
-          | _ -> [])
-      | Default ->
-          if
-            (not (is_numeric_type type_node.Ast.data))
-            && not (is_numeric_resolved_tu tu_env type_node)
-          then
-            [
-              error ~sm_name:scope fmt.loc
-                (Fmt.str "format specifier on non-numeric %s" desc);
-            ]
-          else [])
+  | Some fmt -> check_format ~scope tu_env fmt [ type_node ]
 
 (* ── Array definition checks ──────────────────────────────────────── *)
 
@@ -504,9 +461,7 @@ let check_array_def ~scope tu_env (a : Ast.def_array) =
       add [ error ~sm_name:scope a.size.loc "array size too large" ]
   | _ -> ());
   add (check_type_string_size ~scope tu_env a.elt_type);
-  add
-    (check_format_against_type ~scope tu_env a.format a.elt_type
-       (Fmt.str "array '%s'" a.name.data));
+  add (check_format_against_type ~scope tu_env a.format a.elt_type);
   add (check_array_default ~scope tu_env a v);
   List.rev !diags
 
@@ -706,7 +661,6 @@ let check_struct_member ~scope tu_env (m : Ast.struct_type_member) =
   check_type_string_size ~scope tu_env m.type_
   @ check_struct_mem_size ~scope tu_env m
   @ check_format_against_type ~scope tu_env m.format m.type_
-      (Fmt.str "member '%s'" m.name.data)
 
 let check_struct_def ~scope tu_env (s : Ast.def_struct) =
   let member_diags =

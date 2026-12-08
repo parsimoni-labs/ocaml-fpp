@@ -340,19 +340,13 @@ let check_event_spec ~scope tu_env (ev : Ast.spec_event) =
   (match ev.id with
   | Some e -> add_all (check_nonneg_id ~scope tu_env e "event ID")
   | None -> ());
-  let n_params = List.length ev.params in
-  let n_repls = count_format_repls ev.format.data in
-  if n_repls <> n_params then
-    add_all
-      [
-        error ~sm_name:scope ev.format.loc
-          (Fmt.str
-             "event '%s' format string has %d replacement%s but %d parameter%s"
-             ev.name.data n_repls
-             (if n_repls <> 1 then "s" else "")
-             n_params
-             (if n_params <> 1 then "s" else ""));
-      ];
+  add_all
+    (check_format ~scope tu_env ev.format
+       (List.map
+          (fun ann ->
+            let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
+            fp.type_)
+          ev.params));
   (match ev.throttle with
   | Some t -> (
       add_all (check_numeric_expr ~scope tu_env t.count "throttle count");
@@ -597,6 +591,9 @@ let check_member ~scope tu_env (comp : Ast.def_component) comp_types
   | Ast.Spec_tlm_channel t ->
       (match t.id with
         | Some e -> check_nonneg_id ~scope tu_env e "telemetry channel ID"
+        | None -> [])
+      @ (match t.format with
+        | Some fmt -> check_format ~scope tu_env fmt [ t.type_ ]
         | None -> [])
       @ List.concat_map
           (fun (_, e) -> check_numeric_expr ~scope tu_env e "telemetry limit")
@@ -994,15 +991,14 @@ let check_displayable_members ~scope ~tu_members (comp : Ast.def_component) =
 let check_component ~scope ~tu_members tu_env (comp : Ast.def_component) =
   let comp_types, comp_constants = build_comp_types comp in
   let resolved = Topology.resolve_component tu_env comp in
+  let inside = enter_module tu_env comp.name.data in
   check_port_requirements ~scope resolved
   @ List.concat_map
       (fun ann ->
-        check_member ~scope tu_env comp comp_types comp_constants
+        check_member ~scope inside comp comp_types comp_constants
           (Ast.unannotate ann).Ast.data)
       comp.members
-  @ check_all_duplicate_ids ~scope
-      (enter_module tu_env comp.name.data)
-      comp.members
+  @ check_all_duplicate_ids ~scope inside comp.members
   @ check_duplicate_special_ports ~scope comp.members
   @ check_import_constraints ~scope tu_env comp
   @ check_port_matching ~scope tu_env resolved

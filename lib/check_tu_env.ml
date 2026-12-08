@@ -1030,8 +1030,6 @@ let check_struct_expr_dupes ~scope (e : Ast.expr Ast.node) =
 
 (* ── Type helpers ──────────────────────────────────────────────────── *)
 
-let is_numeric_type = function Ast.Int _ | Ast.Float _ -> true | _ -> false
-
 (** Follow type aliases. *)
 let resolve_alias env (tn : Ast.type_name) =
   let rec go visited env (tn : Ast.type_name) =
@@ -1045,106 +1043,81 @@ let resolve_alias env (tn : Ast.type_name) =
   in
   go [] env tn
 
-let is_numeric_resolved_tu _tu_env (tn : Ast.type_name Ast.node) =
-  match tn.data with
-  | Ast.Int _ | Ast.Float _ -> true
-  | Ast.Bool -> true
-  | Ast.Qual _ ->
-      (* Qualified types might alias numeric types; be conservative *)
-      true
-  | _ -> false
-
 let is_integer_type (tn : Ast.type_name) =
   match tn with Ast.Int _ -> true | _ -> false
 
 let is_integer_type_resolved env (tn : Ast.type_name Ast.node) =
   match resolve_alias env tn.data with Ast.Int _ -> true | _ -> false
 
-let is_float_type (tn : Ast.type_name) =
-  match tn with Ast.Float _ -> true | _ -> false
+type format_field = Default | Integer | Rational of int option
 
-let is_float_type_resolved env (tn : Ast.type_name Ast.node) =
-  match resolve_alias env tn.data with Ast.Float _ -> true | _ -> false
-
-let count_format_repls s =
-  let n = ref 0 in
-  let i = ref 0 in
+let format_fields s =
   let len = String.length s in
-  while !i < len do
-    if s.[!i] = '{' then (
-      let j = ref (!i + 1) in
-      while !j < len && s.[!j] <> '}' do
-        incr j
-      done;
-      if !j < len then (
-        incr n;
-        i := !j + 1)
-      else i := len)
-    else incr i
-  done;
-  !n
-
-type format_spec_kind = Default | Integer | Float of int option
-
-let classify_format_spec spec =
-  let len = String.length spec in
-  if len = 0 then Default
-  else
-    let last = spec.[len - 1] in
-    match last with
-    | 'd' | 'x' | 'o' -> Integer
-    | 'e' | 'f' | 'g' ->
-        if len > 1 && spec.[0] = '.' then
-          let prec_str = String.sub spec 1 (len - 2) in
-          match int_of_string_opt prec_str with
-          | Some n -> Float (Some n)
-          | None -> Float None
-        else Float None
-    | _ -> Default
-
-let extract_format_spec fmt =
-  let len = String.length fmt in
-  let rec scan i =
-    if i >= len then Default
-    else if fmt.[i] = '{' then (
-      let j = ref (i + 1) in
-      while !j < len && fmt.[!j] <> '}' do
-        incr j
-      done;
-      if !j >= len then Default
-      else
-        let spec = String.sub fmt (i + 1) (!j - i - 1) in
-        classify_format_spec spec)
-    else scan (i + 1)
+  let rec text i acc =
+    if i >= len then Ok (List.rev acc)
+    else
+      match s.[i] with
+      | '{' when i + 1 < len && s.[i + 1] = '{' -> text (i + 2) acc
+      | '}' when i + 1 < len && s.[i + 1] = '}' -> text (i + 2) acc
+      | '{' -> field (i + 1) acc
+      | '}' -> Error "unmatched '}'"
+      | _ -> text (i + 1) acc
+  and field i acc =
+    match String.index_from_opt s i '}' with
+    | None -> Error "unclosed '{'"
+    | Some j -> (
+        let spec = String.sub s i (j - i) in
+        let rational precision = function
+          | 'e' | 'f' | 'g' -> Ok (Rational precision)
+          | _ -> Error "invalid replacement field"
+        in
+        let f =
+          match spec with
+          | "" -> Ok Default
+          | "c" | "d" | "x" | "o" -> Ok Integer
+          | "e" | "f" | "g" -> Ok (Rational None)
+          | _ when String.length spec >= 3 && spec.[0] = '.' ->
+              let digits = String.sub spec 1 (String.length spec - 2) in
+              let all_digits = String.for_all (fun c -> c >= '0' && c <= '9') in
+              if not (all_digits digits) then Error "invalid replacement field"
+              else
+                let n =
+                  Option.value (int_of_string_opt digits) ~default:max_int
+                in
+                rational (Some n) spec.[String.length spec - 1]
+          | _ -> Error "invalid replacement field"
+        in
+        match f with Ok f -> text (j + 1) (f :: acc) | Error _ as e -> e)
   in
-  scan 0
+  text 0 []
 
-let check_format_string ~scope loc (fmt : string) n_expected =
-  let diags = ref [] in
-  let n_repls = count_format_repls fmt in
-  if n_repls <> n_expected then
-    diags :=
-      error ~sm_name:scope loc
-        (Fmt.str "format string has %d replacement%s but expected %d" n_repls
-           (if n_repls <> 1 then "s" else "")
-           n_expected)
-      :: !diags;
-  let len = String.length fmt in
-  let i = ref 0 in
-  while !i < len do
-    if fmt.[!i] = '{' then (
-      let j = ref (!i + 1) in
-      while !j < len && fmt.[!j] <> '}' do
-        incr j
-      done;
-      if !j >= len then (
-        diags :=
-          error ~sm_name:scope loc "unclosed '{' in format string" :: !diags;
-        i := len)
-      else i := !j + 1)
-    else incr i
-  done;
-  List.rev !diags
+let max_precision = 100
+
+let check_format ~scope env (fmt : string Ast.node) args =
+  let err fmt' =
+    errorf ~sm_name:scope fmt.loc ("invalid format string: " ^^ fmt')
+  in
+  match format_fields fmt.data with
+  | Error msg -> [ err "%s" msg ]
+  | Ok fields when List.length fields < List.length args ->
+      [ err "missing replacement field" ]
+  | Ok fields when List.length fields > List.length args ->
+      [ err "too many replacement fields" ]
+  | Ok fields ->
+      List.concat_map
+        (fun (field, (t : Ast.type_name Ast.node)) ->
+          let name () = Fmt.str "%a" Print.pp_type_name t.data in
+          match (field, resolve_alias env t.data) with
+          | _, Ast.Qual qi
+            when Option.is_none (find env (fun e -> e.types) qi.data) ->
+              []
+          | Default, _ | Integer, Ast.Int _ -> []
+          | Integer, _ -> [ err "%s is not an integer type" (name ()) ]
+          | Rational (Some n), _ when n > max_precision ->
+              [ err "precision value %d is out of range" n ]
+          | Rational _, Ast.Float _ -> []
+          | Rational _, _ -> [ err "%s is not a floating-point type" (name ()) ])
+        (List.combine fields args)
 
 (* ── Component lookup ──────────────────────────────────────────────── *)
 
