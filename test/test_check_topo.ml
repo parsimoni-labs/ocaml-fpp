@@ -418,6 +418,18 @@ let test_port_instance_not_member () =
     }
   |}
 
+(* An internal port is not a port instance, so no topology port names it. *)
+let test_port_internal () =
+  expect_error ~substr:"topology port 'q' cannot point to internal port"
+    {|
+    active component C { internal port i }
+    instance a: C base id 0x100 queue size 10
+    topology T {
+      instance a
+      port q = a.i
+    }
+  |}
+
 (* ── Port numbering (expected numbers from fpp-to-layout) ─────────────── *)
 
 let numbered src =
@@ -722,6 +734,7 @@ let suite =
       Alcotest.test_case "topology_instance" `Quick test_topology_instance;
       Alcotest.test_case "port_instance_not_member" `Quick
         test_port_instance_not_member;
+      Alcotest.test_case "port_internal" `Quick test_port_internal;
       Alcotest.test_case "flatten_topology_instance" `Quick
         test_flatten_topology_instance;
       Alcotest.test_case "numbering_general" `Quick test_numbering_general;

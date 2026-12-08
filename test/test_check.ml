@@ -38,14 +38,7 @@ let run_sh =
 (* ── Expected failures ────────────────────────────────────────────── *)
 
 (** The tests ofpp gets wrong, with the reason. *)
-let expected_failures =
-  [
-    (* ofpp cannot parse the input *)
-    (* ofpp accepts the input *)
-    ("top_ports/internal_port", "topology port to an internal port accepted");
-    (* ofpp only reports errors that fpp-check does not point at *)
-    (* ofpp reports the error at a line fpp-check does not point at *)
-  ]
+let expected_failures : (string * string) list = []
 
 (* ── Running ofpp ─────────────────────────────────────────────────── *)
 
