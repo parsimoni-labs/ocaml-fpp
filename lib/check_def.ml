@@ -7,16 +7,42 @@
 open Check_env
 open Check_tu_env
 
+(* ── Scopes ────────────────────────────────────────────────────────── *)
+
+(* The scope that [member] opens, its name and its definitions: a module, a
+   component or a state machine. *)
+let sub_scope : Ast.module_member -> _ = function
+  | Ast.Def_module m -> Some (m.name, m.members)
+  | Ast.Def_component c -> Some (c.name, defs component_def c.members)
+  | Ast.Def_state_machine { name; members = Some ms; _ } ->
+      Some (name, defs state_machine_def ms)
+  | _ -> None
+
+(* [in_scopes f ~scope tu_env members] is [f] applied to [members] and to the
+   definitions of each scope nested in them, in the environment of that
+   scope. *)
+let rec in_scopes f ~scope tu_env members =
+  f ~scope tu_env members
+  @ List.concat_map
+      (fun ann ->
+        match sub_scope (Ast.unannotate ann).Ast.data with
+        | Some ((id : Ast.ident Ast.node), members) ->
+            in_scopes f
+              ~scope:(scope ^ "." ^ id.data)
+              (enter_module tu_env id.data)
+              members
+        | None -> [])
+      members
+
 (* ── Expression checks for constant definitions ────────────────────── *)
 
-let rec check_constant_exprs ~scope tu_env members =
+let check_constant_exprs ~scope tu_env members =
   List.concat_map
     (fun ann ->
       let n = Ast.unannotate ann in
       match n.Ast.data with
       | Ast.Def_constant c ->
-          check_expr ~scope tu_env c.value
-          @ check_array_expr ~scope tu_env c.value
+          check_array_expr ~scope tu_env c.value
           @ check_struct_expr_dupes ~scope c.value
       | Ast.Def_array a ->
           let size_diags = check_expr ~scope tu_env a.size in
@@ -44,9 +70,6 @@ let rec check_constant_exprs ~scope tu_env members =
           | Some e ->
               check_expr ~scope tu_env e @ check_struct_expr_dupes ~scope e
           | None -> [])
-      | Ast.Def_module m ->
-          let sub = enter_module tu_env m.name.data in
-          check_constant_exprs ~scope:(scope ^ "." ^ m.name.data) sub m.members
       | _ -> [])
     members
 
@@ -737,7 +760,7 @@ let check_enum_array_default ~scope members (a : Ast.def_array) =
 
 (* ── TU-level definition checks ──────────────────────────────────── *)
 
-let rec check_definitions ~scope tu_env members =
+let check_definitions ~scope tu_env members =
   List.concat_map
     (fun ann ->
       let n = Ast.unannotate ann in
@@ -747,9 +770,6 @@ let rec check_definitions ~scope tu_env members =
           @ check_enum_array_default ~scope members a
       | Ast.Def_enum e -> check_enum_def ~scope tu_env e
       | Ast.Def_struct s -> check_struct_def ~scope tu_env s
-      | Ast.Def_module m ->
-          let sub = enter_module tu_env m.name.data in
-          check_definitions ~scope:(scope ^ "." ^ m.name.data) sub m.members
       | _ -> [])
     members
 
@@ -799,10 +819,10 @@ let rec check_displayable_defs ~scope defs =
 (* ── Entry point ───────────────────────────────────────────────────── *)
 
 let run ~scope tu_env members =
-  let exprs = check_constant_exprs ~scope tu_env members in
+  let exprs = in_scopes check_constant_exprs ~scope tu_env members in
   let undef = check_undef_constants ~scope ~root_env:tu_env tu_env members in
   let spec_locs = check_spec_locs ~scope tu_env members in
-  let defs = check_definitions ~scope tu_env members in
+  let defs = in_scopes check_definitions ~scope tu_env members in
   let type_defs = check_type_def ~scope tu_env members in
   let displayable = check_displayable_defs ~scope (module_defs members) in
   exprs @ undef @ spec_locs @ defs @ type_defs @ displayable

@@ -492,62 +492,6 @@ let undef_constant_refs ~sm_name env members =
 
 (* ── Type safety ────────────────────────────────────────────────────── *)
 
-let is_numeric_type = function Ast.Int _ | Ast.Float _ -> true | _ -> false
-
-let is_string_default (e : Ast.expr Ast.node) =
-  match e.data with Ast.Literal (Ast.String _) -> true | _ -> false
-
-(* The fields of a struct default value are fields of the struct. *)
-let validate_struct_default ~sm_name (s : Ast.def_struct) =
-  match s.default with
-  | Some ({ data = Ast.Struct ms; _ } as e) ->
-      let defined =
-        List.map
-          (fun ann ->
-            let (m : Ast.struct_type_member) = (Ast.unannotate ann).Ast.data in
-            m.name.data)
-          s.members
-      in
-      let provided =
-        List.map (fun (m : Ast.struct_member Ast.node) -> m.data.name.data) ms
-      in
-      let extra =
-        List.filter (fun name -> not (List.mem name defined)) provided
-      in
-      if extra <> [] then
-        [
-          error ~sm_name e.loc
-            (Fmt.str "default value has fields not in struct '%s'" s.name.data);
-        ]
-      else []
-  | _ -> []
-
-let validate_defaults ~sm_name members =
-  List.concat_map
-    (fun (ann : Ast.state_machine_member Ast.node Ast.annotated) ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_array a -> (
-          match a.default with
-          | Some e when is_string_default e ->
-              if is_numeric_type a.elt_type.data then
-                [
-                  error ~sm_name e.loc
-                    (Fmt.str "cannot convert string to array '%s'" a.name.data);
-                ]
-              else []
-          | _ -> [])
-      | Ast.Def_enum e -> (
-          match e.default with
-          | Some d when is_string_default d ->
-              [
-                error ~sm_name d.loc
-                  (Fmt.str "cannot convert string to enum '%s'" e.name.data);
-              ]
-          | _ -> [])
-      | Ast.Def_struct s -> validate_struct_default ~sm_name s
-      | _ -> [])
-    members
-
 (** [resolve_type ~tu_env env tn] is [tn] with the type aliases followed,
     stopping at a cycle: those of [env] for a name, those of the translation
     unit [tu_env] for a qualified name. *)
@@ -564,51 +508,6 @@ let resolve_type ~tu_env env (tn : Ast.type_name Ast.node) =
     | _ -> tn
   in
   go [] tn
-
-let is_numeric_resolved ~tu_env env tn =
-  let resolved = resolve_type ~tu_env env tn in
-  match resolved.data with
-  | Ast.Int _ | Ast.Float _ -> true
-  | Ast.Bool -> true
-  | _ -> false
-
-let validate_formats ~sm_name ~tu_env env members =
-  List.concat_map
-    (fun (ann : Ast.state_machine_member Ast.node Ast.annotated) ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_array a -> (
-          match a.format with
-          | Some fmt ->
-              if not (is_numeric_resolved ~tu_env env a.elt_type) then
-                [
-                  error ~sm_name fmt.loc
-                    (Fmt.str
-                       "invalid format: element type of array '%s' is not \
-                        numeric"
-                       a.name.data);
-                ]
-              else []
-          | None -> [])
-      | Ast.Def_struct s ->
-          List.concat_map
-            (fun ann ->
-              let (m : Ast.struct_type_member) =
-                (Ast.unannotate ann).Ast.data
-              in
-              match m.format with
-              | Some fmt ->
-                  if not (is_numeric_resolved ~tu_env env m.type_) then
-                    [
-                      error ~sm_name fmt.loc
-                        (Fmt.str
-                           "invalid format: type of member '%s' is not numeric"
-                           m.name.data);
-                    ]
-                  else []
-              | None -> [])
-            s.members
-      | _ -> [])
-    members
 
 (* ── Initial transition scope validation ────────────────────────────── *)
 
@@ -1039,8 +938,6 @@ let run ~sm_name ~sm_loc ~tu_env env members =
   let cycles = choice_cycles ~sm_name members in
   let undef_types = undef_type_refs ~sm_name ~tu_env env members in
   let undef_consts = undef_constant_refs ~sm_name env members in
-  let defaults = validate_defaults ~sm_name members in
-  let formats = validate_formats ~sm_name ~tu_env env members in
   let names = sm_names members in
   let scope =
     validate_sm_initial_scope ~sm_name members
@@ -1054,5 +951,4 @@ let run ~sm_name ~sm_loc ~tu_env env members =
   in
   let typed = typed_element_checks ~sm_name ~tu_env env members in
   dup_names @ state_dup_names @ initial @ state_initial @ undef @ dup_signals
-  @ reachability @ cycles @ undef_types @ undef_consts @ defaults @ formats
-  @ scope @ typed
+  @ reachability @ cycles @ undef_types @ undef_consts @ scope @ typed

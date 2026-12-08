@@ -419,11 +419,6 @@ let check_general_port_spec ~scope tu_env (comp : Ast.def_component)
 
 (* ── Component type definition checks ─────────────────────────────── *)
 
-let qual_ident_name (qi : Ast.qual_ident) =
-  match qi with
-  | Ast.Unqualified id -> id.data
-  | _ -> Ast.string_of_qual_ident qi
-
 let check_undef_refs ~scope tu_env comp_types comp_constants
     (e : Ast.expr Ast.node) =
   let ids = Check_core.expr_ident_refs e in
@@ -441,47 +436,11 @@ let check_undef_refs ~scope tu_env comp_types comp_constants
       else [])
     ids
 
-let check_array_def ~scope tu_env comp_types comp_constants (a : Ast.def_array)
-    =
-  let diags = ref [] in
-  let add_all ds = diags := List.rev_append ds !diags in
-  (match a.format with
-  | Some fmt ->
-      if not (is_numeric_type a.elt_type.data) then
-        let is_alias_numeric =
-          match a.elt_type.data with
-          | Ast.Qual qi -> (
-              let name = qual_ident_name qi.data in
-              match Hashtbl.mem comp_types name with
-              | true -> false
-              | false -> false)
-          | _ -> false
-        in
-        if not is_alias_numeric then
-          add_all
-            [
-              error ~sm_name:scope fmt.loc
-                (Fmt.str "format specifier on non-numeric array '%s'"
-                   a.name.data);
-            ]
-  | None -> ());
-  (match a.default with
-  | Some e ->
-      add_all (check_expr ~scope tu_env e);
-      let v, _ = eval_expr ~scope tu_env e in
-      (match v with
-      | String _ ->
-          add_all
-            [
-              error ~sm_name:scope e.loc
-                (Fmt.str
-                   "array '%s' default must be an array expression, got string"
-                   a.name.data);
-            ]
-      | _ -> ());
-      add_all (check_undef_refs ~scope tu_env comp_types comp_constants e)
-  | None -> ());
-  List.rev !diags
+(* The undefined names of the default of a definition of a component. Its
+   other checks are those of the definitions of any scope, in {!Check_def}. *)
+let check_default_refs ~scope tu_env comp_types comp_constants = function
+  | Some e -> check_undef_refs ~scope tu_env comp_types comp_constants e
+  | None -> []
 
 let check_enum_def ~scope tu_env comp_types comp_constants (e : Ast.def_enum) =
   let diags = ref [] in
@@ -511,66 +470,6 @@ let check_enum_def ~scope tu_env comp_types comp_constants (e : Ast.def_enum) =
             ids
       | None -> ())
     e.constants;
-  (match e.default with
-  | Some d -> (
-      add_all (check_expr ~scope tu_env d);
-      let v, _ = eval_expr ~scope tu_env d in
-      match v with
-      | String _ ->
-          add_all
-            [
-              error ~sm_name:scope d.loc
-                "enum default must be a numeric expression";
-            ]
-      | _ -> ())
-  | None -> ());
-  List.rev !diags
-
-let check_struct_def ~scope tu_env comp_types comp_constants
-    (s : Ast.def_struct) =
-  let diags = ref [] in
-  let add_all ds = diags := List.rev_append ds !diags in
-  List.iter
-    (fun ann ->
-      let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
-      match m.format with
-      | Some fmt ->
-          if not (is_numeric_type m.type_.data) then
-            add_all
-              [
-                error ~sm_name:scope fmt.loc
-                  (Fmt.str "format specifier on non-numeric member '%s'"
-                     m.name.data);
-              ]
-      | None -> ())
-    s.members;
-  (match s.default with
-  | Some e ->
-      add_all (check_expr ~scope tu_env e);
-      (match e.data with
-      | Ast.Struct ms ->
-          let known =
-            List.map
-              (fun ann ->
-                let m : Ast.struct_type_member =
-                  (Ast.unannotate ann).Ast.data
-                in
-                m.name.data)
-              s.members
-          in
-          List.iter
-            (fun (m : Ast.struct_member Ast.node) ->
-              if not (List.mem m.data.name.data known) then
-                add_all
-                  [
-                    error ~sm_name:scope m.data.name.loc
-                      (Fmt.str "unknown member '%s' in struct '%s' default"
-                         m.data.name.data s.name.data);
-                  ])
-            ms
-      | _ -> ());
-      add_all (check_undef_refs ~scope tu_env comp_types comp_constants e)
-  | None -> ());
   List.rev !diags
 
 (* ── Special port and constant helpers ────────────────────────────── *)
@@ -752,10 +651,11 @@ let check_member ~scope tu_env (comp : Ast.def_component) comp_types
       | Some e -> check_nonneg_id ~scope tu_env e "record ID"
       | None -> [])
   | Ast.Spec_sm_instance smi -> check_sm_instance ~scope tu_env comp smi
-  | Ast.Def_array a -> check_array_def ~scope tu_env comp_types comp_constants a
+  | Ast.Def_array a ->
+      check_default_refs ~scope tu_env comp_types comp_constants a.default
   | Ast.Def_enum e -> check_enum_def ~scope tu_env comp_types comp_constants e
   | Ast.Def_struct s ->
-      check_struct_def ~scope tu_env comp_types comp_constants s
+      check_default_refs ~scope tu_env comp_types comp_constants s.default
   | Ast.Def_constant c ->
       check_constant_def ~scope tu_env comp_types comp_constants c
   | _ -> []

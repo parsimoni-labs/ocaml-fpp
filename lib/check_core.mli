@@ -15,9 +15,9 @@
     {b Scope.} Initial transitions must target states or choices of the same
     scope. They cannot cross a nesting boundary.
 
-    {b Type safety.} Undefined type and constant references, invalid default
-    values, format specifiers on non-numeric types, and mismatched typed actions
-    and guards in transition contexts.
+    {b Type safety.} Undefined type and constant references, and mismatched
+    typed actions and guards in transition contexts. The definitions of the
+    state machine are checked like those of any scope, by [Check_def].
 
     This module is internal to the [fpp] library. *)
 
