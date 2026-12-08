@@ -547,43 +547,6 @@ let eval_dot_access ~scope expr_loc v field diags =
           ] )
   | _ -> (Unknown, diags)
 
-let eval_subscript_access ~scope arr_val idx_val arr_loc idx_loc diags =
-  match idx_val with
-  | Bool _ | String _ ->
-      ( Unknown,
-        diags
-        @ [
-            error ~sm_name:scope idx_loc
-              "array index must be a numeric expression";
-          ] )
-  | Int n | Enum { value = n; _ } -> (
-      match arr_val with
-      | Array elts ->
-          if n < 0 then
-            ( Unknown,
-              diags
-              @ [
-                  error ~sm_name:scope idx_loc
-                    (Fmt.str "array index %d is negative" n);
-                ] )
-          else if n >= List.length elts then
-            ( Unknown,
-              diags
-              @ [
-                  error ~sm_name:scope idx_loc
-                    (Fmt.str "array index %d is out of bounds (length %d)" n
-                       (List.length elts));
-                ] )
-          else (List.nth elts n, diags)
-      | Struct _ ->
-          ( Unknown,
-            diags
-            @ [
-                error ~sm_name:scope arr_loc "cannot index a struct expression";
-              ] )
-      | _ -> (Unknown, diags))
-  | _ -> (Unknown, diags)
-
 (* The type of a value, as far as the value tells it: [Any] when it cannot. *)
 type value_type =
   | Integer
@@ -676,6 +639,42 @@ let rec value_type = function
   | Struct ms ->
       Struct_type (List.map (fun (name, v) -> (name, value_type v)) ms)
   | Unknown -> Any
+
+(* [a[i]]: the type of the stem is checked before the index. *)
+let eval_subscript_access ~scope arr_val idx_val arr_loc idx_loc diags =
+  match (arr_val, idx_val) with
+  | (Int _ | Float _ | String _ | Bool _ | Enum _ | Struct _), _ ->
+      ( Unknown,
+        diags
+        @ [
+            errorf ~sm_name:scope arr_loc "%a is not an array type"
+              pp_value_type (value_type arr_val);
+          ] )
+  | _, (Bool _ | String _) ->
+      ( Unknown,
+        diags
+        @ [
+            error ~sm_name:scope idx_loc
+              "array index must be a numeric expression";
+          ] )
+  | Array elts, (Int n | Enum { value = n; _ }) ->
+      if n < 0 then
+        ( Unknown,
+          diags
+          @ [
+              error ~sm_name:scope idx_loc
+                (Fmt.str "array index %d is negative" n);
+            ] )
+      else if n >= List.length elts then
+        ( Unknown,
+          diags
+          @ [
+              error ~sm_name:scope idx_loc
+                (Fmt.str "array index %d is out of bounds (length %d)" n
+                   (List.length elts));
+            ] )
+      else (List.nth elts n, diags)
+  | _ -> (Unknown, diags)
 
 (* Whether the type [tn] names in [env] is displayable, so that it has a
    known size: an abstract type, and a type that contains one, is not. A
