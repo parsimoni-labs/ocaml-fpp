@@ -40,15 +40,11 @@ let run_sh =
 
 (** The tests ofpp gets wrong, with the reason. *)
 
-let packet_set = "packet set error not reported at the packet set"
-
 let expected_failures =
   [
     (* ofpp reports the error at a line fpp-check does not point at *)
     ( "template/duplicate_def",
       "definition of an expansion not taken as the redefinition" );
-    ("tlm_packets/channel_neither_used_nor_omitted", packet_set);
-    ("tlm_packets/channel_used_and_omitted", packet_set);
   ]
 
 (* ── Running ofpp ─────────────────────────────────────────────────── *)
