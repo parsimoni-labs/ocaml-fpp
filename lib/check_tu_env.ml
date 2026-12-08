@@ -619,6 +619,32 @@ let rec value_type = function
       Struct_type (List.map (fun (name, v) -> (name, value_type v)) ms)
   | Unknown -> Any
 
+(* Whether the type [tn] names in [env] is displayable, so that it has a
+   known size: an abstract type, and a type that contains one, is not. A
+   type that names nothing is reported elsewhere. *)
+let rec displayable ~visited env (tn : Ast.type_name) =
+  match tn with
+  | Ast.Bool | Ast.Int _ | Ast.Float _ | Ast.String _ -> true
+  | Ast.Qual qi -> (
+      match find env (fun env -> env.types) qi.data with
+      | None -> true
+      | Some (env, def) -> (
+          match def with
+          | Abstract_def -> false
+          | Alias_def t ->
+              List.memq t visited
+              || displayable ~visited:(t :: visited) env t.data
+          | Array_def a -> displayable ~visited env a.elt_type.data
+          | Struct_def s ->
+              List.for_all
+                (fun ann ->
+                  let m : Ast.struct_type_member =
+                    (Ast.unannotate ann).Ast.data
+                  in
+                  displayable ~visited env m.type_.data)
+                s.members
+          | Enum_def _ | States_def -> true))
+
 let eval_visiting = Hashtbl.create 16
 
 (* [n << s] or [n >> s]: integer or enum operands and an amount in [0, 255].
@@ -715,7 +741,15 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
       | Int (I16 | U16) -> (Int 2, [])
       | Int (I32 | U32) | Float F32 -> (Int 4, [])
       | Int (I64 | U64) | Float F64 -> (Int 8, [])
-      | String _ | Qual _ -> (Unknown, []))
+      | String _ -> (Unknown, [])
+      | Qual qi when not (displayable ~visited:[] tu_env t.data) ->
+          ( Unknown,
+            [
+              errorf ~sm_name:scope t.loc
+                "size of type '%s' is not known: it is not displayable"
+                (Ast.string_of_qual_ident qi.data);
+            ] )
+      | Qual _ -> (Unknown, []))
   | Ast.Unop (Ast.Minus, inner) -> (
       let v, diags = eval_expr ~scope tu_env inner in
       match v with
