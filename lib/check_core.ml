@@ -360,19 +360,22 @@ let unreachable ~sm_name members =
 
 (* ── Choice cycle detection ─────────────────────────────────────────── *)
 
-(* The choices are visited in source order, and a cycle is reported at the
-   first of its choices that the visit reaches. *)
+(* The choices are visited in source order, and a cycle is reported once, at
+   the first of its choices that the visit reaches. *)
 let choice_cycles ~sm_name members =
   let names = sm_names members in
   let visited = Hashtbl.create 16 in
   let in_stack = Hashtbl.create 16 in
   let diags = ref [] in
+  let reported = Hashtbl.create 4 in
   let rec dfs name scope (c : Ast.def_choice Ast.node) =
-    if Hashtbl.mem in_stack name then
-      diags :=
-        error ~sm_name c.loc
-          (Fmt.str "choice '%s' is part of a cycle" c.data.name.data)
-        :: !diags
+    if Hashtbl.mem in_stack name then (
+      if not (Hashtbl.mem reported name) then
+        diags :=
+          error ~sm_name c.loc
+            (Fmt.str "choice '%s' is part of a cycle" c.data.name.data)
+          :: !diags;
+      Hashtbl.replace reported name ())
     else if not (Hashtbl.mem visited name) then (
       Hashtbl.replace visited name true;
       Hashtbl.replace in_stack name true;
