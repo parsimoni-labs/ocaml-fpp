@@ -34,28 +34,9 @@ let run_sh =
 
 let expected_failures : (string * string) list =
   [
-    ( "component/struct_default_error",
-      "ofpp locates a struct conversion error at the member" );
     ( "connection_direct/invalid_port_instance",
       "ofpp reports the instance, not the missing port" );
     ("cycle/enum_constant", "ofpp reports an undefined symbol, not the cycle");
-    ( "port_matching/template_mismatched_port_numbers",
-      "ofpp locates a port number mismatch at the connection" );
-    ( "port_numbering/mismatched_port_numbers",
-      "ofpp locates a port number mismatch at the connection" );
-    ( "state_machine/types/struct_default_error",
-      "ofpp locates a struct conversion error at the member" );
-    ( "struct/default_error",
-      "ofpp locates a struct conversion error at the member" );
-    ( "template/interfaces_invalid_port_instance",
-      "ofpp locates an undefined member at its qualifier" );
-    ( "template/interfaces_invalid_port_instance_name",
-      "ofpp locates an undefined member at its qualifier" );
-    ( "template/interfaces_invalid_port_instance_name_aliased",
-      "ofpp locates an undefined member at its qualifier" );
-    ( "template/param_conflict_same_name_group",
-      "ofpp locates a parameter conflict at the argument kind" );
-    ("top_ports/out_to_out", "ofpp locates a direction error at the target port");
   ]
 
 (* ── Running ofpp ─────────────────────────────────────────────────── *)
