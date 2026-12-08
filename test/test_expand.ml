@@ -189,6 +189,35 @@ let test_arguments () =
     (src "(type U32)");
   expect_error ~substr:"undefined template 'U'" "expand U"
 
+(* A copy of a template is at its place in the template, expanded where the
+   expansion is; the members that an expansion lists are where it lists them. *)
+let test_provenance () =
+  let message src =
+    match errors src with
+    | [ d ] -> Fmt.str "%a" Fpp.Check.pp_diagnostic d
+    | ds -> Alcotest.failf "expected one error, got: %s" (format_diags ds)
+  in
+  Alcotest.(check string)
+    "copies"
+    "<string>:2:11, expanded at <string>:6:2: error in SM '<tu>.M': duplicate \
+     definition 'c' (first defined at <string>:2:11, expanded at <string>:5:2)"
+    (message
+       "module template T {\n\
+       \  constant c = 0\n\
+        }\n\
+        module M {\n\
+       \  expand T\n\
+       \  expand T\n\
+        }\n");
+  Alcotest.(check string)
+    "listed members"
+    "<string>:3:36: error in SM '<tu>': duplicate definition 'c' (first \
+     defined at <string>:2:9)"
+    (message
+       "module template T { }\n\
+        constant c = 1\n\
+        expand T { constant d = 0; constant c = 0 }\n")
+
 let suite =
   ( "expand",
     [
@@ -204,4 +233,5 @@ let suite =
       Alcotest.test_case "instance parameter" `Quick test_instance_param;
       Alcotest.test_case "unconnected" `Quick test_unconnected;
       Alcotest.test_case "arguments" `Quick test_arguments;
+      Alcotest.test_case "provenance" `Quick test_provenance;
     ] )
