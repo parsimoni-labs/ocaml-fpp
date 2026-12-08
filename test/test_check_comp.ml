@@ -179,7 +179,16 @@ let test_param_default () =
     passive component C { param P: U32x3 default [ 0, 1 ] }
   |};
   expect_error ~substr:"cannot convert string to U32"
-    {| passive component C { param P: U32 default "a" } |}
+    {| passive component C { param P: U32 default "a" } |};
+  (* fpp-check spells a string type without its size. *)
+  Alcotest.(check (list string))
+    "string type"
+    [ "cannot convert Integer to string" ]
+    (List.filter_map
+       (fun (d : Fpp.Check.diagnostic) ->
+         if msg_contains ~substr:"cannot convert" d.msg then Some d.msg
+         else None)
+       (errors {| passive component C { param P: string size 10 default 1 } |}))
 
 let test_container_priority () =
   expect_error ~substr:"container priority must be non-negative"
