@@ -177,6 +177,12 @@ let test_unconnected () =
         if d.severity = `Warning then Some d.msg else None)
     |> List.sort compare)
 
+let test_unconnected_report () =
+  Alcotest.(check (list (pair string (list string))))
+    "unconnected"
+    [ ("Top", [ "c1.pIn2"; "c1.pOut"; "c2.pIn"; "c2.pIn2" ]) ]
+    (Fpp.Check.unconnected (parse (instance_src "c1")))
+
 let test_arguments () =
   let src args =
     Fmt.str
@@ -271,6 +277,7 @@ let suite =
       Alcotest.test_case "type parameter" `Quick test_type_param;
       Alcotest.test_case "instance parameter" `Quick test_instance_param;
       Alcotest.test_case "unconnected" `Quick test_unconnected;
+      Alcotest.test_case "unconnected_report" `Quick test_unconnected_report;
       Alcotest.test_case "arguments" `Quick test_arguments;
       Alcotest.test_case "provenance" `Quick test_provenance;
       Alcotest.test_case "argument conversion" `Quick test_argument_conversion;

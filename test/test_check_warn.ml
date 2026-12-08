@@ -341,6 +341,33 @@ let test_unconnected_scheduled_active () =
     }
   |}
 
+(* As fpp-check -u: each port with a direction, output ports included, that no
+   connection goes from or to. An internal port has no direction, and naming a
+   port as a port of the topology does not connect it. *)
+let test_unconnected_ports () =
+  Alcotest.(check (list (pair string (list string))))
+    "ports"
+    [ ("T", [ "c.extra"; "c.out2"; "c.pOut" ]) ]
+    (Fpp.Check.unconnected
+       (parse
+          {|
+    port P
+    active component C {
+      output port out: P
+      output port out2: P
+      output port pOut: P
+      sync input port in: P
+      async input port extra: P
+      internal port tick
+    }
+    instance c: C base id 0x100 queue size 10 stack size 1024 priority 1
+    topology T {
+      instance c
+      port p = c.pOut
+      connections G { c.out -> c.in }
+    }
+  |}))
+
 (* ── Warning spec ──────────────────────────────────────────────────── *)
 
 let test_parse_spec_all () =
@@ -501,6 +528,7 @@ let suite =
         test_unconnected_unscheduled_active;
       Alcotest.test_case "unconnected_scheduled_active" `Quick
         test_unconnected_scheduled_active;
+      Alcotest.test_case "unconnected_ports" `Quick test_unconnected_ports;
       Alcotest.test_case "parse_spec_all" `Quick test_parse_spec_all;
       Alcotest.test_case "parse_spec_A" `Quick test_parse_spec_A;
       Alcotest.test_case "parse_spec_disable_all" `Quick

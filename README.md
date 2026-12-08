@@ -105,9 +105,10 @@ The parser is written with Menhir, with no conflicts. The parser and the
 checker run on the `fpp-syntax` and `fpp-check` tests of the nasa/fpp
 release named in `test/upstream/VERSION`. ofpp agrees with a test when it
 reports no error on an input that upstream accepts, and an error at the line
-and column that upstream points at on one it rejects. The tests that ofpp gets wrong
-are listed with the reason in the `expected_failures` of
-`test/test_fpp.ml` and `test/test_check.ml`.
+and column that upstream points at on one it rejects. When a test also
+compares the `fpp-check -u` report of unconnected ports, ofpp must warn about
+the same ports. The tests that ofpp gets wrong are listed with the reason in
+the `expected_failures` of `test/test_fpp.ml` and `test/test_check.ml`.
 
 To move to a new release, run `dune exec -- scripts/sync_upstream.exe
 vX` (`--from CLONE` reads a local nasa/fpp clone instead of GitHub), then
@@ -152,7 +153,7 @@ The warnings come from these analyses:
 | Unused declarations | `unused` | `unu` | an action, a guard or a signal is never used |
 | Transition shadowing | `shadowing` | `sha` | a state handles a signal that an ancestor also handles |
 | Deadlock | `deadlock` | `dea` | a leaf state has no outgoing transition, and no ancestor handles a signal for it |
-| Unconnected ports | `unconnected` | `unc` | a general input port of a topology has no connection, direct or from a pattern |
+| Unconnected ports | `unconnected` | `unc` | a port with a direction of an instance of a topology has no connection, direct or from a pattern, as `fpp-check -u` reports it |
 | Synchronous cycles | `sync_cycle` | `syn` | a cycle of connections goes only to synchronous input ports, which would recurse without bound |
 
 All of them run by default. `--warning` enables or disables them and

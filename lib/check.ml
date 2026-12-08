@@ -319,10 +319,18 @@ let argument_errors tu_env arguments =
       | Expand.Type _ -> [])
     arguments
 
-let run config (tu : Ast.translation_unit) =
+(* [tu] expanded, with its modules merged, and its environment. *)
+let model tu =
   let tu, expansions, arguments = Expand.run tu in
   let tu = { Ast.tu_members = Check_tu_env.merge_modules tu.tu_members } in
-  let tu_env = Check_tu_env.build_tu_env tu.Ast.tu_members in
+  (tu, expansions, arguments, Check_tu_env.build_tu_env tu.Ast.tu_members)
+
+let unconnected tu =
+  let tu, _, _, tu_env = model tu in
+  Check_topo.unconnected tu_env tu.tu_members
+
+let run config (tu : Ast.translation_unit) =
+  let tu, expansions, arguments, tu_env = model tu in
   let type_args =
     List.filter_map
       (function

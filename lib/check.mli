@@ -24,9 +24,9 @@ type analysis =
       (** Deadlock detection: warns when a leaf state has no outgoing transition
           and no ancestor provides a handler. *)
   | Unconnected
-      (** Unconnected ports: warns when a sync or async input port of an
-          instance has no incoming connection, direct or from a pattern, in a
-          topology. *)
+      (** Unconnected ports: warns when a port with a direction of an instance
+          of a topology has no connection, direct or from a pattern, as
+          {!unconnected} reports it. *)
   | Sync_cycle
       (** Synchronous cycles: warns when the connections of a topology form a
           cycle in which every connection targets a synchronous input port,
@@ -110,6 +110,13 @@ val state_machine : config -> Ast.def_state_machine -> diagnostic list
     of each enabled state machine analysis. It is [[]] if [sm] has no body. The
     errors about the whole of [sm] are at its name, since [sm] does not carry
     the location of its definition. *)
+
+val unconnected : Ast.translation_unit -> (string * string list) list
+(** [unconnected tu] is, for each topology of [tu] once its templates are
+    expanded, its full name and its unconnected ports, as [fpp-check -u] writes
+    them: the qualified name of each port with a direction, of an instance of
+    the topology, that no connection, direct or from a pattern, goes from or to.
+    The ports are in alphabetical order. *)
 
 val run : config -> Ast.translation_unit -> diagnostic list
 (** [run config tu] is the diagnostics of [tu] once its templates are expanded

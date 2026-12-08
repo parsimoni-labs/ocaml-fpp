@@ -30,6 +30,15 @@ val check_instance_arg :
     implement [interface]: each port of the interface is a port of the instance
     of the same kind, type and size, as in an [implements] clause. *)
 
+val unconnected :
+  Check_tu_env.tu_env ->
+  Ast.module_member Ast.node Ast.annotated list ->
+  (string * string list) list
+(** [unconnected env members] is the full name of each topology of [members],
+    with the ports that fpp-check [-u] reports as unconnected in it: those with
+    a direction of its instances that no connection, direct or from a pattern,
+    goes from or to. *)
+
 val run :
   scope:string ->
   unconnected:Check_env.level ->

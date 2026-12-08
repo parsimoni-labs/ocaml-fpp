@@ -1166,88 +1166,39 @@ let check_tlm_packet_sets ~scope ~deployment tu_env topo_instances members =
       members
 (* ── Unconnected port detection ─────────────────────────────────────── *)
 
-(** The input ports that something connects to: by a connection, direct or made
-    by a pattern, or by naming them as ports of the topology. *)
-let collect_connected_input_ports tu_env members =
+(** As fpp-check [-u]: the ports with a direction of the instances
+    [topo_instances] of a topology that no connection of [members], direct or
+    from a pattern, goes from or to, by their qualified names, with the location
+    of their instance. *)
+let unconnected_ports tu_env topo_instances members =
   let connected = Hashtbl.create 32 in
   List.iter
     (fun (c : Topology.connection) ->
-      Hashtbl.replace connected (c.to_.instance ^ "." ^ c.to_.port) true)
+      Hashtbl.replace connected (c.from.instance, c.from.port) ();
+      Hashtbl.replace connected (c.to_.instance, c.to_.port) ())
     (Topology.connections tu_env members);
-  List.iter
-    (fun (ann : Ast.topology_member Ast.node Ast.annotated) ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Port { port = p; _ } ->
-          let inst = Ast.string_of_qual_ident p.data.component.data in
-          Hashtbl.replace connected (inst ^ "." ^ p.data.port.data) true
-      | _ -> ())
-    members;
-  connected
-
-let collect_source_instances members =
-  let sources = Hashtbl.create 16 in
-  let collect members =
-    List.iter
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Connection_graph (Direct d) ->
-            List.iter
-              (fun conn_ann ->
-                let conn : Ast.connection =
-                  (Ast.unannotate conn_ann).Ast.data
-                in
-                let from_inst =
-                  Ast.string_of_qual_ident conn.from_port.data.component.data
-                in
-                Hashtbl.replace sources from_inst true)
-              d.graph_connections
-        | _ -> ())
-      members
-  in
-  collect members;
-  sources
-
-let check_unconnected_ports ~scope tu_env topo_instances members =
-  let connected = collect_connected_input_ports tu_env members in
-  let sources = collect_source_instances members in
   Hashtbl.fold
-    (fun inst_name inst_loc acc ->
-      match resolve_instance_comp tu_env inst_name with
+    (fun inst loc acc ->
+      match resolve_instance_comp tu_env inst with
       | None -> acc
       | Some comp ->
-          (* Check whether this instance has any connected input port *)
-          let is_ever_target =
-            List.exists
-              (fun ann ->
-                match (Ast.unannotate ann).Ast.data with
-                | Ast.Spec_port_instance (General g)
-                  when g.kind = Sync_input || g.kind = Async_input
-                       || g.kind = Guarded_input ->
-                    Hashtbl.mem connected (inst_name ^ "." ^ g.name.data)
-                | _ -> false)
-              comp.members
-          in
-          (* Skip instances that are only sources, never targets:
-             they participate via the connection group method name
-             (e.g. start, connect_device) rather than the connect port. *)
-          if (not is_ever_target) && Hashtbl.mem sources inst_name then acc
-          else
-            List.fold_left
-              (fun acc ann ->
-                match (Ast.unannotate ann).Ast.data with
-                | Ast.Spec_port_instance (General g)
-                  when g.kind = Sync_input || g.kind = Async_input
-                       || g.kind = Guarded_input ->
-                    let key = inst_name ^ "." ^ g.name.data in
-                    if not (Hashtbl.mem connected key) then
-                      warningf ~sm_name:scope inst_loc
-                        "input port '%s.%s' has no incoming connection"
-                        inst_name g.name.data
-                      :: acc
-                    else acc
-                | _ -> acc)
-              acc comp.members)
+          List.fold_left
+            (fun acc ann ->
+              match (Ast.unannotate ann).Ast.data with
+              | Ast.Spec_port_instance
+                  (General { name; _ } | Special { name; _ })
+                when not (Hashtbl.mem connected (inst, name.data)) ->
+                  (inst ^ "." ^ name.data, loc) :: acc
+              | _ -> acc)
+            acc comp.members)
     topo_instances []
+  |> List.sort compare
+
+let check_unconnected_ports ~scope tu_env topo_instances members =
+  List.map
+    (fun (port, loc) ->
+      warningf ~sm_name:scope loc "port '%s' is not connected" port)
+    (unconnected_ports tu_env topo_instances members)
 
 (* ── Synchronous cycle detection ──────────────────────────────────── *)
 
@@ -1495,7 +1446,7 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
   in
   let unc =
     Check_env.run_analysis unconnected (fun () ->
-        whole (check_unconnected_ports ~scope))
+        check_unconnected_ports ~scope x.env topo_instances x.members)
   in
   let sync =
     Check_env.run_analysis sync_cycle (fun () ->
@@ -1530,22 +1481,38 @@ let check_one_system ~scope members =
 
 (* ── Entry point ───────────────────────────────────────────────────── *)
 
+(* [check] of each definition of [members] and of their modules, with the
+   scope and the path of its module. *)
+let rec walk check ~scope ~path env members =
+  List.concat_map
+    (fun ann ->
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
+      | Ast.Def_module m ->
+          let name = m.name.data in
+          walk check
+            ~scope:(scope ^ "." ^ name)
+            ~path:(path ^ name ^ ".")
+            (enter_module env name) m.members
+      | def -> check ~scope ~path ~loc:n.loc env def)
+    members
+
+let unconnected tu_env members =
+  let ctx = Topology.ctx tu_env in
+  let topology ~scope:_ ~path ~loc:_ env = function
+    | Ast.Def_topology t ->
+        let full_name = path ^ t.name.data in
+        let x = Topology.expand ctx full_name env t in
+        let ports =
+          unconnected_ports x.env (collect_topo_instances x.members) x.members
+        in
+        [ (full_name, List.map fst ports) ]
+    | _ -> []
+  in
+  walk topology ~scope:"" ~path:"" tu_env members
+
 let run ~scope ~unconnected ~sync_cycle tu_env members =
   let ctx = Topology.ctx tu_env in
-  let rec walk check ~scope ~path env members =
-    List.concat_map
-      (fun ann ->
-        let n = Ast.unannotate ann in
-        match n.Ast.data with
-        | Ast.Def_module m ->
-            let name = m.name.data in
-            walk check
-              ~scope:(scope ^ "." ^ name)
-              ~path:(path ^ name ^ ".")
-              (enter_module env name) m.members
-        | def -> check ~scope ~path ~loc:n.loc env def)
-      members
-  in
   let instance ~scope ~path:_ ~loc env = function
     | Ast.Def_component_instance i -> check_component_instance ~scope ~loc env i
     | _ -> []
