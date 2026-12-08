@@ -137,7 +137,7 @@ Choice cycle
   > }
   > EOF
   $ ofpp check cycle.fpp
-  ✗ cycle.fpp:5:9: error in SM 'M': choice 'C2' is part of a cycle
+  ✗ cycle.fpp:4:9: error in SM 'M': choice 'C1' is part of a cycle
   
   ✗ 1/1 file failed
   [1]

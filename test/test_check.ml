@@ -45,8 +45,6 @@ let packet_set = "packet set error not reported at the packet set"
 let expected_failures =
   [
     (* ofpp reports the error at a line fpp-check does not point at *)
-    ( "state_machine/transition_graph/choice_cycle",
-      "choice cycle not reported at the choice that starts it" );
     ( "interface/async_port_in_passive",
       "async port of an imported interface not reported at the port" );
     ( "template/duplicate_def",
