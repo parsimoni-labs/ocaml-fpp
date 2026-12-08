@@ -1013,6 +1013,8 @@ let check_converts ~scope env (e : Ast.expr Ast.node)
         Print.pp_type_name tn.data;
     ]
 
+let displayable env tn = displayable ~visited:[] env tn
+
 let check_array_expr ~scope tu_env (e : Ast.expr Ast.node) =
   let _, diags = eval_expr ~scope tu_env e in
   match e.data with

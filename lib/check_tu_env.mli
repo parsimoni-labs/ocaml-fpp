@@ -223,6 +223,10 @@ val check_converts :
 (** [check_converts ~scope env e tn] checks that the value of [e] converts to
     the type [tn] in [env]. *)
 
+val displayable : tu_env -> Ast.type_name -> bool
+(** [displayable env tn] is [true] iff the type [tn] of [env] is displayable: no
+    abstract type is part of it. *)
+
 val check_struct_expr_dupes :
   scope:string -> Ast.expr Ast.node -> Check_env.diagnostic list
 (** [check_struct_expr_dupes ~scope e] checks for duplicate member names in a

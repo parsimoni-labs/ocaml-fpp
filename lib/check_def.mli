@@ -12,8 +12,3 @@ val run :
   Check_env.diagnostic list
 (** [run ~scope env members] is the diagnostics of the type and constant
     definitions of [members]. *)
-
-val is_type_displayable :
-  Ast.module_member Ast.node Ast.annotated list -> Ast.type_name -> bool
-(** [is_type_displayable members tn] is [true] iff [tn] is a displayable type in
-    [members]. An abstract type is not displayable. *)

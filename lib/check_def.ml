@@ -262,8 +262,6 @@ let rec displayable defs (tn : Ast.type_name) =
       | Some `Abstract -> false
       | Some (`Types tns) -> List.for_all (displayable defs) tns)
 
-let is_type_displayable members tn = displayable (module_defs members) tn
-
 (* ── spec_loc validation ───────────────────────────────────────────── *)
 
 (* The definition that [qi] names among [members], as [name] gives the name

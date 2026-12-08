@@ -149,6 +149,19 @@ let check_internal_port_params ~scope (ip : Ast.spec_internal_port) =
     ip.params;
   List.rev !diags
 
+(* Commands and events have no ref parameter. *)
+let check_no_ref_params ~scope what (name : Ast.ident Ast.node)
+    (params : Ast.formal_param_list) =
+  List.filter_map
+    (fun ann ->
+      let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
+      if fp.kind = Ref then
+        Some
+          (errorf ~sm_name:scope fp.name.loc
+             "%s '%s' cannot have ref parameters" what name.data)
+      else None)
+    params
+
 let check_command_params ~scope (cmd : Ast.spec_command) =
   let diags = ref [] in
   let seen = Hashtbl.create 4 in
@@ -331,6 +344,7 @@ let check_command_spec ~scope tu_env (comp : Ast.def_component)
                "queue full not allowed on sync/guarded command";
            ]
      | None -> ());
+  add_all (check_no_ref_params ~scope "command" cmd.name cmd.params);
   add_all (check_command_params ~scope cmd);
   List.rev !diags
 
@@ -375,6 +389,7 @@ let check_event_spec ~scope tu_env (ev : Ast.spec_event) =
   (match ev.id with
   | Some e -> add_all (check_nonneg_id ~scope tu_env e "event ID")
   | None -> ());
+  add_all (check_no_ref_params ~scope "event" ev.name ev.params);
   add_all
     (check_format ~scope tu_env ev.format
        (List.map
@@ -1006,62 +1021,43 @@ let check_port_matching ~scope tu_env (comp : Ast.def_component) =
 
 (* ── Displayability checks for component members ─────────────────── *)
 
-let is_displayable_in_comp ~tu_members (comp : Ast.def_component)
-    (tn : Ast.type_name) =
-  match tn with
-  | Ast.Bool | Ast.Int _ | Ast.Float _ | Ast.String _ -> true
-  | Ast.Qual qi ->
-      let name = Ast.string_of_qual_ident qi.data in
-      let is_comp_abstract =
-        List.exists
-          (fun (ann : Ast.component_member Ast.node Ast.annotated) ->
-            match (Ast.unannotate ann).Ast.data with
-            | Ast.Def_abs_type t -> t.name.data = name
-            | _ -> false)
-          comp.members
-      in
-      if is_comp_abstract then false
-      else Check_def.is_type_displayable tu_members tn
+let check_displayable_params ~scope tu_env what (params : Ast.formal_param_list)
+    =
+  List.filter_map
+    (fun ann ->
+      let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
+      if displayable tu_env fp.type_.data then None
+      else
+        Some
+          (errorf ~sm_name:scope fp.name.loc
+             "%s parameter '%s' type is not displayable" what fp.name.data))
+    params
 
-let check_displayable_members ~scope ~tu_members (comp : Ast.def_component) =
+let check_displayable_members ~scope tu_env (comp : Ast.def_component) =
+  let check what (name : Ast.ident Ast.node) (tn : Ast.type_name Ast.node) =
+    if displayable tu_env tn.data then []
+    else
+      [
+        errorf ~sm_name:scope name.loc "%s '%s' type is not displayable" what
+          name.data;
+      ]
+  in
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Spec_command cmd ->
-          List.concat_map
-            (fun ann ->
-              let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
-              if not (is_displayable_in_comp ~tu_members comp fp.type_.data)
-              then
-                [
-                  error ~sm_name:scope fp.name.loc
-                    (Fmt.str "command parameter '%s' type is not displayable"
-                       fp.name.data);
-                ]
-              else [])
-            cmd.params
-      | Ast.Spec_record r ->
-          if not (is_displayable_in_comp ~tu_members comp r.type_.data) then
-            [
-              error ~sm_name:scope r.name.loc
-                (Fmt.str "product record '%s' type is not displayable"
-                   r.name.data);
-            ]
-          else []
-      | Ast.Spec_tlm_channel t ->
-          if not (is_displayable_in_comp ~tu_members comp t.type_.data) then
-            [
-              error ~sm_name:scope t.name.loc
-                (Fmt.str "telemetry channel '%s' type is not displayable"
-                   t.name.data);
-            ]
-          else []
+          check_displayable_params ~scope tu_env "command" cmd.params
+      | Ast.Spec_event ev ->
+          check_displayable_params ~scope tu_env "event" ev.params
+      | Ast.Spec_param p -> check "parameter" p.name p.type_
+      | Ast.Spec_record r -> check "product record" r.name r.type_
+      | Ast.Spec_tlm_channel t -> check "telemetry channel" t.name t.type_
       | _ -> [])
     comp.members
 
 (* ── Component definition check ───────────────────────────────────── *)
 
-let check_component ~scope ~tu_members tu_env (comp : Ast.def_component) =
+let check_component ~scope tu_env (comp : Ast.def_component) =
   let comp_types, comp_constants = build_comp_types comp in
   let resolved = Topology.resolve_component tu_env comp in
   let inside = enter_module tu_env comp.name.data in
@@ -1075,7 +1071,7 @@ let check_component ~scope ~tu_members tu_env (comp : Ast.def_component) =
   @ check_duplicate_special_ports ~scope comp.members
   @ check_import_constraints ~scope tu_env comp
   @ check_port_matching ~scope tu_env resolved
-  @ check_displayable_members ~scope ~tu_members comp
+  @ check_displayable_members ~scope inside comp
 
 (* ── Port definition checks ───────────────────────────────────────── *)
 
@@ -1193,7 +1189,7 @@ let run ~scope tu_env members =
         match (Ast.unannotate ann).Ast.data with
         | Ast.Def_component c ->
             let s = scope ^ "." ^ c.name.data in
-            check_component ~scope:s ~tu_members:members env c
+            check_component ~scope:s env c
         | Ast.Def_module m ->
             let s = scope ^ "." ^ m.name.data in
             let sub = enter_module env m.name.data in
