@@ -50,6 +50,41 @@ Verbose output with a component
   $ ofpp check -v comp.fpp
   ✓ comp.fpp (1 component, 0 state machines, 0 topologies)
 
+Expand include specifiers, relative to the including file
+  $ mkdir -p ports
+  $ cat > ports/ports.fppi <<EOF
+  > port P(a: U32)
+  > EOF
+  $ cat > inc.fpp <<EOF
+  > module M {
+  >   include "ports/ports.fppi"
+  >   passive component C {
+  >     sync input port p: P
+  >   }
+  > }
+  > EOF
+  $ ofpp check -v inc.fpp
+  ✓ inc.fpp (1 component, 0 state machines, 0 topologies)
+  $ ofpp check inc.fpp a.fpp
+  ✓ inc.fpp
+  ✓ a.fpp
+  
+  ✓ 2 files ok
+
+
+Report an include specifier whose file is missing
+  $ cat > inc-missing.fpp <<EOF
+  > module M {
+  >   include "missing.fppi"
+  > }
+  > EOF
+  $ ofpp check inc-missing.fpp
+  ✗ inc-missing.fpp:2:2: ./missing.fppi: No such file or directory
+  
+  ✗ 1/1 file failed
+  [1]
+
+
 Missing file
   $ (r=$(ofpp check nonexistent.fpp 2>&1); rc=$?; printf '%s\n' "$r" | sed "s/'//g"; exit $rc)
   Usage: ofpp check [--help] [OPTION]… FILE…

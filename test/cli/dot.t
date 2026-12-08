@@ -20,6 +20,31 @@ Basic state machine (DOT to stdout)
     "S" -> "S" [label=<<b>s</b>>];
   }
 
+State machine whose body is in an included file
+  $ cat > simple.fppi <<EOF
+  > signal s
+  > initial enter S
+  > state S { on s enter S }
+  > EOF
+  $ cat > simple-inc.fpp <<EOF
+  > state machine M {
+  >   include "simple.fppi"
+  > }
+  > EOF
+  $ ofpp dot simple-inc.fpp
+  digraph "M" {
+    compound=true;
+    rankdir=TB;
+    bgcolor=white;
+    pad="0.4";
+    node [fontname="Helvetica" fontsize=11];
+    edge [fontname="Helvetica" fontsize=9 color="#5f6368" fontcolor="#1a1a2e"];
+    "__init__" [shape=circle width=0.25 fixedsize=true style=filled fillcolor="#1a1a2e" label=""];
+    "S" [shape=box style="rounded,filled" fillcolor="#e8f0fe" color="#4285f4" fontcolor="#1a1a2e" label="S"];
+    "__init__" -> "S";
+    "S" -> "S" [label=<<b>s</b>>];
+  }
+
 Choice with guard and else
   $ cat > choice.fpp <<EOF
   > state machine M {
