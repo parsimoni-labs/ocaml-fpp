@@ -76,22 +76,57 @@ let error_of_pos msg pos =
 
 let parse_error pos msg = raise (Parse_error (error_of_pos msg pos))
 
+(* [path] without its [.] segments and with each [..] cancelling the segment
+   before it, so that two spellings of one file compare equal. *)
+let normalize path =
+  let rec go acc = function
+    | [] -> List.rev acc
+    | ("" | ".") :: rest -> go acc rest
+    | ".." :: rest -> (
+        match acc with
+        | s :: acc when s <> ".." -> go acc rest
+        | _ -> go (".." :: acc) rest)
+    | s :: rest -> go (s :: acc) rest
+  in
+  let segments = go [] (String.split_on_char '/' path) in
+  (if String.starts_with ~prefix:"/" path then "/" else "")
+  ^ String.concat "/" segments
+
+(* The cycle that the inclusion of [key] closes in [stack], the files being
+   included, outermost first. *)
+let include_cycle stack key =
+  let rec from = function
+    | [] -> None
+    | p :: _ as cycle when p = key -> Some (cycle @ [ key ])
+    | _ :: rest -> from rest
+  in
+  from stack
+
 (* Replace [include "file"] by the tokens of the file, whose path is relative to
    the including file. The parser takes its locations from the main [lexbuf], so
    that one is given the positions of each included token. *)
 let including_lexer base_lexer =
-  (* The files being included: path, channel, lexbuf, and the position of the main
-     lexbuf to go back to. *)
+  (* The files being included, innermost first: normalized path, channel,
+     lexbuf, and the position of the main lexbuf to go back to. *)
   let files = ref [] in
+  let root = ref "" in
   let enter main pos name =
+    (match !files with
+    | [] -> root := normalize pos.Lexing.pos_fname
+    | _ :: _ -> ());
     let path = Filename.concat (Filename.dirname pos.Lexing.pos_fname) name in
-    if List.exists (fun (p, _, _, _) -> p = path) !files then
-      parse_error pos (Fmt.str "%s includes itself" name);
+    let key = normalize path in
+    let stack = !root :: List.rev_map (fun (p, _, _, _) -> p) !files in
+    (match include_cycle stack key with
+    | Some cycle ->
+        parse_error pos
+          (Fmt.str "include cycle: %s" (String.concat " includes " cycle))
+    | None -> ());
     let ic = try open_in path with Sys_error e -> parse_error pos e in
     let lexbuf = Lexing.from_channel ic in
     lexbuf.Lexing.lex_curr_p <-
       { lexbuf.Lexing.lex_curr_p with Lexing.pos_fname = path };
-    files := (path, ic, lexbuf, main.Lexing.lex_curr_p) :: !files
+    files := (key, ic, lexbuf, main.Lexing.lex_curr_p) :: !files
   in
   let rec next main =
     let lexbuf =

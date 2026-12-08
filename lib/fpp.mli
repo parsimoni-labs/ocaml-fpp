@@ -76,7 +76,7 @@ val parse_file : ?includes:bool -> string -> Ast.translation_unit
 
     @raise Parse_error
       on a lexical or syntax error, or on an included file that cannot be opened
-      or that includes itself.
+      or that is part of an include cycle.
     @raise Sys_error if [file] cannot be opened. *)
 
 (** {1:queries Queries} *)
