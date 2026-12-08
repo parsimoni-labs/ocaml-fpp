@@ -104,25 +104,66 @@ let add_type_symbol ~path (id : Ast.ident Ast.node) env =
   let env = add_symbol ~path Type id env in
   { env with types = SMap.add id.data (Type, id.loc) env.types }
 
-(** The definitions of the component [c], as members of its scope. *)
-let component_defs (c : Ast.def_component) =
+(** [defs def members] is the definitions that [def] finds in [members]. *)
+let defs def members =
   List.filter_map
-    (fun (pre, (n : Ast.component_member Ast.node), post) ->
-      let def : Ast.module_member option =
-        match n.data with
-        | Def_abs_type t -> Some (Def_abs_type t)
-        | Def_alias_type t -> Some (Def_alias_type t)
-        | Def_array a -> Some (Def_array a)
-        | Def_constant c -> Some (Def_constant c)
-        | Def_enum e -> Some (Def_enum e)
-        | Def_state_machine sm -> Some (Def_state_machine sm)
-        | Def_struct s -> Some (Def_struct s)
-        | _ -> None
-      in
-      Option.map (fun data -> (pre, { n with data }, post)) def)
-    c.members
+    (fun (pre, (n : _ Ast.node), post) ->
+      Option.map (fun data -> (pre, { n with data }, post)) (def n.data))
+    members
+
+let component_def : Ast.component_member -> Ast.module_member option = function
+  | Def_abs_type t -> Some (Def_abs_type t)
+  | Def_alias_type t -> Some (Def_alias_type t)
+  | Def_array a -> Some (Def_array a)
+  | Def_constant c -> Some (Def_constant c)
+  | Def_enum e -> Some (Def_enum e)
+  | Def_state_machine sm -> Some (Def_state_machine sm)
+  | Def_struct s -> Some (Def_struct s)
+  | _ -> None
+
+let state_machine_def : Ast.state_machine_member -> Ast.module_member option =
+  function
+  | Def_abs_type t -> Some (Def_abs_type t)
+  | Def_alias_type t -> Some (Def_alias_type t)
+  | Def_array a -> Some (Def_array a)
+  | Def_constant c -> Some (Def_constant c)
+  | Def_enum e -> Some (Def_enum e)
+  | Def_struct s -> Some (Def_struct s)
+  | _ -> None
+
+let overlay_env ~parent ~child =
+  let u _ _ c = Some c in
+  {
+    (* the same name can be a type here and a port in the enclosing module *)
+    symbols =
+      SMap.union (fun _ p c -> Some (c @ p)) parent.symbols child.symbols;
+    modules = SMap.union u parent.modules child.modules;
+    components = SMap.union u parent.components child.components;
+    port_defs = SMap.union u parent.port_defs child.port_defs;
+    interfaces = SMap.union u parent.interfaces child.interfaces;
+    topologies = SMap.union u parent.topologies child.topologies;
+    instances = SMap.union u parent.instances child.instances;
+    state_machines = SMap.union u parent.state_machines child.state_machines;
+    constants = SMap.union u parent.constants child.constants;
+    types = SMap.union u parent.types child.types;
+    alias_targets = SMap.union u parent.alias_targets child.alias_targets;
+    enums = SMap.union u parent.enums child.enums;
+  }
+
+(** [add_scope name sub env] is [env] where [sub] is the scope [name]. A
+    component and a state machine can share a name, and then their scope. *)
+let add_scope name sub env =
+  let scope = function
+    | None -> Some sub
+    | Some prev -> Some (overlay_env ~parent:prev ~child:sub)
+  in
+  { env with modules = SMap.update name scope env.modules }
 
 let rec build_env ~path members =
+  (* The scope [id] of the definitions [members], in [env]. *)
+  let scope (id : Ast.ident Ast.node) members env =
+    add_scope id.data (build_env ~path:(path ^ id.data ^ ".") members) env
+  in
   List.fold_left
     (fun env ann ->
       let add = add_symbol ~path and add_type = add_type_symbol ~path in
@@ -145,13 +186,8 @@ let rec build_env ~path members =
           { env with port_defs = SMap.add p.name.data p env.port_defs }
       | Ast.Def_component c ->
           let env = add Component c.name env in
-          let name = c.name.data in
-          let sub = build_env ~path:(path ^ name ^ ".") (component_defs c) in
-          {
-            env with
-            components = SMap.add name c env.components;
-            modules = SMap.add name sub env.modules;
-          }
+          let env = scope c.name (defs component_def c.members) env in
+          { env with components = SMap.add c.name.data c env.components }
       | Ast.Def_component_instance i ->
           let env = add Instance i.name env in
           { env with instances = SMap.add i.name.data i env.instances }
@@ -160,13 +196,11 @@ let rec build_env ~path members =
           { env with topologies = SMap.add t.name.data t env.topologies }
       | Ast.Def_state_machine sm ->
           let env = add State_machine sm.name env in
+          let members = Option.value ~default:[] sm.members in
+          let env = scope sm.name (defs state_machine_def members) env in
           let state_machines = SMap.add sm.name.data sm env.state_machines in
           { env with state_machines }
-      | Ast.Def_module m ->
-          let env = add Module m.name env in
-          let name = m.name.data in
-          let sub = build_env ~path:(path ^ name ^ ".") m.members in
-          { env with modules = SMap.add name sub env.modules }
+      | Ast.Def_module m -> scope m.name m.members (add Module m.name env)
       | Ast.Def_interface i ->
           let env = add Interface i.name env in
           { env with interfaces = SMap.add i.name.data i env.interfaces }
@@ -174,25 +208,6 @@ let rec build_env ~path members =
     empty_tu_env members
 
 let build_tu_env members = build_env ~path:"" (merge_modules members)
-
-let overlay_env ~parent ~child =
-  let u _ _ c = Some c in
-  {
-    (* the same name can be a type here and a port in the enclosing module *)
-    symbols =
-      SMap.union (fun _ p c -> Some (c @ p)) parent.symbols child.symbols;
-    modules = SMap.union u parent.modules child.modules;
-    components = SMap.union u parent.components child.components;
-    port_defs = SMap.union u parent.port_defs child.port_defs;
-    interfaces = SMap.union u parent.interfaces child.interfaces;
-    topologies = SMap.union u parent.topologies child.topologies;
-    instances = SMap.union u parent.instances child.instances;
-    state_machines = SMap.union u parent.state_machines child.state_machines;
-    constants = SMap.union u parent.constants child.constants;
-    types = SMap.union u parent.types child.types;
-    alias_targets = SMap.union u parent.alias_targets child.alias_targets;
-    enums = SMap.union u parent.enums child.enums;
-  }
 
 let enter_module env name =
   match SMap.find_opt name env.modules with

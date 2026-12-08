@@ -286,22 +286,26 @@ let add_types def scope members =
     scope members
 
 (** State machines of modules and components, with the translation unit scope
-    [tu_env] and the types of their enclosing scopes. *)
+    [tu_env] inside them and the types of their enclosing scopes. *)
 let rec collect_state_machines tu_env scope members =
   let scope = add_types type_def scope members in
+  let inside tu_env scope (sm : Ast.def_state_machine) =
+    (Check_tu_env.enter_module tu_env sm.name.data, scope, sm)
+  in
   List.concat_map
     (fun (_, n, _) ->
       match n.Ast.data with
-      | Ast.Def_state_machine sm -> [ (tu_env, scope, sm) ]
+      | Ast.Def_state_machine sm -> [ inside tu_env scope sm ]
       | Ast.Def_module m ->
           let tu_env = Check_tu_env.enter_module tu_env m.name.data in
           collect_state_machines tu_env scope m.Ast.members
       | Ast.Def_component c ->
           let scope = add_types comp_type_def scope c.members in
+          let tu_env = Check_tu_env.enter_module tu_env c.name.data in
           List.filter_map
             (fun (_, (n : Ast.component_member Ast.node), _) ->
               match n.Ast.data with
-              | Ast.Def_state_machine sm -> Some (tu_env, scope, sm)
+              | Ast.Def_state_machine sm -> Some (inside tu_env scope sm)
               | _ -> None)
             c.members
       | _ -> [])

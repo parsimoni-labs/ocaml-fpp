@@ -813,12 +813,24 @@ let numeric (tn : Ast.type_name) =
 let resolve ~tu_env env (tn : Ast.type_name) =
   (resolve_type ~tu_env env (Ast.node Ast.dummy_loc tn)).data
 
+(** [same_type ~tu_env a b] is [true] if [a] and [b] name one type of the
+    translation unit [tu_env], whatever their spelling. *)
+let same_type ~tu_env (a : Ast.type_name) (b : Ast.type_name) =
+  let full_name (qi : Ast.qual_ident Ast.node) =
+    match Check_tu_env.symbol ~want:[ Type ] tu_env qi.data with
+    | Some { kind = Type; full_name; _ } -> full_name
+    | _ -> Ast.string_of_qual_ident qi.data
+  in
+  match (a, b) with
+  | Ast.Qual a, Ast.Qual b -> String.equal (full_name a) (full_name b)
+  | _ -> equal_type_name a b
+
 (** Whether a value of type [a] can be passed where [b] is expected. *)
 let converts ~tu_env env a b =
   equal_type_name a b
   ||
   let a = resolve ~tu_env env a and b = resolve ~tu_env env b in
-  equal_type_name a b
+  same_type ~tu_env a b
   ||
   match (numeric a, numeric b) with
   | Some (ka, wa), Some (kb, wb) -> ka = kb && wa <= wb
