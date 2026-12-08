@@ -189,6 +189,29 @@ let test_arguments () =
     (src "(type U32)");
   expect_error ~substr:"undefined template 'U'" "expand U"
 
+(* A constant argument converts to the type of its parameter, whether it is a
+   literal or names a constant: a struct gets the members that it omits, and a
+   scalar stands for an array of copies. *)
+let test_argument_conversion () =
+  let src =
+    {|
+    array A = [2] U32
+    struct S { x: U32, y: U32 }
+    module M {
+      constant k0 = { x = 1 }
+      constant k = k0
+      constant seven = 7
+    }
+    module template T(constant s: S, constant a: A) {
+      constant y = s.y + 2
+      constant e = a[1]
+    }
+    expand T(constant M.k, constant M.seven)
+    |}
+  in
+  expect_value src ~size:"y" 2;
+  expect_value src ~size:"e" 7
+
 (* A copy of a template is at its place in the template, expanded where the
    expansion is; the members that an expansion lists are where it lists them. *)
 let test_provenance () =
@@ -234,4 +257,5 @@ let suite =
       Alcotest.test_case "unconnected" `Quick test_unconnected;
       Alcotest.test_case "arguments" `Quick test_arguments;
       Alcotest.test_case "provenance" `Quick test_provenance;
+      Alcotest.test_case "argument conversion" `Quick test_argument_conversion;
     ] )
