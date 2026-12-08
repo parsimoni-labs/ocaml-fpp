@@ -129,7 +129,7 @@ rule token = parse
   | int_lit as i   { INT i }
   | ident as id    { lookup_ident id }
   | eof         { EOF }
-  | _ as c      { error lexbuf (Printf.sprintf "unexpected character: %c" c) }
+  | _ as c      { error lexbuf (Fmt.str "unexpected character: %c" c) }
 
 and string_literal = parse
   | '"'         { () }
