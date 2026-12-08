@@ -13,7 +13,7 @@ corresponding ofpp module (if implemented).
 |------|---------------|-------------|--------|
 | 3 | Construct implied use map | — | not started |
 | 4 | [Check uses](https://github.com/nasa/fpp/wiki/Check-Uses) (build use-def map) | — | not started |
-| 8 | Check framework definitions | — | not applicable |
+| 8 | Check framework definitions | `Check_framework` | done |
 | 9 | Evaluate implied enum constants | — | not started |
 | 11 | Finalise type definitions | — | not started |
 | 17 | Check topology definitions | `Check_topo` | partial (instances, imports, patterns, connections) |

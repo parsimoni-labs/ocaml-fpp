@@ -12,6 +12,7 @@
   check_redef
   check_sym
   check_def
+  check_framework
   check_comp
   check_topo
   topology))

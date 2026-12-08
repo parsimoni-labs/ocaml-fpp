@@ -110,9 +110,8 @@ refreshes from a nasa/fpp checkout. ofpp agrees with a test
 when it reports no error on an input that fpp-check accepts, and an error
 on a line that fpp-check points at on one it rejects. The tests that ofpp
 gets wrong are listed with the reason in `test/test_check.ml`: mostly
-checks that it lacks, such as the rules on the F Prime framework
-definitions, the implied uses of `FwSizeStoreType`, duplicate implicit
-IDs and the format strings of events and channels, and an active instance
+checks that it lacks, such as the implied uses of `FwSizeStoreType`,
+duplicate implicit IDs and the format strings of events and channels, and an active instance
 with no queue size, which ofpp only warns about. Dictionary checks are not
 implemented. The warning-level analyses of `ofpp check` are additions,
 apart from `unconnected`, which corresponds to `fpp-check -u`.
