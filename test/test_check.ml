@@ -47,9 +47,6 @@ let expected_failures =
     ("top_ports/internal_port", "topology port to an internal port accepted");
     (* ofpp only reports errors that fpp-check does not point at *)
     (* ofpp reports the error at a line fpp-check does not point at *)
-    ("component_instance_def/queued_cpu", elsewhere);
-    ("component_instance_def/queued_priority", elsewhere);
-    ("component_instance_def/queued_stack_size", elsewhere);
     ("container/missing_record", elsewhere);
     ("event/zero_throttle_count", elsewhere);
     ("port_matching/missing_connection", elsewhere);
