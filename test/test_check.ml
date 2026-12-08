@@ -117,6 +117,8 @@ let expected_error_patterns =
     ("record/missing_ports.fpp", [ "no product get or request port" ]);
     ("record/missing_product_recv_port.fpp", [ "no product recv port" ]);
     ("record/missing_product_send_port.fpp", [ "no product send port" ]);
+    ( "tlm_packets/not_deployment_topology.fpp",
+      [ "only a deployment topology may specify a telemetry packet set" ] );
   ]
 
 (* ── Check runner ──────────────────────────────────────────────────── *)

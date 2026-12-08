@@ -24,7 +24,7 @@ instance c3: C base id 0x300
 
 instance c4: C base id 0x400
 
-topology T1 {
+deployment topology T1 {
 
   instance c1
   instance c2
@@ -61,6 +61,6 @@ topology T1 {
 
 }
 
-topology T2 {
+deployment topology T2 {
 
 }
