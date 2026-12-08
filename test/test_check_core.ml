@@ -254,6 +254,42 @@ let test_unreachable_choice () =
     }
   |}
 
+(* A choice reached through the state that holds it, as in FppTest's
+   ChoiceToChoice *)
+let test_reachable_qualified_choice () =
+  expect_no_errors
+    {|
+    state machine M {
+      signal s
+      guard g
+      initial enter S1
+      state S1 {
+        choice C1 { if g enter S2 else enter S2.C2 }
+        on s enter C1
+      }
+      state S2 {
+        initial enter S3
+        choice C2 { if g enter S3 else enter S4 }
+        state S3
+        state S4
+      }
+    }
+  |}
+
+(* The inner [T] is reached, not the outer one *)
+let test_unreachable_shadowed_state () =
+  expect_error ~substr:"unreachable state 'T'"
+    {|
+    state machine M {
+      initial enter S
+      state S {
+        initial enter T
+        state T
+      }
+      state T
+    }
+  |}
+
 let test_reachable_ok () =
   expect_no_errors
     {|
@@ -679,6 +715,10 @@ let suite =
       Alcotest.test_case "unreachable_state" `Quick test_unreachable_state;
       Alcotest.test_case "unreachable_choice" `Quick test_unreachable_choice;
       Alcotest.test_case "reachable_ok" `Quick test_reachable_ok;
+      Alcotest.test_case "reachable_qualified_choice" `Quick
+        test_reachable_qualified_choice;
+      Alcotest.test_case "unreachable_shadowed_state" `Quick
+        test_unreachable_shadowed_state;
       Alcotest.test_case "choice_cycle" `Quick test_choice_cycle;
       Alcotest.test_case "cycle_ok" `Quick test_cycle_ok;
       Alcotest.test_case "undef_action_hint_guard" `Quick
