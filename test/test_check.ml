@@ -47,6 +47,7 @@ let check_dirs =
     "state_machine";
     "state_machine_instance";
     "struct";
+    "template";
     "tlm_channel";
     "tlm_packets";
     "top_import";
@@ -83,6 +84,20 @@ let extra_pass =
     "top_import/instance_public.fpp";
     "unconnected/basic.fpp";
     "unconnected/internal.fpp";
+    "port_matching/template_matched_remote_arg.fpp";
+    "port_matching/template_unmatched.fpp";
+    "port_matching/template_unmatched_remote_arg.fpp";
+    "template/basic_constant.fpp";
+    "template/chained_constants.fpp";
+    "template/constant_param_array_promote.fpp";
+    "template/constant_with_default.fpp";
+    "template/interfaces.fpp";
+    "template/interfaces_basic.fpp";
+    "template/interfaces_valid_port_instance_name_aliased.fpp";
+    "template/state_machine_enum.fpp";
+    "template/struct_parameter_anon_array_promote.fpp";
+    "template/struct_parameter_concat_primitives_promote.fpp";
+    "template/types.fpp";
   ]
 
 let is_ok_file ~dir name =
@@ -136,6 +151,24 @@ let expected_error_patterns =
     ("struct/default_shadowed_error.fpp", [ "{ x: bool } to struct S" ]);
     ( "top_import/deployment_topology.fpp",
       [ "use of deployment topology is not allowed here" ] );
+    (* templates: the rule that each file tests *)
+    ( "template/interfaces_topology_arg_deployment.fpp",
+      [ "use of deployment topology is not allowed here" ] );
+    ("template/interfaces_arg_missing_port.fpp", [ "is missing" ]);
+    ("template/interfaces_arg_bad_signature.fpp", [ "does not match" ]);
+    ( "template/interfaces_invalid_port_instance.fpp",
+      [ "is not a port instance of interface" ] );
+    ( "template/param_conflict_body_def.fpp",
+      [ "conflicts with a definition in the template body" ] );
+    ( "template/param_conflict_same_name_group.fpp",
+      [ "duplicate template parameter" ] );
+    ("template/struct_parameter_bad_arg.fpp", [ "to struct S" ]);
+    ("template/nested_expand.fpp", [ "cannot be nested" ]);
+    ("template/nested_template_def.fpp", [ "cannot be nested" ]);
+    ( "spec_loc/template_body_inconsistent_path_error.fpp",
+      [ "inconsistent location path" ] );
+    ("spec_loc/template_path_error.fpp", [ "does not match source file" ]);
+    ("port_matching/template_missing_connection.fpp", [ "match" ]);
   ]
 
 (* ── Check runner ──────────────────────────────────────────────────── *)

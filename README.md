@@ -101,8 +101,8 @@ deployment sequence of [doc/DeploySequence.fpp](doc/DeploySequence.fpp):
 
 ## Relation to the upstream tools
 
-The parser is written with Menhir, with no conflicts. It accepts the 696
-valid files of the 698 `.fpp` files imported from the upstream test suite
+The parser is written with Menhir, with no conflicts. It accepts the 782
+valid files of the 784 `.fpp` files imported from the upstream test suite
 under `test/upstream`; the other two are upstream's own syntax-error tests.
 
 The checker runs on the upstream `fpp-check` tests: every file that
@@ -317,7 +317,7 @@ Node and Playwright.
 
 FPP is the work of the F Prime team at NASA's Jet Propulsion Laboratory,
 who maintain its specification, its reference compiler and its test suite
-in [nasa/fpp](https://github.com/nasa/fpp). The 698 test files under
+in [nasa/fpp](https://github.com/nasa/fpp). The 784 test files under
 `test/upstream/` come from that repository.
 
 ## Licence
