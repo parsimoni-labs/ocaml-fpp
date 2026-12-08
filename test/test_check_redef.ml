@@ -102,10 +102,28 @@ let test_duplicate_enum_constant () =
     enum E { X, X }
   |}
 
+(* The definitions of an expansion come after those of its module, so the
+   redefinition is the one of the expansion, as in fpp-check. *)
+let test_redefinition_in_expansion () =
+  let src =
+    "module template T {\n  constant c = 1\n}\nexpand T\nconstant c = 0\n"
+  in
+  let lines =
+    List.filter_map
+      (fun (d : Fpp.Check.diagnostic) ->
+        if msg_contains ~substr:"duplicate definition" d.msg then
+          Some d.loc.line
+        else None)
+      (errors src)
+  in
+  Alcotest.(check (list int)) "lines of redefinitions" [ 2 ] lines
+
 let suite =
   ( "check_redef",
     [
       Alcotest.test_case "distinct_constants" `Quick test_distinct_constants;
+      Alcotest.test_case "redefinition_in_expansion" `Quick
+        test_redefinition_in_expansion;
       Alcotest.test_case "same_name_different_modules" `Quick
         test_same_name_different_modules;
       Alcotest.test_case "reopened_module" `Quick test_reopened_module;

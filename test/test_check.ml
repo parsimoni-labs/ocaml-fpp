@@ -40,12 +40,7 @@ let run_sh =
 
 (** The tests ofpp gets wrong, with the reason. *)
 
-let expected_failures =
-  [
-    (* ofpp reports the error at a line fpp-check does not point at *)
-    ( "template/duplicate_def",
-      "definition of an expansion not taken as the redefinition" );
-  ]
+let expected_failures : (string * string) list = []
 
 (* ── Running ofpp ─────────────────────────────────────────────────── *)
 
