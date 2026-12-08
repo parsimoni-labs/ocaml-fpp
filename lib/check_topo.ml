@@ -1097,11 +1097,17 @@ let check_tlm_packet_set ~scope tu_env topo_instances
   @ check_used_and_omitted ~scope ps.members ps.omit
   @ check_channel_coverage ~scope tu_env topo_instances ps.members ps.omit
 
-let check_tlm_packet_sets ~scope tu_env topo_instances members =
+(* As fpp-check: the packets are those of the dictionary of a deployment. *)
+let check_tlm_packet_sets ~scope ~deployment tu_env topo_instances members =
   check_duplicate_packet_set_names ~scope members
   @ List.concat_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
+        | Ast.Tlm_packet_set ps when not deployment ->
+            [
+              error ~sm_name:scope ps.name.loc
+                "only a deployment topology may specify a telemetry packet set";
+            ]
         | Ast.Tlm_packet_set ps ->
             check_tlm_packet_set ~scope tu_env topo_instances ps
         | _ -> [])
@@ -1306,7 +1312,8 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
     @ check_connection_patterns ~scope x.env x.own
     @ check_direct_connections ~scope x.env x.own
     @ whole (fun env _ -> check_output_numbers ~scope env)
-    @ check_tlm_packet_sets ~scope x.env topo_instances x.own
+    @ check_tlm_packet_sets ~scope ~deployment:topo.deployment x.env
+        topo_instances x.own
     @ whole (fun env _ members ->
         List.map
           (fun (loc, msg) -> error ~sm_name:scope loc msg)

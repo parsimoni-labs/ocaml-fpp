@@ -482,7 +482,7 @@ Empty topology
   >   queue size 10
   > instance rateGroup1Hz: RateGroup base id 0x200 queue size 10
   > instance adcs: Adcs base id 0x300 queue size 10
-  > topology T {
+  > deployment topology T {
   >   instance commandDispatcher
   >   instance rateGroup1Hz
   >   instance adcs
@@ -524,7 +524,7 @@ Empty topology
   >   telemetry A: U32
   > }
   > instance s: S base id 0x100 queue size 10
-  > topology T {
+  > deployment topology T {
   >   instance s
   >   telemetry packets Pkts {
   >     packet P group 0 { s.A }
@@ -589,7 +589,7 @@ Empty topology
   >   telemetry A: U32
   > }
   > instance s: S base id 0x100 queue size 10
-  > topology T {
+  > deployment topology T {
   >   instance s
   >   telemetry packets Pkts {
   >     packet P { s.A }
