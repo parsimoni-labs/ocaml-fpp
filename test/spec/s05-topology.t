@@ -601,7 +601,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ✗ t.fpp:12:15: syntax error
+  ✗ t.fpp:12:14: syntax error
   
   ✗ 1/1 file failed
   [1]

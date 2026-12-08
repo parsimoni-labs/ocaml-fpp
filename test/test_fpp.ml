@@ -590,12 +590,7 @@ let test_include_errors () =
 let syntax_root = Filename.concat Test_helpers.Upstream.dir "fpp-syntax"
 
 (** The fpp-syntax tests ofpp gets wrong, with the reason. *)
-let expected_failures : (string * string) list =
-  [
-    ( "fpp-syntax/include_parse_error",
-      "ofpp locates a parse error at a later token" );
-    ("fpp-syntax/parse_error", "ofpp locates a parse error at a later token");
-  ]
+let expected_failures : (string * string) list = []
 
 type syntax_test = {
   name : string;
