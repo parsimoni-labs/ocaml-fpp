@@ -100,7 +100,8 @@ type diagnostic = {
 
 val pp_diagnostic : diagnostic Fmt.t
 (** [pp_diagnostic] formats a diagnostic as
-    [file:line:col: severity in SM 'sm_name': msg]. *)
+    [location: severity in SM 'sm_name': msg], the location as {!Ast.pp_loc}
+    formats it. *)
 
 (** {1:running Running checks} *)
 

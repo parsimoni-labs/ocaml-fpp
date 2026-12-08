@@ -10,7 +10,8 @@ let mk_loc startpos =
   let open Lexing in
   { Ast.file = startpos.pos_fname;
     line = startpos.pos_lnum;
-    col = startpos.pos_cnum - startpos.pos_bol }
+    col = startpos.pos_cnum - startpos.pos_bol;
+    expanded_at = None }
 
 let node startpos data = { Ast.loc = mk_loc startpos; data }
 

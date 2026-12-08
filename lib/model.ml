@@ -169,8 +169,7 @@ let int_exn ~what env (e : Ast.expr Ast.node) =
   match eval_int env e with
   | Some n -> n
   | None ->
-      fail_invalid "%s:%d:%d: %s is not an integer constant" e.loc.file
-        e.loc.line e.loc.col what
+      fail_invalid "%a: %s is not an integer constant" Ast.pp_loc e.loc what
 
 (* ── Types ─────────────────────────────────────────────────────────── *)
 
@@ -182,9 +181,7 @@ let type_name t ~scope (qi : Ast.qual_ident Ast.node) =
   let name = Ast.string_of_qual_ident qi.data in
   let rec find = function
     | [] when Hashtbl.mem t.defs name -> name
-    | [] ->
-        fail_invalid "%s:%d:%d: type %s not found" qi.loc.file qi.loc.line
-          qi.loc.col name
+    | [] -> fail_invalid "%a: type %s not found" Ast.pp_loc qi.loc name
     | _ :: outer as scope ->
         let full = String.concat "." (List.rev_append scope [ name ]) in
         if Hashtbl.mem t.defs full then full else find outer
@@ -507,8 +504,7 @@ let sm_definition ~component cenv (comp : Ast.def_component)
       match find cenv (fun env -> env.state_machines) qi.data with
       | Some (env, d) -> (full, env, d)
       | None ->
-          fail_invalid "%s:%d:%d: state machine %s not found" qi.loc.file
-            qi.loc.line qi.loc.col
+          fail_invalid "%a: state machine %s not found" Ast.pp_loc qi.loc
             (Ast.string_of_qual_ident qi.data))
 
 (* The signals of the state machine [d], whose full name is [full]. *)
@@ -555,9 +551,7 @@ let phase_name (e : Ast.expr Ast.node) =
   match e.data with
   | Ast.Dot (_, id) -> id.data
   | Ast.Ident id -> id.data
-  | _ ->
-      fail_invalid "%s:%d:%d: a phase is a constant" e.loc.file e.loc.line
-        e.loc.col
+  | _ -> fail_invalid "%a: a phase is a constant" Ast.pp_loc e.loc
 
 let events ~base t ~scope env dict =
   List.filter_map
@@ -665,7 +659,7 @@ let v (tu : Ast.translation_unit) name =
       in
       match errors with
       | { loc; msg; _ } :: _ ->
-          Fmt.kstr Result.error "%s:%d:%d: %s" loc.file loc.line loc.col msg
+          Fmt.kstr Result.error "%a: %s" Ast.pp_loc loc msg
       | [] -> (
           let expanded = Topology.expand ctx name env topo in
           let defs = index_defs root tu in

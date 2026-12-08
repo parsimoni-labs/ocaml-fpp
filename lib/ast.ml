@@ -6,9 +6,13 @@
 
 (** {1 Location Tracking} *)
 
-type loc = { file : string; line : int; col : int }
+type loc = { file : string; line : int; col : int; expanded_at : loc option }
 
-let dummy_loc = { file = "<none>"; line = 0; col = 0 }
+let dummy_loc = { file = "<none>"; line = 0; col = 0; expanded_at = None }
+
+let rec pp_loc ppf l =
+  Fmt.pf ppf "%s:%d:%d" l.file l.line l.col;
+  Option.iter (Fmt.pf ppf ", expanded at %a" pp_loc) l.expanded_at
 
 type 'a node = { loc : loc; data : 'a }
 

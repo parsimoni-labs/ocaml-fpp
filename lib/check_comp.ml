@@ -142,8 +142,8 @@ let check_internal_port_params ~scope (ip : Ast.spec_internal_port) =
       | Some (prev_loc : Ast.loc) ->
           diags :=
             error ~sm_name:scope fp.name.loc
-              (Fmt.str "duplicate parameter '%s' (first at %s:%d:%d)" name
-                 prev_loc.Ast.file prev_loc.line prev_loc.col)
+              (Fmt.str "duplicate parameter '%s' (first at %a)" name Ast.pp_loc
+                 prev_loc)
             :: !diags
       | None -> Hashtbl.replace seen name fp.name.loc)
     ip.params;
@@ -173,8 +173,8 @@ let check_command_params ~scope (cmd : Ast.spec_command) =
       | Some (prev_loc : Ast.loc) ->
           diags :=
             error ~sm_name:scope fp.name.loc
-              (Fmt.str "duplicate parameter '%s' (first at %s:%d:%d)" name
-                 prev_loc.Ast.file prev_loc.line prev_loc.col)
+              (Fmt.str "duplicate parameter '%s' (first at %a)" name Ast.pp_loc
+                 prev_loc)
             :: !diags
       | None -> Hashtbl.replace seen name fp.name.loc)
     cmd.params;
@@ -651,10 +651,9 @@ let check_duplicate_limits ~scope (limits : Ast.tlm_limit list) =
       match Hashtbl.find_opt seen kind.data with
       | Some (prev : Ast.loc) ->
           Some
-            (errorf ~sm_name:scope kind.loc
-               "duplicate %s limit (first at %s:%d:%d)"
+            (errorf ~sm_name:scope kind.loc "duplicate %s limit (first at %a)"
                (string_of_limit_kind kind.data)
-               prev.file prev.line prev.col)
+               Ast.pp_loc prev)
       | None ->
           Hashtbl.replace seen kind.data kind.loc;
           None)
@@ -830,9 +829,8 @@ let check_all_duplicate_ids ~scope tu_env members =
           match Hashtbl.find_opt seen (seq, id) with
           | Some (prev : Ast.loc) ->
               Some
-                (errorf ~sm_name:scope loc
-                   "duplicate %s 0x%X (first at %s:%d:%d)"
-                   (string_of_sequence seq) id prev.file prev.line prev.col)
+                (errorf ~sm_name:scope loc "duplicate %s 0x%X (first at %a)"
+                   (string_of_sequence seq) id Ast.pp_loc prev)
           | None ->
               Hashtbl.replace seen (seq, id) loc;
               None))
@@ -852,8 +850,8 @@ let check_duplicate_special_ports ~scope members =
             | Some (prev_loc : Ast.loc) ->
                 [
                   error ~sm_name:scope s.name.loc
-                    (Fmt.str "duplicate %s port (first at %s:%d:%d)" kind_str
-                       prev_loc.Ast.file prev_loc.line prev_loc.col);
+                    (Fmt.str "duplicate %s port (first at %a)" kind_str
+                       Ast.pp_loc prev_loc);
                 ]
             | None -> []
           in
@@ -913,8 +911,8 @@ let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
                   Some
                     (errorf ~sm_name:scope qi.loc
                        "import '%s' introduces port '%s' which conflicts with \
-                        existing port at %s:%d:%d"
-                       name port.data prev_loc.file prev_loc.line prev_loc.col)
+                        existing port at %a"
+                       name port.data Ast.pp_loc prev_loc)
               | None ->
                   Hashtbl.replace comp_ports port.data qi.loc;
                   None)
@@ -934,9 +932,8 @@ let check_duplicate_interface_imports ~scope (comp : Ast.def_component) =
             | Some (prev_loc : Ast.loc) ->
                 [
                   error ~sm_name:scope qi.loc
-                    (Fmt.str
-                       "duplicate interface import '%s' (first at %s:%d:%d)"
-                       name prev_loc.Ast.file prev_loc.line prev_loc.col);
+                    (Fmt.str "duplicate interface import '%s' (first at %a)"
+                       name Ast.pp_loc prev_loc);
                 ]
             | None -> []
           in
@@ -1103,8 +1100,8 @@ let check_port_def ~scope (p : Ast.def_port) =
           add_all
             [
               error ~sm_name:scope fp.name.loc
-                (Fmt.str "duplicate parameter '%s' (first at %s:%d:%d)" name
-                   prev_loc.Ast.file prev_loc.line prev_loc.col);
+                (Fmt.str "duplicate parameter '%s' (first at %a)" name
+                   Ast.pp_loc prev_loc);
             ]
       | None -> Hashtbl.replace seen name fp.name.loc)
     p.params;
@@ -1124,8 +1121,8 @@ let check_intf_duplicate_ports ~scope (intf : Ast.def_interface) =
             | Some (prev_loc : Ast.loc) ->
                 [
                   error ~sm_name:scope g.name.loc
-                    (Fmt.str "duplicate port '%s' (first at %s:%d:%d)" name
-                       prev_loc.Ast.file prev_loc.line prev_loc.col);
+                    (Fmt.str "duplicate port '%s' (first at %a)" name Ast.pp_loc
+                       prev_loc);
                 ]
             | None -> []
           in
@@ -1138,8 +1135,8 @@ let check_intf_duplicate_ports ~scope (intf : Ast.def_interface) =
             | Some (prev_loc : Ast.loc) ->
                 [
                   error ~sm_name:scope s.name.loc
-                    (Fmt.str "duplicate port '%s' (first at %s:%d:%d)" name
-                       prev_loc.Ast.file prev_loc.line prev_loc.col);
+                    (Fmt.str "duplicate port '%s' (first at %a)" name Ast.pp_loc
+                       prev_loc);
                 ]
             | None -> []
           in
@@ -1172,9 +1169,8 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
             | Some (prev_loc : Ast.loc) ->
                 [
                   error ~sm_name:scope qi.loc
-                    (Fmt.str
-                       "duplicate interface import '%s' (first at %s:%d:%d)"
-                       name prev_loc.Ast.file prev_loc.line prev_loc.col);
+                    (Fmt.str "duplicate interface import '%s' (first at %a)"
+                       name Ast.pp_loc prev_loc);
                 ]
             | None -> []
           in

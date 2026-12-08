@@ -12,8 +12,7 @@ type diagnostic = {
 
 let pp_diagnostic ppf d =
   let sev = match d.severity with `Error -> "error" | `Warning -> "warning" in
-  Fmt.pf ppf "%s:%d:%d: %s in SM '%s': %s" d.loc.file d.loc.line d.loc.col sev
-    d.sm_name d.msg
+  Fmt.pf ppf "%a: %s in SM '%s': %s" Ast.pp_loc d.loc sev d.sm_name d.msg
 
 let error ~sm_name loc msg = { severity = `Error; loc; sm_name; msg }
 let errorf ~sm_name loc fmt = Fmt.kstr (error ~sm_name loc) fmt

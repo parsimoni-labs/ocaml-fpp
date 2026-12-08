@@ -1,14 +1,15 @@
 (** Expansion of module templates.
 
     An expansion is replaced by the members of its template, or by its own
-    member list, as if they were written where the expansion is. Their names are
-    rewritten so that they resolve there as the spec resolves them inside the
-    expansion: in the members of the expansion, then in the bound parameters,
-    then where the template is defined. A name stays as written when it already
-    resolves to the same definition where the members land, and becomes an
-    absolute name otherwise. A constant parameter becomes its argument,
-    converted to the type of the parameter as far as the argument is a literal;
-    a type or instance parameter becomes its argument. *)
+    member list, as if they were written where the expansion is. The members of
+    the template keep their locations in it, expanded at the expansion. Their
+    names are rewritten so that they resolve there as the spec resolves them
+    inside the expansion: in the members of the expansion, then in the bound
+    parameters, then where the template is defined. A name stays as written when
+    it already resolves to the same definition where the members land, and
+    becomes an absolute name otherwise. A constant parameter becomes its
+    argument, converted to the type of the parameter as far as the argument is a
+    literal; a type or instance parameter becomes its argument. *)
 
 open Ast
 module SMap = Map.Make (String)
@@ -899,8 +900,8 @@ let check_param_names ~scope local pairs =
           | Some (first : loc) ->
               [
                 errorf ~sm_name:scope a.loc
-                  "duplicate template parameter '%s' (first bound at %s:%d:%d)"
-                  name.data first.file first.line first.col;
+                  "duplicate template parameter '%s' (first bound at %a)"
+                  name.data Ast.pp_loc first;
               ]
           | None -> []
         in
@@ -910,8 +911,8 @@ let check_param_names ~scope local pairs =
               [
                 errorf ~sm_name:scope p.loc
                   "template parameter '%s' conflicts with a definition in the \
-                   template body (at %s:%d:%d)"
-                  name.data e.loc.file e.loc.line e.loc.col;
+                   template body (at %a)"
+                  name.data Ast.pp_loc e.loc;
               ]
           | None -> []
         in
@@ -1007,6 +1008,13 @@ let check_expansion full p =
     @ check_param_ports ~scope local instance_params [] p.members,
     arguments )
 
+(* The members [ms] of a template, copied into the expansion at [at]. *)
+let copy ~at ms =
+  let module C = Noloc.Map (struct
+    let loc l = { l with expanded_at = Some at }
+  end) in
+  List.map C.module_member ms
+
 (* The members that the expansion [e] at [path] stands for, before renaming;
    [queue] records what to rename them with, and [report] its errors. *)
 let splice source queue report path (m : module_member node)
@@ -1017,7 +1025,11 @@ let splice source queue report path (m : module_member node)
   | Some (p, { def = Template_def t; _ }) -> (
       match check_args ~scope m.loc t e.args with
       | [] ->
-          let members = Option.value ~default:t.members e.members in
+          let members =
+            match e.members with
+            | Some ms -> ms
+            | None -> copy ~at:m.loc t.members
+          in
           Queue.add
             (Some
                {

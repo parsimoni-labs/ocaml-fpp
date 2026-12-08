@@ -19,7 +19,7 @@ let pp_warnings_table ppf (warnings : Fpp.Check.diagnostic list) =
       (fun (d : Fpp.Check.diagnostic) ->
         [
           View.role `Warning (text "!");
-          Fmt.kstr text "%s:%d:%d" d.loc.file d.loc.line d.loc.col;
+          Fmt.kstr text "%a" Fpp.Ast.pp_loc d.loc;
           text d.sm_name;
           text d.msg;
         ])

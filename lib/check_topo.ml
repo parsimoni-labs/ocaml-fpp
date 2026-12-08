@@ -81,8 +81,8 @@ let check_duplicate_init_phases ~scope tu_env init_specs =
             | Some (prev_loc : Ast.loc) ->
                 [
                   error ~sm_name:scope si.phase.loc
-                    (Fmt.str "duplicate init phase %d (first at %s:%d:%d)" n
-                       prev_loc.Ast.file prev_loc.line prev_loc.col);
+                    (Fmt.str "duplicate init phase %d (first at %a)" n
+                       Ast.pp_loc prev_loc);
                 ]
             | None ->
                 Hashtbl.replace seen n si.phase.loc;
@@ -161,9 +161,8 @@ let id_range_conflicts ~scope prev ((i : Ast.def_component_instance), bi, max_i)
           Some
             (errorf ~sm_name:scope i.name.loc
                "component instance '%s' base ID 0x%X conflicts with '%s' (at \
-                %s:%d:%d)"
-               i.name.data bi jj.name.data jj.name.loc.Ast.file jj.name.loc.line
-               jj.name.loc.col)
+                %a)"
+               i.name.data bi jj.name.data Ast.pp_loc jj.name.loc)
         else None)
       prev
   in
@@ -176,9 +175,8 @@ let id_range_conflicts ~scope prev ((i : Ast.def_component_instance), bi, max_i)
               Some
                 (errorf ~sm_name:scope i.name.loc
                    "component instance '%s' ID range [0x%X, 0x%X] conflicts \
-                    with '%s' (at %s:%d:%d)"
-                   i.name.data bi (bi + m) jj.name.data jj.name.loc.Ast.file
-                   jj.name.loc.line jj.name.loc.col)
+                    with '%s' (at %a)"
+                   i.name.data bi (bi + m) jj.name.data Ast.pp_loc jj.name.loc)
             else None)
           prev
     | _ -> []
@@ -250,9 +248,8 @@ let check_duplicate_topo_instances ~scope members =
           | Some (prev_loc : Ast.loc) ->
               [
                 error ~sm_name:scope ci.instance.loc
-                  (Fmt.str
-                     "duplicate instance '%s' in topology (first at %s:%d:%d)"
-                     name prev_loc.Ast.file prev_loc.line prev_loc.col);
+                  (Fmt.str "duplicate instance '%s' in topology (first at %a)"
+                     name Ast.pp_loc prev_loc);
               ]
           | None ->
               Hashtbl.replace seen name ci.instance.loc;
@@ -280,8 +277,8 @@ let check_duplicate_patterns ~scope members =
           | Some (prev_loc : Ast.loc) ->
               [
                 error ~sm_name:scope p.pattern_source.loc
-                  (Fmt.str "duplicate %s connection pattern (first at %s:%d:%d)"
-                     kind_str prev_loc.Ast.file prev_loc.line prev_loc.col);
+                  (Fmt.str "duplicate %s connection pattern (first at %a)"
+                     kind_str Ast.pp_loc prev_loc);
               ]
           | None ->
               Hashtbl.replace seen kind_str p.pattern_source.loc;
@@ -300,9 +297,8 @@ let check_duplicate_topo_imports ~scope members =
           | Some (prev_loc : Ast.loc) ->
               [
                 error ~sm_name:scope qi.loc
-                  (Fmt.str
-                     "duplicate import of topology '%s' (first at %s:%d:%d)"
-                     name prev_loc.Ast.file prev_loc.line prev_loc.col);
+                  (Fmt.str "duplicate import of topology '%s' (first at %a)"
+                     name Ast.pp_loc prev_loc);
               ]
           | None ->
               Hashtbl.replace seen name qi.loc;
@@ -731,9 +727,8 @@ let check_duplicate_outputs ~scope tu_env connections =
                   Hashtbl.replace seen key conn.from_port.loc;
                   [
                     errorf ~sm_name:scope conn.from_port.loc
-                      "duplicate output connection on %s.%s[%d] (first at \
-                       %s:%d:%d)"
-                      inst port n prev_loc.Ast.file prev_loc.line prev_loc.col;
+                      "duplicate output connection on %s.%s[%d] (first at %a)"
+                      inst port n Ast.pp_loc prev_loc;
                   ]
               | None ->
                   Hashtbl.replace seen key conn.from_port.loc;
@@ -917,8 +912,8 @@ let check_duplicate_packet_set_names ~scope members =
           | Some (prev_loc : Ast.loc) ->
               [
                 errorf ~sm_name:scope ps.name.loc
-                  "duplicate telemetry packet set '%s' (first at %s:%d:%d)" name
-                  prev_loc.Ast.file prev_loc.line prev_loc.col;
+                  "duplicate telemetry packet set '%s' (first at %a)" name
+                  Ast.pp_loc prev_loc;
               ]
           | None ->
               Hashtbl.replace seen name ps.name.loc;
@@ -986,8 +981,8 @@ let check_packet_dup_names ~scope members =
           | Some (prev_loc : Ast.loc) ->
               [
                 errorf ~sm_name:scope pkt.name.loc
-                  "duplicate packet name '%s' (first at %s:%d:%d)" name
-                  prev_loc.Ast.file prev_loc.line prev_loc.col;
+                  "duplicate packet name '%s' (first at %a)" name Ast.pp_loc
+                  prev_loc;
               ]
           | None ->
               Hashtbl.replace seen name pkt.name.loc;
@@ -1014,8 +1009,8 @@ let check_packet_ids ~scope tu_env members =
                     | Some (prev_loc : Ast.loc) ->
                         [
                           errorf ~sm_name:scope id_expr.loc
-                            "duplicate packet ID %d (first at %s:%d:%d)" n
-                            prev_loc.Ast.file prev_loc.line prev_loc.col;
+                            "duplicate packet ID %d (first at %a)" n Ast.pp_loc
+                            prev_loc;
                         ]
                     | None ->
                         Hashtbl.replace seen_ids n id_expr.loc;
@@ -1032,8 +1027,8 @@ let check_packet_ids ~scope tu_env members =
                   Hashtbl.replace seen_ids implicit_id loc;
                   [
                     errorf ~sm_name:scope loc
-                      "duplicate packet ID %d (implicit, first at %s:%d:%d)"
-                      implicit_id prev_loc.Ast.file prev_loc.line prev_loc.col;
+                      "duplicate packet ID %d (implicit, first at %a)"
+                      implicit_id Ast.pp_loc prev_loc;
                   ]
               | None ->
                   Hashtbl.replace seen_ids implicit_id loc;
@@ -1423,10 +1418,10 @@ let check_implements ~scope tu_env (x : Topology.t) =
             (fun (name, problem, (loc : Ast.loc)) ->
               errorf ~sm_name:scope q.loc
                 "topology '%s' does not implement interface '%s': port '%s' %s \
-                 (defined at %s:%d:%d)"
+                 (defined at %a)"
                 x.full_name
                 (Ast.string_of_qual_ident q.data)
-                name problem loc.file loc.line loc.col)
+                name problem Ast.pp_loc loc)
             (unimplemented tu_env q ports)
       | diags -> diags)
     x.topo.implements
@@ -1516,8 +1511,8 @@ let check_one_system ~scope members =
         (fun (s : Ast.ident Ast.node) ->
           errorf ~sm_name:scope s.loc
             "duplicate system definition '%s': a model has at most one (first \
-             defined at %s:%d:%d)"
-            s.data first.loc.file first.loc.line first.loc.col)
+             defined at %a)"
+            s.data Ast.pp_loc first.loc)
         rest
 
 (* ── Entry point ───────────────────────────────────────────────────── *)

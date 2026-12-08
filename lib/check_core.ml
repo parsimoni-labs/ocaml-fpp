@@ -32,9 +32,8 @@ let duplicate_names ~sm_name ~sm_loc members =
     | Some (prev_loc : Ast.loc) ->
         diags :=
           error ~sm_name id.loc
-            (Fmt.str "duplicate %s '%s' (first defined at %s:%d:%d)"
-               (string_of_kind kind) id.data prev_loc.Ast.file prev_loc.line
-               prev_loc.col)
+            (Fmt.str "duplicate %s '%s' (first defined at %a)"
+               (string_of_kind kind) id.data Ast.pp_loc prev_loc)
           :: !diags
     | None -> Hashtbl.replace seen key id.loc
   in
@@ -65,9 +64,8 @@ let rec state_duplicate_names ~sm_name (st : Ast.def_state) =
     | Some (prev_loc : Ast.loc) ->
         diags :=
           error ~sm_name id.loc
-            (Fmt.str "duplicate %s '%s' (first defined at %s:%d:%d)"
-               (string_of_kind kind) id.data prev_loc.Ast.file prev_loc.line
-               prev_loc.col)
+            (Fmt.str "duplicate %s '%s' (first defined at %a)"
+               (string_of_kind kind) id.data Ast.pp_loc prev_loc)
           :: !diags
     | None -> Hashtbl.replace seen key id.loc
   in
@@ -274,9 +272,8 @@ let dup_signal_trans ~sm_name (st : Ast.def_state) =
                 error ~sm_name tr.signal.loc
                   (Fmt.str
                      "duplicate transition on signal '%s' in state '%s' (first \
-                      at %s:%d:%d)"
-                     sig_name st.name.data prev_loc.Ast.file prev_loc.line
-                     prev_loc.col)
+                      at %a)"
+                     sig_name st.name.data Ast.pp_loc prev_loc)
                 :: !diags
           | None -> Hashtbl.replace seen sig_name tr.signal.loc)
       | _ -> ())
