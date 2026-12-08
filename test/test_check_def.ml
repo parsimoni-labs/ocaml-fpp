@@ -311,8 +311,20 @@ let test_enum_constant_scope () =
     enum E { A = c }
   |}
 
+(* The default of an enum converts to it as any value converts to a type, and
+   fpp-check words its errors so. *)
 let test_enum_bad_default () =
-  expect_error ~substr:"not a valid enumerator" {| enum E { A, B } default C |}
+  let check default expected =
+    Alcotest.(check (list string))
+      default expected
+      (List.map
+         (fun (d : Fpp.Check.diagnostic) -> d.msg)
+         (errors ("enum E { A, B } default " ^ default)))
+  in
+  check "C" [ "undefined constant 'C'" ];
+  check "1" [ "cannot convert Integer to enum E" ];
+  check "[1, 2]" [ "cannot convert [2] Integer to enum E" ];
+  check "{ x = 1 }" [ "cannot convert { x: Integer } to enum E" ]
 
 (* An enum default is an expression of the enum type: one of its constants, or
    a constant whose value is one, resolved from the scope of the enum. *)

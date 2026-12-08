@@ -149,6 +149,39 @@ let test_undefined_component_type () =
       "type T = M.X";
     ]
 
+(* A name is looked up in the name group of its use, wherever the use is, as
+   fpp-check does: a symbol of that group but of another kind is misused, at
+   the name, and a symbol of another group is not found, at the first name that
+   is not defined. *)
+let test_symbol_kinds () =
+  let at src =
+    List.map
+      (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col, d.msg))
+      (errors src)
+  in
+  let check name expected src =
+    Alcotest.(check (list (triple int int string))) name expected (at src)
+  in
+  check "array size"
+    [ (2, 12, "'C' is a component, not a constant") ]
+    "passive component C { }\narray A = [C] U32";
+  check "init phase"
+    [ (3, 9, "'C' is a component, not a constant") ]
+    "passive component C { }\n\
+     instance c: C base id 0x100 {\n\
+    \  phase C \"\"\"code\"\"\"\n\
+     }";
+  check "type as a constant"
+    [ (2, 16, "undefined constant 'M.T'") ]
+    "module M { struct T { x: U8 } }\nconstant z = M.T";
+  check "absolute name" [ (1, 14, "undefined constant '.a'") ] "constant z = .a";
+  check "escaped keyword"
+    [ (1, 38, "undefined port 'serial'") ]
+    "passive component C { output port p: $serial }";
+  check "port as an interface"
+    [ (2, 30, "undefined interface 'P'") ]
+    "port P\npassive component C { import P }"
+
 (* A cycle is reported once, at the definition in source order that leads to
    it, as fpp-check does. *)
 let cycle_at line src () =
@@ -171,6 +204,7 @@ let suite =
       Alcotest.test_case "three_constant_cycle" `Quick test_three_constant_cycle;
       Alcotest.test_case "undefined_type" `Quick test_undefined_type;
       Alcotest.test_case "undefined_sm_type" `Quick test_undefined_sm_type;
+      Alcotest.test_case "symbol_kinds" `Quick test_symbol_kinds;
       Alcotest.test_case "undefined_component_type" `Quick
         test_undefined_component_type;
       Alcotest.test_case "sm_state_type" `Quick test_sm_state_type;
