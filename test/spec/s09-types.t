@@ -23,7 +23,7 @@ FPP Spec §9 — Type Names
 §9.3 Bool type
 
   $ cat > t.fpp <<EOF
-  > struct Flags { enabled: bool, on: bool }
+  > struct Flags { enabled: bool, \$on: bool }
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp

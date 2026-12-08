@@ -40,11 +40,11 @@ topology UnixHttp {
   instance unikernel
 
   connections Connect_device {
-    happy_eyeballs_mirage.stack -> stackv4v6.connect
+    happy_eyeballs_mirage.$stack -> stackv4v6.connect
   }
 
   connections Start {
-    dns_client.stack -> stackv4v6.connect
+    dns_client.$stack -> stackv4v6.connect
     dns_client.happy_eyeballs -> happy_eyeballs_mirage.connect_device
     mimic_happy_eyeballs._stack -> stackv4v6.connect
     mimic_happy_eyeballs.happy_eyeballs -> happy_eyeballs_mirage.connect_device

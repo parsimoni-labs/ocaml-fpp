@@ -1,49 +1,25 @@
 FPP Spec §3 — Lexical Elements
 ===============================
 
-§3.1 Reserved words — all keywords are recognised by the lexer
+§3.1 Reserved words — every keyword is reserved, and seconds is no keyword
 
   $ cat > t.fpp <<EOF
-  > # All reserved words used in valid contexts are tested across spec files.
-  > # This test verifies a selection of keywords used as constants' names
-  > # via the contextual keyword mechanism.
   > constant entry = 1
-  > constant exit = 2
-  > constant state = 3
-  > constant action = 4
-  > constant guard = 5
-  > constant signal = 6
-  > constant machine = 7
-  > constant phase = 8
-  > constant format = 9
-  > constant id = 10
-  > constant size = 11
-  > constant time = 12
-  > constant on = 13
-  > constant change = 14
-  > constant high = 15
-  > constant low = 16
-  > constant red = 17
-  > constant orange = 18
-  > constant yellow = 19
-  > constant always = 20
-  > constant block = 21
-  > constant drop = 22
-  > constant hook = 23
-  > constant base = 24
-  > constant cpu = 25
-  > constant stack = 26
-  > constant queue = 27
-  > constant group = 28
-  > constant text = 29
-  > constant get = 30
-  > constant set = 31
-  > constant send = 32
-  > constant recv = 33
-  > constant resp = 34
-  > constant reg = 35
-  > constant save = 36
-  > constant seconds = 37
+  > EOF
+  $ ofpp check t.fpp
+  ✗ t.fpp:1:14: syntax error
+  
+  ✗ 1/1 file failed
+  [1]
+
+  $ cat > t.fpp <<'EOF'
+  > constant $entry = 1
+  > constant $size = 2
+  > constant $on = 3
+  > constant $block = 4
+  > constant $get = 5
+  > constant $template = 6
+  > constant seconds = 7
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp

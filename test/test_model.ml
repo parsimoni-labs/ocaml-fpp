@@ -566,8 +566,8 @@ let test_state_machines () =
 module M {
   array Pair = [2] U16
   state machine Blink {
-    signal on
-    signal set: Pair
+    signal $on
+    signal $set: Pair
     initial enter Idle
     state Idle
   }

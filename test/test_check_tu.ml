@@ -54,8 +54,8 @@ let test_type_used_in_array () =
 let test_constant_used_in_enum () =
   expect_no_errors
     {|
-    constant base = 10
-    enum E { X = base, Y = base + 1 }
+    constant $base = 10
+    enum E { X = $base, Y = $base + 1 }
   |}
 
 (* ── Full translation unit ───────────────────────────────────────────── *)

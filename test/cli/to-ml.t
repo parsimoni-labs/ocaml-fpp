@@ -527,14 +527,14 @@ Entry point generation (--topologies generates topology + entry point)
   > port Dep
   > active component Srv { output port kv: Dep }
   > module Embedded {
-  >   active component Kv { sync input port get: P }
+  >   active component Kv { sync input port \$get: P }
   > }
   > instance kv: Embedded.Kv base id 0x100
   > instance srv: Srv base id 0x200
   > topology T {
   >   instance kv
   >   instance srv
-  >   connections W { srv.kv -> kv.get }
+  >   connections W { srv.kv -> kv.\$get }
   > }
   > EOF
   $ ofpp to-ml --topologies T main_topo.fpp

@@ -13,7 +13,7 @@ FPP Spec §11 — Formal Parameters
 §11.2 Ref parameters
 
   $ cat > t.fpp <<EOF
-  > port WithRef(ref buf: string, size: U32)
+  > port WithRef(ref buf: string, \$size: U32)
   > port AllRef(ref a: U32, ref b: string)
   > EOF
   $ ofpp check t.fpp

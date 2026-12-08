@@ -14,7 +14,7 @@ topology UnixConduit {
   instance unikernel
 
   connections Start {
-    conduit_tcp.stack -> stackv4v6.connect
+    conduit_tcp.$stack -> stackv4v6.connect
     unikernel.conduit -> conduit_tcp.start
   }
 }

@@ -56,8 +56,7 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "red", RED; "orange", ORANGE; "yellow", YELLOW;
   "assert", ASSERT; "at", AT; "base", BASE; "cpu", CPU; "drop", DROP;
   "every", EVERY; "format", FORMAT; "group", GROUP; "id", ID;
-  "machine", MACHINE; "omit", OMIT; "queue", QUEUE; "seconds", SECONDS;
-  "stack", STACK;
+  "machine", MACHINE; "omit", OMIT; "queue", QUEUE; "stack", STACK;
   "true", BOOL true; "false", BOOL false;
   "U8", PRIM_TYPE "U8"; "U16", PRIM_TYPE "U16"; "U32", PRIM_TYPE "U32";
   "U64", PRIM_TYPE "U64"; "I8", PRIM_TYPE "I8"; "I16", PRIM_TYPE "I16";
@@ -66,10 +65,17 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "bool", PRIM_TYPE "bool"; "string", STRING_KW;
 ]
 
-let lookup_ident s =
+(* Reserved words of the constructs that the grammar does not read. *)
+let unread_keywords = [ "expand"; "implements"; "template" ]
+
+let is_reserved s = Hashtbl.mem keywords s || List.mem s unread_keywords
+
+let lookup_ident lexbuf s =
   (* $identifier escapes keywords: $port is the identifier "port" *)
   if String.length s > 0 && s.[0] = '$' then
     IDENT (String.sub s 1 (String.length s - 1))
+  else if List.mem s unread_keywords then
+    error lexbuf (Printf.sprintf "reserved word: %s" s)
   else
     try Hashtbl.find keywords s with Not_found -> IDENT s
 }
@@ -112,7 +118,7 @@ rule token = parse
   | '"'         { Buffer.clear string_buf; string_literal lexbuf; STRING (Buffer.contents string_buf) }
   | float_lit as f { FLOAT f }
   | int_lit as i   { INT i }
-  | ident as id    { lookup_ident id }
+  | ident as id    { lookup_ident lexbuf id }
   | eof         { EOF }
   | _ as c      { error lexbuf (Printf.sprintf "unexpected character: %c" c) }
 

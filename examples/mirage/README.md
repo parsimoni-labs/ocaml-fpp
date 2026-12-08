@@ -106,7 +106,7 @@ Typed ports on interfaces model the module type contract:
 
 ```fpp
 port BlockRead(offset: U64, _0: Buffer) -> BlockError
-port NetWrite(size: U32, _0: Buffer) -> NetError
+port NetWrite($size: U32, _0: Buffer) -> NetError
 port IpInput(src: IpAddr, dst: IpAddr, _0: Buffer)
 ```
 

@@ -249,7 +249,7 @@ let test_component () =
 
   sync command PING
 
-  event Ev(x: I32) severity warning high id 1 format "x = {}" throttle 10 every { $seconds = 1, useconds = 0 }
+  event Ev(x: I32) severity warning high id 1 format "x = {}" throttle 10 every { seconds = 1, useconds = 0 }
 
   telemetry T: F32 id 2 update on change format "{.2f}" low { red -1.5, yellow 0 } high { orange 10 }
 

@@ -35,7 +35,7 @@ let node startpos data = { Ast.loc = mk_loc startpos; data }
 %token FATAL WARNING ACTIVITY DIAGNOSTIC HIGH LOW
 %token ALWAYS CHANGE ON
 %token RED ORANGE YELLOW
-%token ASSERT AT BASE BLOCK CPU DROP EVERY FORMAT GROUP HOOK ID MACHINE OMIT QUEUE REF SECONDS STACK STRING_KW
+%token ASSERT AT BASE BLOCK CPU DROP EVERY FORMAT GROUP HOOK ID MACHINE OMIT QUEUE REF STACK STRING_KW
 %token LBRACE RBRACE LBRACKET RBRACKET LPAREN RPAREN
 %token COLON COMMA DOT EQUALS ARROW PLUS MINUS STAR SLASH SEMI EOL
 %token EOF
@@ -87,51 +87,10 @@ annotation_post:
 
 (* ========== Identifiers ========== *)
 
-(* Some FPP keywords can also be used as identifiers in certain contexts.
-   This is the list of contextual keywords that are allowed as identifiers. *)
-contextual_keyword:
-  | ENTRY { "entry" }
-  | EXIT { "exit" }
-  | STATE { "state" }
-  | ACTION { "action" }
-  | GUARD { "guard" }
-  | SIGNAL { "signal" }
-  | MACHINE { "machine" }
-  | PHASE { "phase" }
-  | FORMAT { "format" }
-  | ID { "id" }
-  | SIZE { "size" }
-  | TIME { "time" }
-  | ON { "on" }
-  | CHANGE { "change" }
-  | HIGH { "high" }
-  | LOW { "low" }
-  | RED { "red" }
-  | ORANGE { "orange" }
-  | YELLOW { "yellow" }
-  | ALWAYS { "always" }
-  | BLOCK { "block" }
-  | DROP { "drop" }
-  | HOOK { "hook" }
-  | BASE { "base" }
-  | CPU { "cpu" }
-  | STACK { "stack" }
-  | QUEUE { "queue" }
-  | GROUP { "group" }
-  | TEXT { "text" }
-  | GET { "get" }
-  | SET { "set" }
-  | SEND { "send" }
-  | RECV { "recv" }
-  | RESP { "resp" }
-  | REG { "reg" }
-  | SAVE { "save" }
-  | SECONDS { "seconds" }
-
-(* An identifier can be a regular IDENT or a contextual keyword *)
+(* Every keyword is reserved: [$] escapes one into an identifier, in the
+   lexer. *)
 ident:
-  | s = IDENT { node $startpos s }
-  | s = contextual_keyword { node $startpos s }
+  s = IDENT { node $startpos s }
 
 qual_ident:
   | i = ident { Unqualified i }

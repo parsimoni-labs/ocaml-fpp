@@ -17,7 +17,7 @@ let blank ind ppf () =
 (* {1 Lexical elements} *)
 
 let pp_ident ppf x =
-  if Hashtbl.mem Lexer.keywords x then Fmt.pf ppf "$%s" x else Fmt.string ppf x
+  if Lexer.is_reserved x then Fmt.pf ppf "$%s" x else Fmt.string ppf x
 
 let rec pp_qual_ident ppf = function
   | Unqualified x -> pp_ident ppf x.data
