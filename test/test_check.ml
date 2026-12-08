@@ -10,15 +10,7 @@
     not count. A test that ofpp gets wrong must be in {!expected_failures}, and
     a test listed there must still disagree. *)
 
-let upstream_dir =
-  let dir = Filename.dirname Sys.executable_name in
-  let candidates =
-    [ Filename.concat dir "upstream"; "test/upstream"; "upstream" ]
-  in
-  List.find_opt (fun d -> Sys.file_exists d && Sys.is_directory d) candidates
-  |> Option.value ~default:"upstream"
-
-let root = Filename.concat upstream_dir "fpp-check"
+let root = Filename.concat Test_helpers.Upstream.dir "fpp-check"
 
 (* ── How upstream runs a test ─────────────────────────────────────── *)
 
@@ -77,17 +69,6 @@ let errors files =
 
 type test = { name : string; files : string list; ref_txt : string }
 
-let read path = In_channel.with_open_bin path In_channel.input_all
-
-(* The tests of [tests.sh]: the words between the quotes of [tests="..."]. *)
-let names tests_sh =
-  match String.split_on_char '"' (read tests_sh) with
-  | _ :: names :: _ ->
-      String.split_on_char '\n' names
-      |> List.map String.trim
-      |> List.filter (( <> ) "")
-  | _ -> Fmt.failwith "%s: no tests=\"...\"" tests_sh
-
 let rec dirs rel =
   Sys.readdir (Filename.concat root rel)
   |> Array.to_list |> List.sort String.compare
@@ -114,47 +95,12 @@ let tests () =
             {
               name = dir ^ "/" ^ t;
               files = List.map file (before @ [ t ^ ".fpp" ]);
-              ref_txt = read (file (t ^ ".ref.txt"));
+              ref_txt = Test_helpers.Upstream.read (file (t ^ ".ref.txt"));
             })
-          (names (file "tests.sh")))
+          (Test_helpers.Upstream.tests (file "tests.sh")))
     (dirs "")
 
 (* ── Verdict ──────────────────────────────────────────────────────── *)
-
-(* The file base name and line of [word] if it is [path.fpp:line.col]. *)
-let position word =
-  match String.rindex_opt word ':' with
-  | None -> None
-  | Some i -> (
-      let path = String.sub word 0 i in
-      let pos = String.sub word (i + 1) (String.length word - i - 1) in
-      match String.split_on_char '.' pos with
-      | [ line; _ ]
-        when Filename.check_suffix path ".fpp"
-             || Filename.check_suffix path ".fppi" ->
-          Option.map
-            (fun line -> (Filename.basename path, line))
-            (int_of_string_opt line)
-      | _ -> None)
-
-let positions lines =
-  List.concat_map (String.split_on_char ' ') lines |> List.filter_map position
-
-(* The lines that fpp-check reports its error at. fpp-check prints the location
-   of the error, then any template expansions that lead to it, before the line
-   [error: ...]; the notes after it point at other lines. An error with no
-   location, such as a conflict between two instances, has only notes, and all
-   their lines count. *)
-let ref_lines ref_txt =
-  let lines = String.split_on_char '\n' ref_txt in
-  let rec before_error acc = function
-    | [] -> List.rev acc
-    | l :: _ when String.starts_with ~prefix:"error:" l -> List.rev acc
-    | l :: rest -> before_error (l :: acc) rest
-  in
-  match positions (before_error [] lines) with
-  | main :: _ -> [ main ]
-  | [] -> positions lines
 
 let texts errs = String.concat "\n" (List.map (fun e -> e.text) errs)
 
@@ -167,7 +113,7 @@ let disagreement t =
   | "", Ok errs -> Some ("fpp-check accepts it; ofpp reports\n" ^ texts errs)
   | _, Ok [] -> Some ("ofpp accepts it; fpp-check reports\n" ^ t.ref_txt)
   | _, Ok errs ->
-      let lines = ref_lines t.ref_txt in
+      let lines = Test_helpers.Upstream.ref_lines t.ref_txt in
       let at e = List.mem (Filename.basename e.file, e.line) lines in
       if lines = [] || List.exists at errs then None
       else
@@ -175,28 +121,13 @@ let disagreement t =
           "no error of ofpp is at the line of fpp-check's error:\n%s\nofpp:\n%s"
           t.ref_txt (texts errs)
 
-let test_case t =
-  Alcotest.test_case t.name `Quick (fun () ->
-      match (disagreement t, List.assoc_opt t.name expected_failures) with
-      | None, None | Some _, Some _ -> ()
-      | Some why, None -> Alcotest.failf "%s: %s" t.name why
-      | None, Some reason ->
-          Alcotest.failf
-            "%s agrees with fpp-check: remove it from expected_failures (%s)"
-            t.name reason)
-
-let test_expected_failures tests () =
-  List.iter
-    (fun (name, _) ->
-      if not (List.exists (fun t -> t.name = name) tests) then
-        Alcotest.failf "expected_failures: %s is not an upstream test" name)
-    expected_failures
-
 (* fpp-check prints its error at the location before [error:], then notes. *)
 let test_ref_lines () =
   let loc = "[ local path prefix ]/compiler/tools/fpp-check/test/d/t.fpp" in
   let check name expected ref_txt =
-    Alcotest.(check (list (pair string int))) name expected (ref_lines ref_txt)
+    Alcotest.(check (list (pair string int)))
+      name expected
+      (Test_helpers.Upstream.ref_lines ref_txt)
   in
   check "error with notes"
     [ ("t.fpp", 3) ]
@@ -224,8 +155,9 @@ let test_ref_lines () =
        ])
 
 let suite =
-  let tests = tests () in
+  let verdicts =
+    List.map (fun t -> (t.name, lazy (disagreement t))) (tests ())
+  in
   ( "check",
-    Alcotest.test_case "expected_failures" `Quick (test_expected_failures tests)
-    :: Alcotest.test_case "ref_lines" `Quick test_ref_lines
-    :: List.map test_case tests )
+    Alcotest.test_case "ref_lines" `Quick test_ref_lines
+    :: Test_helpers.Upstream.cases ~expected_failures verdicts )

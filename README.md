@@ -101,16 +101,19 @@ deployment sequence of [doc/DeploySequence.fpp](doc/DeploySequence.fpp):
 
 ## Relation to the upstream tools
 
-The parser is written with Menhir, with no conflicts. It accepts the valid
-files imported from the upstream test suite under `test/upstream`.
+The parser is written with Menhir, with no conflicts. The parser and the
+checker run on the `fpp-syntax` and `fpp-check` tests of the nasa/fpp
+release named in `test/upstream/VERSION`. ofpp agrees with a test when it
+reports no error on an input that upstream accepts, and an error on a line
+that upstream points at on one it rejects. The tests that ofpp gets wrong
+are listed with the reason in the `expected_failures` of
+`test/test_fpp.ml` and `test/test_check.ml`.
 
-The checker runs on the `fpp-check` tests of the nasa/fpp commit named in
-`test/upstream/fpp-check/COMMIT`, which `scripts/sync_upstream.ml`
-refreshes from a nasa/fpp checkout. ofpp agrees with a test
-when it reports no error on an input that fpp-check accepts, and an error
-on a line that fpp-check points at on one it rejects. The tests that ofpp
-gets wrong are listed with the reason in `test/test_check.ml`: mostly
-errors that it reports at a line that fpp-check does not point at.
+To move to a new release, run `dune exec -- scripts/sync_upstream.exe
+vX` (`--from CLONE` reads a local nasa/fpp clone instead of GitHub), then
+`dune test`. Its `expected_failures` test prints each test that ofpp now
+gets wrong as an entry to fix or to list with a reason. Commit the result
+as "Update the fpp tests to vX".
 Dictionary checks are not implemented. The warning-level analyses of
 `ofpp check` are additions, apart from `unconnected`, which corresponds to
 `fpp-check -u`.

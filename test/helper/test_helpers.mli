@@ -1,4 +1,4 @@
-(** Shared test utilities for {!Fpp.Check} tests. *)
+(** Shared test utilities. *)
 
 val parse : string -> Fpp.Ast.translation_unit
 (** [parse s] is the translation unit [s] parses to. Fails the test on a parse
@@ -40,3 +40,35 @@ val expect_warning : substr:string -> string -> unit
 
 val expect_no_warnings : string -> unit
 (** [expect_no_warnings s] fails if [s] has a warning. *)
+
+(** The upstream tests vendored under [upstream] by [scripts/sync_upstream.ml],
+    and how a harness compares ofpp with their expected output. *)
+module Upstream : sig
+  val dir : string
+  (** [dir] is the directory of the vendored tests. *)
+
+  val read : string -> string
+  (** [read path] is the content of [path]. *)
+
+  val tests : string -> string list
+  (** [tests script] is the tests a shell [script] of upstream lists: the words
+      between the quotes of its [tests="..."]. *)
+
+  val ref_lines : string -> (string * int) list
+  (** [ref_lines ref_txt] is the file base names and lines that the upstream
+      tool reports its error at in [ref_txt]: the first location it prints
+      before [error:], or, when it prints none there, every location of
+      [ref_txt]. *)
+
+  val cases :
+    expected_failures:(string * string) list ->
+    (string * string option Lazy.t) list ->
+    unit Alcotest.test_case list
+  (** [cases ~expected_failures verdicts] is a test case per [(test, why)] of
+      [verdicts], where [why] is [None] when ofpp agrees with upstream on [test]
+      and the reason it does not otherwise. A test case fails when ofpp
+      disagrees on a test that [expected_failures] does not list, or agrees on
+      one that it does. The first case, [expected_failures], fails when an entry
+      names no test, or when tests disagree that are not listed, and prints
+      those as entries to paste into the list. *)
+end

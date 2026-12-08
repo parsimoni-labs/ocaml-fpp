@@ -578,21 +578,102 @@ let test_include_errors () =
           | exception Fpp.Parse_error _ -> ())
         [ "loop.fpp"; "none.fpp" ])
 
-(* Upstream FPP test files *)
-let upstream_dir =
-  let dir = Filename.dirname Sys.executable_name in
-  let candidates =
-    [ Filename.concat dir "upstream"; "test/upstream"; "upstream" ]
+(* ── Upstream tests ───────────────────────────────────────────────── *)
+
+(* The fpp-syntax tests are the functions that [run] lists. Each runs
+   fpp-syntax on its inputs, with the includes resolved when its options have
+   [-e], and compares the output with a [.ref.txt]: the AST of the inputs, or
+   nothing, when they parse, and the parse error otherwise. ofpp agrees with a
+   test that has no error when it parses the inputs, and with one that has an
+   error when it fails to parse them at the line of that error. *)
+
+let syntax_root = Filename.concat Test_helpers.Upstream.dir "fpp-syntax"
+
+(** The fpp-syntax tests ofpp gets wrong, with the reason. *)
+let expected_failures : (string * string) list = []
+
+type syntax_test = {
+  name : string;
+  includes : bool;
+  files : string list;
+  ref_txt : string;
+}
+
+(* The body of the shell function [name] in [run]. *)
+let body run name =
+  let rec find = function
+    | l :: "{" :: rest when String.trim l = name ^ "()" ->
+        let rec until_close acc = function
+          | "}" :: _ | [] -> List.rev acc
+          | l :: rest -> until_close (String.trim l :: acc) rest
+        in
+        until_close [] rest
+    | _ :: rest -> find rest
+    | [] -> Fmt.failwith "fpp-syntax/run: no function %s" name
   in
-  List.find_opt (fun d -> Sys.file_exists d && Sys.is_directory d) candidates
-  |> Option.value ~default:"upstream"
+  find (String.split_on_char '\n' run)
 
-let expected_failures =
-  [ "syntax/illegal-character.fpp"; "syntax/parse-error.fpp" ]
+let words l = String.split_on_char ' ' l |> List.filter (( <> ) "")
+let options ws = List.exists (fun w -> w.[0] = '-' && String.contains w 'e') ws
 
-let is_expected_failure path =
-  List.exists (fun suffix -> String.ends_with ~suffix path) expected_failures
+(* A test calls [run_test OPTIONS INPUT [OUTPUT]] on [INPUT.fpp], or runs
+   fpp-syntax on the [.fpp] files of its command and diffs a [.ref.txt]. *)
+let syntax_test run name =
+  let file f = Filename.concat syntax_root f in
+  let test includes files out =
+    {
+      name;
+      includes;
+      files = List.map file files;
+      ref_txt = Test_helpers.Upstream.read (file (out ^ ".ref.txt"));
+    }
+  in
+  let lines = body run name in
+  match
+    List.find_map
+      (fun l ->
+        match words l with "run_test" :: args -> Some args | _ -> None)
+      lines
+  with
+  | Some [ opts; input ] -> test (options [ opts ]) [ input ^ ".fpp" ] input
+  | Some [ opts; input; out ] -> test (options [ opts ]) [ input ^ ".fpp" ] out
+  | Some _ -> Fmt.failwith "fpp-syntax/run: %s: unknown run_test" name
+  | None -> (
+      let ws = List.concat_map words lines in
+      let fpp = List.filter (fun w -> Filename.check_suffix w ".fpp") ws in
+      let refs = List.filter (fun w -> Filename.check_suffix w ".ref.txt") ws in
+      match (fpp, refs) with
+      | _ :: _, [ r ] ->
+          test (options ws) fpp (Filename.chop_suffix r ".ref.txt")
+      | _ -> Fmt.failwith "fpp-syntax/run: %s: unknown test" name)
 
+let syntax_tests () =
+  let run_file = Filename.concat syntax_root "run" in
+  let run = Test_helpers.Upstream.read run_file in
+  List.map (syntax_test run) (Test_helpers.Upstream.tests run_file)
+
+let has_error ref_txt =
+  List.exists
+    (String.starts_with ~prefix:"error:")
+    (String.split_on_char '\n' ref_txt)
+
+let syntax_disagreement t =
+  let parse f = ignore (Fpp.parse_file ~includes:t.includes f) in
+  match (List.iter parse t.files, has_error t.ref_txt) with
+  | (), false -> None
+  | (), true -> Some ("ofpp parses it; fpp-syntax reports\n" ^ t.ref_txt)
+  | exception Fpp.Parse_error e when not (has_error t.ref_txt) ->
+      Fmt.kstr Option.some "ofpp cannot parse it: %a" Fpp.pp_error e
+  | exception Fpp.Parse_error e ->
+      let lines = Test_helpers.Upstream.ref_lines t.ref_txt in
+      if List.mem (Filename.basename e.file, e.line) lines then None
+      else
+        Fmt.kstr Option.some
+          "ofpp reports its parse error at another line:\n%a\nfpp-syntax:\n%s"
+          Fpp.pp_error e t.ref_txt
+
+(* The other upstream files, of the code generators, only have to parse. The
+   fpp-check tests are run by Test_check. *)
 let rec fpp_files dir prefix =
   if not (Sys.file_exists dir && Sys.is_directory dir) then []
   else
@@ -604,28 +685,13 @@ let rec fpp_files dir prefix =
         else if Filename.check_suffix name ".fpp" then [ (rel, path) ]
         else [])
 
-let test_upstream_file (rel_path, abs_path) () =
-  if is_expected_failure rel_path then
-    match Fpp.parse_file abs_path with
-    | _tu ->
-        Alcotest.failf "expected failure but %s parsed successfully" rel_path
-    | exception Fpp.Parse_error _ -> ()
-    | exception Fpp.Lexer_error _ -> ()
-  else
-    match Fpp.parse_file abs_path with
-    | _tu -> ()
-    | exception Fpp.Parse_error e -> Alcotest.failf "%a" Fpp.pp_error e
-    | exception Fpp.Lexer_error (msg, pos) ->
-        Alcotest.failf "%s:%d:%d: %s" pos.Lexing.pos_fname pos.Lexing.pos_lnum
-          (pos.Lexing.pos_cnum - pos.Lexing.pos_bol)
-          msg
+let test_upstream_file abs_path () =
+  match Fpp.parse_file abs_path with
+  | _tu -> ()
+  | exception Fpp.Parse_error e -> Alcotest.failf "%a" Fpp.pp_error e
 
-(* The fpp-check tests are parsed by Test_check, which lists those ofpp cannot
-   parse. *)
-let upstream_files =
-  List.filter
-    (fun (rel, _) -> not (String.starts_with ~prefix:"fpp-check/" rel))
-    (fpp_files upstream_dir "")
+let codegen_files =
+  fpp_files (Filename.concat Test_helpers.Upstream.dir "codegen") "codegen"
 
 let suite =
   ( "fpp",
@@ -682,6 +748,10 @@ let suite =
       Alcotest.test_case "include_errors" `Quick test_include_errors;
     ]
     @ List.map
-        (fun ((rel, _) as entry) ->
-          Alcotest.test_case rel `Quick (test_upstream_file entry))
-        upstream_files )
+        (fun (rel, path) ->
+          Alcotest.test_case rel `Quick (test_upstream_file path))
+        codegen_files
+    @ Test_helpers.Upstream.cases ~expected_failures
+        (List.map
+           (fun t -> ("fpp-syntax/" ^ t.name, lazy (syntax_disagreement t)))
+           (syntax_tests ())) )
