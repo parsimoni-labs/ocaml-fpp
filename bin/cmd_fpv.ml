@@ -29,9 +29,9 @@ let term =
     const main $ Common.setup_t
     $ Common.output_t
         ~doc:
-          "Output file. The file holds one topology: when the files have \
-           several, select it with $(b,--topology). If omitted, the JSON of \
-           every topology is written to stdout."
+          "Write the JSON to $(docv). $(docv) holds one topology: select it \
+           with $(b,--topology) when the files have several. Without $(b,-o), \
+           the JSON of every topology goes to stdout."
     $ Common.topology_name_t
     $ Common.files_t ~doc:"FPP files to render.")
 
@@ -44,15 +44,18 @@ let cmd =
           `S "DESCRIPTION";
           `P
             "Parse FPP files and print their topologies as the JSON of \
-             fprime-visual, the browser-based F Prime topology visualiser. A \
-             topology holds the connections of all its graphs, those that its \
-             pattern graphs make included, and the instances that they reach, \
-             in columns by longest path. Ports have the numbers that FPP gives \
-             them.";
+             fprime-visual, the F Prime topology viewer that runs in a \
+             browser. A topology shows every connection of its graphs, \
+             including those that its patterns make, and the instances that \
+             they connect, in columns by longest path. Ports have the numbers \
+             that FPP gives them.";
           `S "EXAMPLES";
-          `P "$(iname) model.fpp                        # JSON to stdout";
-          `P "$(iname) -o topo.json model.fpp           # write to file";
-          `P "$(iname) --topology T model.fpp           # one topology only";
+          `P "$(iname) model.fpp";
+          `Noblank;
+          `Pre "  Print the JSON of every topology.";
+          `P "$(iname) --topology T -o T.json model.fpp";
+          `Noblank;
+          `Pre "  Write the topology T to T.json.";
         ]
   in
   Cmd.v info term

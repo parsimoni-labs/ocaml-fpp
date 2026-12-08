@@ -155,21 +155,22 @@ let spec_conv =
 
 let warning_spec_t =
   let doc =
-    "Warning specification. Comma-separated list of analyses to enable or \
-     disable. Prefix with $(b,-) to disable, $(b,+) or bare name to enable. \
-     Use $(b,all) or $(b,A) for all analyses. Names: $(b,coverage) ($(b,cov)), \
-     $(b,liveness) ($(b,liv)), $(b,unused) ($(b,unu)), $(b,shadowing) \
-     ($(b,sha)), $(b,deadlock) ($(b,dea)), $(b,unconnected) ($(b,unc)), \
-     $(b,sync_cycle) ($(b,syn))."
+    "Enable or disable analyses. $(docv) is a comma-separated list of \
+     analyses, each prefixed with $(b,-) to disable it or with $(b,+), or \
+     nothing, to enable it; $(b,all) or $(b,A) names every analysis. A $(docv) \
+     that starts with $(b,-) must be attached to the option, as in \
+     $(b,-w-cov). The analyses are $(b,coverage) ($(b,cov)), $(b,liveness) \
+     ($(b,liv)), $(b,unused) ($(b,unu)), $(b,shadowing) ($(b,sha)), \
+     $(b,deadlock) ($(b,dea)), $(b,unconnected) ($(b,unc)) and $(b,sync_cycle) \
+     ($(b,syn))."
   in
   let open Arg in
   value & opt_all spec_conv [] & info [ "w"; "warning" ] ~doc ~docv:"SPEC"
 
 let error_spec_t =
   let doc =
-    "Error promotion specification. Same syntax as $(b,-w). Promotes enabled \
-     analyses to error level, causing a non-zero exit code when triggered. An \
-     analysis disabled by $(b,-w) cannot be promoted."
+    "Report the warnings of the analyses in $(docv) as errors, in the syntax \
+     of $(b,-w). An analysis that $(b,-w) disables stays disabled."
   in
   let open Arg in
   value & opt_all spec_conv [] & info [ "e"; "error" ] ~doc ~docv:"SPEC"
@@ -186,37 +187,35 @@ let term =
 
 let cmd =
   let info =
-    Cmd.info "check" ~exits:Common.exits ~doc:"Parse and validate FPP files."
+    Cmd.info "check" ~exits:Common.exits ~doc:"Check FPP files."
       ~man:
         [
           `S "DESCRIPTION";
           `P
-            "Parse FPP files and check them. Errors cover redefinitions, \
-             undefined or misused names, types, constants, components, \
-             instances, topologies and state machine structure. Warnings come \
-             from the analyses that $(b,-w) lists.";
+            "Parse FPP files and report the errors that fpp-check reports, and \
+             the warnings of the analyses that $(b,-w) lists.";
           `P
-            "When multiple files are given, they are merged into a single \
-             translation unit before checking, so cross-file references \
-             resolve correctly.";
+            "Several files are checked as one translation unit, so names \
+             resolve across files.";
           `P
-            "All warning-level analyses run by default. Use $(b,-w) to \
-             selectively enable or disable analyses, and $(b,-e) to promote \
-             warnings to errors.";
+            "Every analysis runs by default. $(b,-w) enables or disables \
+             analyses, and $(b,-e) reports their warnings as errors.";
           `S "EXAMPLES";
-          `P "$(iname) Components/**/*.fpp";
-          `P "$(iname) -w -cov model.fpp";
+          `P "$(iname) Components/*/*.fpp";
           `Noblank;
-          `Pre "  Disable the coverage analysis.";
+          `Pre "  Check the files together.";
+          `P "$(iname) -w-cov model.fpp";
+          `Noblank;
+          `Pre "  Run every analysis but coverage.";
+          `P "$(iname) -w-all,+deadlock model.fpp";
+          `Noblank;
+          `Pre "  Run the deadlock analysis only.";
           `P "$(iname) -e all model.fpp";
           `Noblank;
-          `Pre "  Promote all warnings to errors.";
-          `P "$(iname) -w -all,+deadlock model.fpp";
+          `Pre "  Report every warning as an error.";
+          `P "$(iname) -e cov,dea -w-sha model.fpp";
           `Noblank;
-          `Pre "  Only run the deadlock analysis.";
-          `P "$(iname) -e cov,dea -w -sha model.fpp";
-          `Noblank;
-          `Pre "  Promote coverage and deadlock to errors, disable shadowing.";
+          `Pre "  Report coverage and deadlock as errors, and skip shadowing.";
         ]
   in
   Cmd.v info term
