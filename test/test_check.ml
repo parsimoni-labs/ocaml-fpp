@@ -49,7 +49,6 @@ let expected_failures =
     ("component_instance_def/shadowed_error", queue_size);
     ("top_ports/internal_port", "topology port to an internal port accepted");
     (* ofpp only reports errors that fpp-check does not point at *)
-    ("enum/undef_constant_2", "use of an undefined enum constant not reported");
     (* ofpp reports the error at a line fpp-check does not point at *)
     ("component_instance_def/queued_cpu", elsewhere);
     ("component_instance_def/queued_priority", elsewhere);

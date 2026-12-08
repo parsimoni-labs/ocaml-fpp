@@ -165,6 +165,26 @@ let test_constant_hex () = expect_no_errors {| constant a = 0xFF |}
 let test_constant_undefined_ref () =
   expect_error ~substr:"undefined" {| constant b = a |}
 
+(* In [q.x], [q] names a constant if [q.x] names none: a type or a component
+   has no members to select. *)
+let test_constant_undefined_member () =
+  expect_error ~substr:"undefined symbol 'E.X'"
+    {|
+    enum E { A }
+    constant a = E.X
+  |};
+  expect_error ~substr:"undefined symbol 'C.d'"
+    {|
+    passive component C { constant c = 1 }
+    constant a = C.d
+  |};
+  expect_no_errors
+    {|
+    module M { constant s = { b = { c = 1 } } }
+    enum E { A }
+    constant a = M.s.b.c + E.A
+  |}
+
 (* The definitions of a component or a state machine are checked like those of
    a module, in the scope that they belong to, once. *)
 let test_scoped_definitions () =
@@ -260,4 +280,6 @@ let suite =
       Alcotest.test_case "constant_undefined_ref" `Quick
         test_constant_undefined_ref;
       Alcotest.test_case "locate_system" `Quick test_locate_system;
+      Alcotest.test_case "constant_undefined_member" `Quick
+        test_constant_undefined_member;
     ] )
