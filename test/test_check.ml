@@ -37,8 +37,6 @@ let run_sh =
 
 (* ── Expected failures ────────────────────────────────────────────── *)
 
-let elsewhere = "error reported at another line"
-
 (** The tests ofpp gets wrong, with the reason. *)
 let expected_failures =
   [
@@ -47,7 +45,6 @@ let expected_failures =
     ("top_ports/internal_port", "topology port to an internal port accepted");
     (* ofpp only reports errors that fpp-check does not point at *)
     (* ofpp reports the error at a line fpp-check does not point at *)
-    ("top_ports/interface_instance_not_member", elsewhere);
   ]
 
 (* ── Running ofpp ─────────────────────────────────────────────────── *)

@@ -403,6 +403,21 @@ let test_flatten_topology_instance () =
   in
   Alcotest.(check (list string)) "connections" [ "X S.a.q -> b.p" ] conns
 
+(* The instance of a topology port is a member of the topology, even when no
+   other topology uses the port. *)
+let test_port_instance_not_member () =
+  expect_error ~substr:"instance 'b' not in topology"
+    {|
+    port P
+    passive component C { sync input port p: P }
+    instance a: C base id 0x100
+    instance b: C base id 0x200
+    topology T {
+      instance a
+      port q = b.p
+    }
+  |}
+
 (* ── Port numbering (expected numbers from fpp-to-layout) ─────────────── *)
 
 let numbered src =
@@ -705,6 +720,8 @@ let suite =
         test_command_source_inputs_connected;
       Alcotest.test_case "instance_full_names" `Quick test_instance_full_names;
       Alcotest.test_case "topology_instance" `Quick test_topology_instance;
+      Alcotest.test_case "port_instance_not_member" `Quick
+        test_port_instance_not_member;
       Alcotest.test_case "flatten_topology_instance" `Quick
         test_flatten_topology_instance;
       Alcotest.test_case "numbering_general" `Quick test_numbering_general;
