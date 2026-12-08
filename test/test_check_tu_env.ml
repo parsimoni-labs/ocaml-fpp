@@ -319,6 +319,25 @@ let test_default_common_type () =
     "array A = [2] U8 default [ [ 1, 2 ], true ]";
   expect_no_errors "array A = [2] F32 default [ 1, 2.5 ]"
 
+(* Only an array is subscripted, and its type is checked before the index. *)
+let test_subscript_non_array () =
+  let prelude = "enum E { A }\nconstant k = 1\nconstant s = { x = 1 }\n" in
+  List.iter
+    (fun (stem, ty) ->
+      expect_error
+        ~substr:(ty ^ " is not an array type")
+        (prelude ^ "constant c = " ^ stem ^ "[0]"))
+    [
+      ("k", "Integer");
+      ("(1.5)", "F64");
+      ("(true)", "bool");
+      ("(\"a\")", "string");
+      ("E.A", "enum E");
+      ("s", "{ x: Integer }");
+    ];
+  expect_error ~substr:"Integer is not an array type"
+    (prelude ^ "constant c = k[true]")
+
 let suite =
   ( "check_tu_env",
     [
@@ -354,4 +373,5 @@ let suite =
       Alcotest.test_case "enum_conversion" `Quick test_enum_conversion;
       Alcotest.test_case "enum_as_number" `Quick test_enum_as_number;
       Alcotest.test_case "default_common_type" `Quick test_default_common_type;
+      Alcotest.test_case "subscript_non_array" `Quick test_subscript_non_array;
     ] )
