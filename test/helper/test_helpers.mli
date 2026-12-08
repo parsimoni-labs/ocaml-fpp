@@ -54,11 +54,20 @@ module Upstream : sig
   (** [tests script] is the tests a shell [script] of upstream lists: the words
       between the quotes of its [tests="..."]. *)
 
-  val ref_lines : string -> (string * int) list
-  (** [ref_lines ref_txt] is the file base names and lines that the upstream
-      tool reports its error at in [ref_txt]: the first location it prints
-      before [error:], or, when it prints none there, every location of
-      [ref_txt]. *)
+  type position = { file : string; line : int; col : int option }
+  (** The type for positions that the upstream tool prints: a file base name, a
+      line and a column, both counted from 1. *)
+
+  val ref_positions : string -> position list
+  (** [ref_positions ref_txt] is the positions that the upstream tool reports
+      its error at in [ref_txt]: the first location it prints before [error:],
+      or, when it prints none there, the lines of every location of [ref_txt],
+      without their columns. *)
+
+  val at : position list -> file:string -> line:int -> col:int -> bool
+  (** [at positions ~file ~line ~col] is [true] iff the base name of [file],
+      [line] and [col] are those of a position of [positions], whose column
+      counts only if it has one. *)
 
   val cases :
     expected_failures:(string * string) list ->

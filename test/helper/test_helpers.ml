@@ -91,7 +91,9 @@ module Upstream = struct
     in
     from lines
 
-  (* The file base name and line of [word] if it is [path.fpp:line.col]. *)
+  type position = { file : string; line : int; col : int option }
+
+  (* The position of [word] if it is [path.fpp:line.col]. *)
   let position word =
     match String.rindex_opt word ':' with
     | None -> None
@@ -99,12 +101,13 @@ module Upstream = struct
         let path = String.sub word 0 i in
         let pos = String.sub word (i + 1) (String.length word - i - 1) in
         match String.split_on_char '.' pos with
-        | [ line; _ ]
+        | [ line; col ]
           when Filename.check_suffix path ".fpp"
-               || Filename.check_suffix path ".fppi" ->
-            Option.map
-              (fun line -> (Filename.basename path, line))
-              (int_of_string_opt line)
+               || Filename.check_suffix path ".fppi" -> (
+            match (int_of_string_opt line, int_of_string_opt col) with
+            | Some line, Some col ->
+                Some { file = Filename.basename path; line; col = Some col }
+            | _ -> None)
         | _ -> None)
 
   let positions lines =
@@ -114,7 +117,7 @@ module Upstream = struct
      includes that lead to it, before the line [error: ...]; the notes after it
      point at other lines. An error with no location, such as a conflict between
      two instances, has only notes, and all their lines count. *)
-  let ref_lines ref_txt =
+  let ref_positions ref_txt =
     let lines = String.split_on_char '\n' ref_txt in
     let rec before_error acc = function
       | [] -> List.rev acc
@@ -123,7 +126,15 @@ module Upstream = struct
     in
     match positions (before_error [] lines) with
     | main :: _ -> [ main ]
-    | [] -> positions lines
+    | [] -> List.map (fun p -> { p with col = None }) (positions lines)
+
+  let at positions ~file ~line ~col =
+    List.exists
+      (fun p ->
+        p.file = Filename.basename file
+        && p.line = line
+        && Option.fold ~none:true ~some:(Int.equal col) p.col)
+      positions
 
   (* The first line of [why], as the reason of an entry to paste. *)
   let entry (name, why) =

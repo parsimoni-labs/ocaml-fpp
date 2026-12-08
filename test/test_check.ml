@@ -5,10 +5,10 @@
     checks [t.fpp], and [t.ref.txt] is what fpp-check prints on it: nothing when
     it accepts the input, an error otherwise. ofpp agrees with an empty
     [t.ref.txt] when it reports no error, and with an error when one of its
-    errors is on the line of that error: the location fpp-check prints before
-    [error:], or any line [t.ref.txt] points at when it prints none. Warnings do
-    not count. A test that ofpp gets wrong must be in {!expected_failures}, and
-    a test listed there must still disagree. *)
+    errors is at the line and column of the location fpp-check prints before
+    [error:], or on any line [t.ref.txt] points at when it prints none there.
+    Warnings do not count. A test that ofpp gets wrong must be in
+    {!expected_failures}, and a test listed there must still disagree. *)
 
 let root = Filename.concat Test_helpers.Upstream.dir "fpp-check"
 
@@ -32,7 +32,582 @@ let run_sh =
 
 (** The tests ofpp gets wrong, with the reason. *)
 
-let expected_failures : (string * string) list = []
+let expected_failures : (string * string) list =
+  [
+    ( "array/dictionary_not_displayable",
+      "ofpp locates a definition or specifier at its name" );
+    ( "array/format_alias_float_not_int",
+      "ofpp locates a format string at the keyword format" );
+    ( "array/format_alias_int_not_rational",
+      "ofpp locates a format string at the keyword format" );
+    ( "array/format_alias_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "array/format_bad_syntax",
+      "ofpp locates a format string at the keyword format" );
+    ( "array/format_float_not_int",
+      "ofpp locates a format string at the keyword format" );
+    ( "array/format_int_not_rational",
+      "ofpp locates a format string at the keyword format" );
+    ( "array/format_missing_repl",
+      "ofpp locates a format string at the keyword format" );
+    ( "array/format_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "array/format_precision_too_large",
+      "ofpp locates a format string at the keyword format" );
+    ( "array/format_too_many_repls",
+      "ofpp locates a format string at the keyword format" );
+    ( "command/async_passive",
+      "ofpp locates a definition or specifier at its name" );
+    ("command/bad_opcode", "ofpp locates a string literal at its closing quote");
+    ( "command/bad_priority",
+      "ofpp locates a string literal at its closing quote" );
+    ( "command/duplicate_name",
+      "ofpp locates a definition or specifier at its name" );
+    ( "command/duplicate_name_param_save",
+      "ofpp locates a definition or specifier at its name" );
+    ( "command/duplicate_name_param_set",
+      "ofpp locates a definition or specifier at its name" );
+    ( "command/duplicate_opcode_explicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "command/duplicate_opcode_implicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "command/missing_ports",
+      "ofpp locates a definition or specifier at its name" );
+    ( "command/not_displayable",
+      "ofpp locates a parameter type error at the parameter" );
+    ("command/ref_params", "ofpp locates a definition or specifier at its name");
+    ( "component/active_no_async_input",
+      "ofpp locates a definition or specifier at its name" );
+    ( "component/array_alias_format_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "component/array_default_error",
+      "ofpp locates a string literal at its closing quote" );
+    ( "component/array_format_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "component/enum_default_error",
+      "ofpp locates a string literal at its closing quote" );
+    ( "component/queued_no_async_input",
+      "ofpp locates a definition or specifier at its name" );
+    ( "component/shadowed_constant_error",
+      "ofpp locates a common type error at the element" );
+    ( "component/shadowed_type_error",
+      "ofpp locates a definition or specifier at its name" );
+    ( "component/struct_alias_format_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "component/struct_default_error",
+      "ofpp locates a struct conversion error at the member" );
+    ( "component/struct_format_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "component_instance_def/active_no_queue_size",
+      "ofpp locates a definition or specifier at its name" );
+    ( "component_instance_def/passive_stack_size",
+      "ofpp locates a binary expression at its left operand" );
+    ( "component_instance_def/queued_no_queue_size",
+      "ofpp locates a definition or specifier at its name" );
+    ( "component_instance_def/queued_stack_size",
+      "ofpp locates a binary expression at its left operand" );
+    ( "component_instance_def/shadowed_error",
+      "ofpp locates a definition or specifier at its name" );
+    ( "connection_direct/invalid_port_instance",
+      "ofpp reports the instance, not the missing port" );
+    ( "connection_pattern/duplicate_pattern",
+      "ofpp locates a definition or specifier at its name" );
+    ( "constant/dictionary_error",
+      "ofpp locates a definition or specifier at its name" );
+    ( "constant/shadowed_error",
+      "ofpp locates a common type error at the element" );
+    ("constant/undef_3", "ofpp locates an undefined member at its qualifier");
+    ( "container/duplicate_id_explicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "container/duplicate_id_implicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "container/duplicate_name",
+      "ofpp locates a definition or specifier at its name" );
+    ( "container/id_not_numeric",
+      "ofpp locates a string literal at its closing quote" );
+    ( "container/missing_ports",
+      "ofpp locates a definition or specifier at its name" );
+    ( "container/missing_product_recv_port",
+      "ofpp locates a definition or specifier at its name" );
+    ( "container/missing_product_send_port",
+      "ofpp locates a definition or specifier at its name" );
+    ( "container/priority_not_numeric",
+      "ofpp locates a string literal at its closing quote" );
+    ("cycle/alias", "ofpp locates a definition or specifier at its name");
+    ("cycle/array", "ofpp locates a definition or specifier at its name");
+    ("cycle/constant_1", "ofpp locates a definition or specifier at its name");
+    ("cycle/constant_2", "ofpp locates a definition or specifier at its name");
+    ("cycle/enum", "ofpp locates a definition or specifier at its name");
+    ("cycle/enum_constant", "ofpp reports an undefined symbol, not the cycle");
+    ( "cycle/sizeof_string_1",
+      "ofpp locates a definition or specifier at its name" );
+    ( "cycle/sizeof_string_2",
+      "ofpp locates a definition or specifier at its name" );
+    ("cycle/struct", "ofpp locates a definition or specifier at its name");
+    ("enum/bad_constant", "ofpp locates a string literal at its closing quote");
+    ( "enum/invalid_constants",
+      "ofpp locates a definition or specifier at its name" );
+    ( "enum/missing_constant",
+      "ofpp locates a definition or specifier at its name" );
+    ( "enum/undef_constant_2",
+      "ofpp locates an undefined member at its qualifier" );
+    ("event/bad_id", "ofpp locates a string literal at its closing quote");
+    ("event/bad_throttle", "ofpp locates a string literal at its closing quote");
+    ( "event/duplicate_id_explicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "event/duplicate_id_implicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "event/duplicate_name",
+      "ofpp locates a definition or specifier at its name" );
+    ( "event/format_alias_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "event/format_missing_repl",
+      "ofpp locates a format string at the keyword format" );
+    ( "event/format_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "event/format_too_many_repls",
+      "ofpp locates a format string at the keyword format" );
+    ("event/missing_ports", "ofpp locates a definition or specifier at its name");
+    ( "event/not_displayable",
+      "ofpp locates a parameter type error at the parameter" );
+    ("event/ref_params", "ofpp locates a definition or specifier at its name");
+    ("expr/add_error", "ofpp locates a binary expression at its left operand");
+    ("expr/array_error", "ofpp locates a common type error at the element");
+    ("expr/div_by_zero", "ofpp locates a division by zero at the division");
+    ("expr/dot_bad_expr", "ofpp locates a member selection at its stem");
+    ( "expr/string_concat_error",
+      "ofpp locates a binary expression at its left operand" );
+    ( "framework_defs/dp_state_not_enum",
+      "ofpp locates a definition or specifier at its name" );
+    ( "framework_defs/fw_assert_arg_type_not_integer",
+      "ofpp locates a definition or specifier at its name" );
+    ( "framework_defs/fw_event_id_type_not_alias_type",
+      "ofpp locates a definition or specifier at its name" );
+    ( "framework_defs/fw_index_type_not_signed",
+      "ofpp locates a definition or specifier at its name" );
+    ( "framework_defs/fw_log_string_max_size_not_integer",
+      "ofpp locates a definition or specifier at its name" );
+    ( "framework_defs/fw_obj_simple_reg_buff_size_not_integer",
+      "ofpp locates a definition or specifier at its name" );
+    ( "framework_defs/fw_opcode_type_not_alias_type",
+      "ofpp locates a definition or specifier at its name" );
+    ( "framework_defs/fw_size_type_not_unsigned",
+      "ofpp locates a definition or specifier at its name" );
+    ( "framework_defs/proc_type_not_module_qualified",
+      "ofpp locates a definition or specifier at its name" );
+    ( "framework_defs/user_data_size_not_integer",
+      "ofpp locates a definition or specifier at its name" );
+    ( "framework_defs/user_data_size_not_module_qualified",
+      "ofpp locates a definition or specifier at its name" );
+    ( "instance_spec/duplicate_instance",
+      "ofpp locates a definition or specifier at its name" );
+    ( "interface/async_port_in_passive",
+      "ofpp locates a definition or specifier at its name" );
+    ( "interface/conflict_name",
+      "ofpp locates a definition or specifier at its name" );
+    ("interface/cycles", "ofpp locates a definition or specifier at its name");
+    ( "interface/duplicate_import",
+      "ofpp locates a definition or specifier at its name" );
+    ( "interface/duplicate_name",
+      "ofpp locates a definition or specifier at its name" );
+    ( "internal_port/bad_priority",
+      "ofpp locates a string literal at its closing quote" );
+    ( "internal_port/duplicate",
+      "ofpp locates a definition or specifier at its name" );
+    ( "internal_port/duplicate_general",
+      "ofpp locates a definition or specifier at its name" );
+    ( "internal_port/passive",
+      "ofpp locates a definition or specifier at its name" );
+    ( "internal_port/ref_params",
+      "ofpp locates a definition or specifier at its name" );
+    ( "invalid_symbols/constant_integer_as_qualifier",
+      "ofpp locates a member selection at its stem" );
+    ( "numeric_shift/shift_invalid_type_error",
+      "ofpp locates a string literal at its closing quote" );
+    ("param/bad_id", "ofpp locates a string literal at its closing quote");
+    ( "param/bad_save_opcode",
+      "ofpp locates a string literal at its closing quote" );
+    ( "param/bad_set_opcode",
+      "ofpp locates a string literal at its closing quote" );
+    ( "param/duplicate_id_explicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "param/duplicate_id_implicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "param/duplicate_name",
+      "ofpp locates a definition or specifier at its name" );
+    ( "param/duplicate_save_opcode_explicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "param/duplicate_save_opcode_implicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "param/duplicate_set_opcode_explicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "param/duplicate_set_opcode_implicit",
+      "ofpp locates a definition or specifier at its name" );
+    ("param/missing_ports", "ofpp locates a definition or specifier at its name");
+    ("param/not_displayable", "ofpp locates a type error at the specifier name");
+    ( "port_instance/async_input_passive",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/async_input_return_value",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/async_product_recv_passive",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/bad_array_size",
+      "ofpp locates a string literal at its closing quote" );
+    ( "port_instance/bad_priority",
+      "ofpp locates a string literal at its closing quote" );
+    ( "port_instance/bad_priority_product_recv",
+      "ofpp locates a string literal at its closing quote" );
+    ( "port_instance/duplicate_command_recv",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/duplicate_general",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/shadowed_time_get",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/special_input_kind_command",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/special_input_kind_missing_product_recv",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/undef_command_recv",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/undef_command_reg",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/undef_command_resp",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/undef_event",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/undef_param_get",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/undef_param_set",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/undef_product_recv",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/undef_product_request",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/undef_product_send",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/undef_telemetry",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/undef_text_event",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_instance/undef_time_get",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_matching/mismatched_sizes",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_matching/repeated_name",
+      "ofpp locates a definition or specifier at its name" );
+    ( "port_matching/template_mismatched_port_numbers",
+      "ofpp locates a port number mismatch at the connection" );
+    ( "port_numbering/mismatched_port_numbers",
+      "ofpp locates a port number mismatch at the connection" );
+    ( "record/duplicate_id_explicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "record/duplicate_id_implicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "record/duplicate_name",
+      "ofpp locates a definition or specifier at its name" );
+    ( "record/id_not_numeric",
+      "ofpp locates a string literal at its closing quote" );
+    ( "record/missing_ports",
+      "ofpp locates a definition or specifier at its name" );
+    ( "record/missing_product_recv_port",
+      "ofpp locates a definition or specifier at its name" );
+    ( "record/missing_product_send_port",
+      "ofpp locates a definition or specifier at its name" );
+    ("record/not_displayable", "ofpp locates a type error at the specifier name");
+    ("redef/array", "ofpp locates a definition or specifier at its name");
+    ("redef/component", "ofpp locates a definition or specifier at its name");
+    ( "redef/component_array",
+      "ofpp locates a definition or specifier at its name" );
+    ( "redef/component_enum",
+      "ofpp locates a definition or specifier at its name" );
+    ( "redef/component_instance",
+      "ofpp locates a definition or specifier at its name" );
+    ( "redef/component_instance_module",
+      "ofpp locates a definition or specifier at its name" );
+    ( "redef/component_state_machine",
+      "ofpp locates a definition or specifier at its name" );
+    ( "redef/component_struct",
+      "ofpp locates a definition or specifier at its name" );
+    ("redef/constant", "ofpp locates a definition or specifier at its name");
+    ( "redef/constant_in_module",
+      "ofpp locates a definition or specifier at its name" );
+    ( "redef/constant_module",
+      "ofpp locates a definition or specifier at its name" );
+    ( "redef/constant_state_machine",
+      "ofpp locates a definition or specifier at its name" );
+    ("redef/enum", "ofpp locates a definition or specifier at its name");
+    ("redef/enum_module", "ofpp locates a definition or specifier at its name");
+    ( "redef/module_component",
+      "ofpp locates a definition or specifier at its name" );
+    ( "redef/module_component_instance",
+      "ofpp locates a definition or specifier at its name" );
+    ( "redef/module_constant",
+      "ofpp locates a definition or specifier at its name" );
+    ("redef/module_enum", "ofpp locates a definition or specifier at its name");
+    ("redef/module_port", "ofpp locates a definition or specifier at its name");
+    ( "redef/module_state_machine",
+      "ofpp locates a definition or specifier at its name" );
+    ( "redef/module_topology",
+      "ofpp locates a definition or specifier at its name" );
+    ("redef/module_type", "ofpp locates a definition or specifier at its name");
+    ("redef/port", "ofpp locates a definition or specifier at its name");
+    ("redef/port_module", "ofpp locates a definition or specifier at its name");
+    ("redef/state_machine", "ofpp locates a definition or specifier at its name");
+    ("redef/struct", "ofpp locates a definition or specifier at its name");
+    ("redef/topology", "ofpp locates a definition or specifier at its name");
+    ( "redef/topology_module",
+      "ofpp locates a definition or specifier at its name" );
+    ("redef/type", "ofpp locates a definition or specifier at its name");
+    ("redef/type_module", "ofpp locates a definition or specifier at its name");
+    ( "spec_init/duplicate_phase",
+      "ofpp locates a definition or specifier at its name" );
+    ( "spec_loc/abs_type_dictionary_error",
+      "ofpp locates a definition or specifier at its name" );
+    ( "spec_loc/abs_type_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/alias_type_dictionary_error",
+      "ofpp locates a definition or specifier at its name" );
+    ( "spec_loc/alias_type_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/array_dictionary_error",
+      "ofpp locates a definition or specifier at its name" );
+    ( "spec_loc/array_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/component_instance_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/component_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/constant_dictionary_error",
+      "ofpp locates a definition or specifier at its name" );
+    ( "spec_loc/constant_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/enum_dictionary_error",
+      "ofpp locates a definition or specifier at its name" );
+    ("spec_loc/enum_path_error", "ofpp locates a location path at the specifier");
+    ( "spec_loc/interface_path_error",
+      "ofpp locates a location path at the specifier" );
+    ("spec_loc/port_path_error", "ofpp locates a location path at the specifier");
+    ("spec_loc/shadowed_error", "ofpp locates a location path at the specifier");
+    ( "spec_loc/state_machine_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/struct_dictionary_error",
+      "ofpp locates a definition or specifier at its name" );
+    ( "spec_loc/struct_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/system_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/template_body_expanded_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/template_body_inconsistent_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/template_body_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/template_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "spec_loc/topology_path_error",
+      "ofpp locates a location path at the specifier" );
+    ( "state_machine/constants/shadowed_error",
+      "ofpp locates a common type error at the element" );
+    ( "state_machine/initial_transitions/choice_cycle",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/initial_transitions/no_substates",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/initial_transitions/sm_choice_bad_parent_else",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/initial_transitions/sm_choice_bad_parent_if",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/initial_transitions/sm_mismatched_parents",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/initial_transitions/sm_multiple_transitions",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/initial_transitions/sm_no_transition",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/initial_transitions/state_choice_bad_parent_else",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/initial_transitions/state_choice_bad_parent_if",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/initial_transitions/state_mismatched_parents",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/initial_transitions/state_multiple_transitions",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/initial_transitions/state_no_transition",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/redef/action",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/redef/choice",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/redef/constant",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/redef/guard",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/redef/nested_choice",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/redef/nested_state",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/redef/signal",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/redef/state",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/redef/state_choice",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/redef/state_enum",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/redef/type",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/transition_graph/choice_cycle",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/transition_graph/shadowed_state_error",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/transition_graph/unreachable_choice",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/transition_graph/unreachable_state",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/typed_elements/choice_i32_f32",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/typed_elements/choice_shadowed_error",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/typed_elements/choice_u32_bool",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/typed_elements/choice_u32_bool_transitive",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/typed_elements/sm_choice_bad_else_action_type",
+      "ofpp locates a typed action at its transition" );
+    ( "state_machine/typed_elements/sm_choice_bad_guard_type",
+      "ofpp locates a typed guard at its transition" );
+    ( "state_machine/typed_elements/sm_choice_bad_if_action_type",
+      "ofpp locates a typed action at its transition" );
+    ( "state_machine/typed_elements/sm_initial_bad_action_type",
+      "ofpp locates a typed action at its transition" );
+    ( "state_machine/typed_elements/state_choice_bad_else_action_type",
+      "ofpp locates a typed action at its transition" );
+    ( "state_machine/typed_elements/state_choice_bad_guard_type",
+      "ofpp locates a typed guard at its transition" );
+    ( "state_machine/typed_elements/state_choice_bad_if_action_type",
+      "ofpp locates a typed action at its transition" );
+    ( "state_machine/typed_elements/state_choice_bad_if_action_type_f32_f64",
+      "ofpp locates a typed action at its transition" );
+    ( "state_machine/typed_elements/state_choice_bad_if_action_type_i16_i32",
+      "ofpp locates a typed action at its transition" );
+    ( "state_machine/typed_elements/state_external_transition_bad_action_type",
+      "ofpp locates a typed action at its transition" );
+    ( "state_machine/typed_elements/state_initial_bad_action_type",
+      "ofpp locates a typed action at its transition" );
+    ( "state_machine/typed_elements/state_self_transition_bad_action_type",
+      "ofpp locates a typed action at its transition" );
+    ( "state_machine/typed_elements/state_transition_bad_guard_type",
+      "ofpp locates a typed guard at its transition" );
+    ( "state_machine/types/array_alias_format_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "state_machine/types/array_default_error",
+      "ofpp locates a string literal at its closing quote" );
+    ( "state_machine/types/array_format_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "state_machine/types/enum_default_error",
+      "ofpp locates a string literal at its closing quote" );
+    ( "state_machine/types/shadowed_error",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine/types/struct_alias_format_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "state_machine/types/struct_default_error",
+      "ofpp locates a struct conversion error at the member" );
+    ( "state_machine/types/struct_format_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "state_machine_instance/bad_priority",
+      "ofpp locates a string literal at its closing quote" );
+    ( "state_machine_instance/inside_passive",
+      "ofpp locates a definition or specifier at its name" );
+    ( "state_machine_instance/outside_passive",
+      "ofpp locates a definition or specifier at its name" );
+    ( "struct/default_error",
+      "ofpp locates a struct conversion error at the member" );
+    ( "struct/dictionary_not_displayable",
+      "ofpp locates a definition or specifier at its name" );
+    ( "struct/format_alias_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "struct/format_bad_syntax",
+      "ofpp locates a format string at the keyword format" );
+    ( "struct/format_missing_repl",
+      "ofpp locates a format string at the keyword format" );
+    ( "struct/format_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "struct/format_too_many_repls",
+      "ofpp locates a format string at the keyword format" );
+    ( "struct/size_not_numeric",
+      "ofpp locates a string literal at its closing quote" );
+    ("system/duplicate", "ofpp locates a definition or specifier at its name");
+    ( "system/not_deployment_topology",
+      "ofpp locates a definition or specifier at its name" );
+    ( "template/duplicate_def",
+      "ofpp locates a definition or specifier at its name" );
+    ( "template/interfaces_invalid_port_instance",
+      "ofpp locates an undefined member at its qualifier" );
+    ( "template/interfaces_invalid_port_instance_name",
+      "ofpp locates an undefined member at its qualifier" );
+    ( "template/interfaces_invalid_port_instance_name_aliased",
+      "ofpp locates an undefined member at its qualifier" );
+    ( "template/interfaces_topology_arg_deployment",
+      "ofpp locates a definition or specifier at its name" );
+    ( "template/param_conflict_same_name_group",
+      "ofpp locates a parameter conflict at the argument kind" );
+    ( "template/struct_parameter_bad_concat",
+      "ofpp locates a common type error at the element" );
+    ("tlm_channel/bad_id", "ofpp locates a string literal at its closing quote");
+    ( "tlm_channel/duplicate_id_explicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "tlm_channel/duplicate_id_implicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "tlm_channel/duplicate_name",
+      "ofpp locates a definition or specifier at its name" );
+    ( "tlm_channel/format_alias_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "tlm_channel/format_missing_repl",
+      "ofpp locates a format string at the keyword format" );
+    ( "tlm_channel/format_not_numeric",
+      "ofpp locates a format string at the keyword format" );
+    ( "tlm_channel/format_too_many_repls",
+      "ofpp locates a format string at the keyword format" );
+    ( "tlm_channel/limit_not_numeric",
+      "ofpp locates a string literal at its closing quote" );
+    ( "tlm_channel/missing_ports",
+      "ofpp locates a definition or specifier at its name" );
+    ( "tlm_channel/not_displayable",
+      "ofpp locates a type error at the specifier name" );
+    ( "tlm_packets/bad_channel",
+      "ofpp locates an undefined member at its qualifier" );
+    ( "tlm_packets/bad_omit_channel",
+      "ofpp locates an undefined member at its qualifier" );
+    ( "tlm_packets/channel_neither_used_nor_omitted",
+      "ofpp locates a definition or specifier at its name" );
+    ( "tlm_packets/channel_used_and_omitted",
+      "ofpp locates a definition or specifier at its name" );
+    ( "tlm_packets/duplicate_id_explicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "tlm_packets/duplicate_id_implicit",
+      "ofpp locates a definition or specifier at its name" );
+    ( "tlm_packets/duplicate_packet_name",
+      "ofpp locates a definition or specifier at its name" );
+    ( "tlm_packets/duplicate_set_name",
+      "ofpp locates a definition or specifier at its name" );
+    ( "tlm_packets/id_not_numeric",
+      "ofpp locates a string literal at its closing quote" );
+    ( "tlm_packets/level_not_numeric",
+      "ofpp locates a string literal at its closing quote" );
+    ( "tlm_packets/not_deployment_topology",
+      "ofpp locates a definition or specifier at its name" );
+    ( "tlm_packets/shadowed_instance_error",
+      "ofpp locates an undefined member at its qualifier" );
+    ( "top_import/deployment_topology",
+      "ofpp locates a definition or specifier at its name" );
+    ( "top_import/duplicate_topology",
+      "ofpp locates a definition or specifier at its name" );
+    ( "top_import/shadowed_error",
+      "ofpp locates a definition or specifier at its name" );
+    ("top_ports/out_to_out", "ofpp locates a direction error at the target port");
+    ( "type/alias_dictionary_not_displayable",
+      "ofpp locates a definition or specifier at its name" );
+    ( "type/string_size_not_numeric",
+      "ofpp locates a string literal at its closing quote" );
+  ]
 
 (* ── Running ofpp ─────────────────────────────────────────────────── *)
 
@@ -40,7 +615,7 @@ let expected_failures : (string * string) list = []
 let config =
   Fpp.Check.config ~warning_spec:[ Fpp.Check.Disable_all ] ~error_spec:[]
 
-type error = { file : string; line : int; text : string }
+type error = { file : string; line : int; col : int; text : string }
 
 (* The errors of ofpp on [files], checked together as [ofpp check] does, or
    the parse error that stops it. *)
@@ -59,6 +634,7 @@ let errors files =
               {
                 file = d.loc.file;
                 line = d.loc.line;
+                col = d.loc.col;
                 text = Fmt.str "%a" Fpp.Check.pp_diagnostic d;
               }
           else None)
@@ -113,24 +689,31 @@ let disagreement t =
   | "", Ok errs -> Some ("fpp-check accepts it; ofpp reports\n" ^ texts errs)
   | _, Ok [] -> Some ("ofpp accepts it; fpp-check reports\n" ^ t.ref_txt)
   | _, Ok errs ->
-      let lines = Test_helpers.Upstream.ref_lines t.ref_txt in
-      let at e = List.mem (Filename.basename e.file, e.line) lines in
-      if lines = [] || List.exists at errs then None
+      let positions = Test_helpers.Upstream.ref_positions t.ref_txt in
+      let at e =
+        Test_helpers.Upstream.at positions ~file:e.file ~line:e.line ~col:e.col
+      in
+      if positions = [] || List.exists at errs then None
       else
         Fmt.kstr Option.some
-          "no error of ofpp is at the line of fpp-check's error:\n%s\nofpp:\n%s"
+          "no error of ofpp is at the location of fpp-check's error:\n\
+           %s\n\
+           ofpp:\n\
+           %s"
           t.ref_txt (texts errs)
 
 (* fpp-check prints its error at the location before [error:], then notes. *)
-let test_ref_lines () =
+let test_ref_positions () =
   let loc = "[ local path prefix ]/compiler/tools/fpp-check/test/d/t.fpp" in
   let check name expected ref_txt =
-    Alcotest.(check (list (pair string int)))
+    Alcotest.(check (list (triple string int (option int))))
       name expected
-      (Test_helpers.Upstream.ref_lines ref_txt)
+      (List.map
+         (fun (p : Test_helpers.Upstream.position) -> (p.file, p.line, p.col))
+         (Test_helpers.Upstream.ref_positions ref_txt))
   in
   check "error with notes"
-    [ ("t.fpp", 3) ]
+    [ ("t.fpp", 3, Some 5) ]
     (String.concat "\n"
        [
          "fpp-check";
@@ -143,7 +726,7 @@ let test_ref_lines () =
          loc ^ ":8.1";
        ]);
   check "error without location"
-    [ ("t.fpp", 2); ("t.fpp", 1) ]
+    [ ("t.fpp", 2, None); ("t.fpp", 1, None) ]
     (String.concat "\n"
        [
          "fpp-check";
@@ -159,5 +742,5 @@ let suite =
     List.map (fun t -> (t.name, lazy (disagreement t))) (tests ())
   in
   ( "check",
-    Alcotest.test_case "ref_lines" `Quick test_ref_lines
+    Alcotest.test_case "ref_positions" `Quick test_ref_positions
     :: Test_helpers.Upstream.cases ~expected_failures verdicts )

@@ -104,8 +104,8 @@ deployment sequence of [doc/DeploySequence.fpp](doc/DeploySequence.fpp):
 The parser is written with Menhir, with no conflicts. The parser and the
 checker run on the `fpp-syntax` and `fpp-check` tests of the nasa/fpp
 release named in `test/upstream/VERSION`. ofpp agrees with a test when it
-reports no error on an input that upstream accepts, and an error on a line
-that upstream points at on one it rejects. The tests that ofpp gets wrong
+reports no error on an input that upstream accepts, and an error at the line
+and column that upstream points at on one it rejects. The tests that ofpp gets wrong
 are listed with the reason in the `expected_failures` of
 `test/test_fpp.ml` and `test/test_check.ml`.
 

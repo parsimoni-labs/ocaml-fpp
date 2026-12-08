@@ -585,12 +585,23 @@ let test_include_errors () =
    [-e], and compares the output with a [.ref.txt]: the AST of the inputs, or
    nothing, when they parse, and the parse error otherwise. ofpp agrees with a
    test that has no error when it parses the inputs, and with one that has an
-   error when it fails to parse them at the line of that error. *)
+   error when it fails to parse them at the line and column of that error. *)
 
 let syntax_root = Filename.concat Test_helpers.Upstream.dir "fpp-syntax"
 
 (** The fpp-syntax tests ofpp gets wrong, with the reason. *)
-let expected_failures : (string * string) list = []
+let expected_failures : (string * string) list =
+  [
+    ( "fpp-syntax/include_cycle_1",
+      "ofpp locates an include error at the keyword include" );
+    ( "fpp-syntax/include_cycle_2",
+      "ofpp locates an include error at the keyword include" );
+    ( "fpp-syntax/include_missing_file",
+      "ofpp locates an include error at the keyword include" );
+    ( "fpp-syntax/include_parse_error",
+      "ofpp locates a parse error at a later token" );
+    ("fpp-syntax/parse_error", "ofpp locates a parse error at a later token");
+  ]
 
 type syntax_test = {
   name : string;
@@ -665,11 +676,15 @@ let syntax_disagreement t =
   | exception Fpp.Parse_error e when not (has_error t.ref_txt) ->
       Fmt.kstr Option.some "ofpp cannot parse it: %a" Fpp.pp_error e
   | exception Fpp.Parse_error e ->
-      let lines = Test_helpers.Upstream.ref_lines t.ref_txt in
-      if List.mem (Filename.basename e.file, e.line) lines then None
+      let positions = Test_helpers.Upstream.ref_positions t.ref_txt in
+      if Test_helpers.Upstream.at positions ~file:e.file ~line:e.line ~col:e.col
+      then None
       else
         Fmt.kstr Option.some
-          "ofpp reports its parse error at another line:\n%a\nfpp-syntax:\n%s"
+          "ofpp reports its parse error at another location:\n\
+           %a\n\
+           fpp-syntax:\n\
+           %s"
           Fpp.pp_error e t.ref_txt
 
 (* The other upstream files, of the code generators, only have to parse. The
