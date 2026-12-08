@@ -112,16 +112,6 @@ val check_symbol_as_type :
 (** [check_symbol_as_type ~scope env qi] checks that [qi] is defined, as a type.
 *)
 
-val check_symbol_as_constant :
-  scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
-(** [check_symbol_as_constant ~scope env qi] checks that [qi] resolves to a
-    constant. *)
-
-val check_symbol_as_component :
-  scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
-(** [check_symbol_as_component ~scope env qi] checks that [qi] resolves to a
-    component. *)
-
 val check_symbol_as_topology :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
 (** [check_symbol_as_topology ~scope env qi] checks that [qi] resolves to a
