@@ -107,7 +107,7 @@ let test_locate_included () =
         "included file"
         [
           Fmt.str
-            "%s:1:1, included at %s:1:1: error in SM '<tu>': location path \
+            "%s:1:22, included at %s:1:1: error in SM '<tu>': location path \
              'l.fppi' does not name the file of the definition at %s:2:10"
             (path "l.fppi") (path "m.fpp") (path "m.fpp");
         ]

@@ -296,49 +296,16 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "spec_loc/abs_type_dictionary_error",
       "ofpp locates a definition or specifier at its name" );
-    ( "spec_loc/abs_type_path_error",
-      "ofpp locates a location path at the specifier" );
     ( "spec_loc/alias_type_dictionary_error",
       "ofpp locates a definition or specifier at its name" );
-    ( "spec_loc/alias_type_path_error",
-      "ofpp locates a location path at the specifier" );
     ( "spec_loc/array_dictionary_error",
       "ofpp locates a definition or specifier at its name" );
-    ( "spec_loc/array_path_error",
-      "ofpp locates a location path at the specifier" );
-    ( "spec_loc/component_instance_path_error",
-      "ofpp locates a location path at the specifier" );
-    ( "spec_loc/component_path_error",
-      "ofpp locates a location path at the specifier" );
     ( "spec_loc/constant_dictionary_error",
       "ofpp locates a definition or specifier at its name" );
-    ( "spec_loc/constant_path_error",
-      "ofpp locates a location path at the specifier" );
     ( "spec_loc/enum_dictionary_error",
       "ofpp locates a definition or specifier at its name" );
-    ("spec_loc/enum_path_error", "ofpp locates a location path at the specifier");
-    ( "spec_loc/interface_path_error",
-      "ofpp locates a location path at the specifier" );
-    ("spec_loc/port_path_error", "ofpp locates a location path at the specifier");
-    ("spec_loc/shadowed_error", "ofpp locates a location path at the specifier");
-    ( "spec_loc/state_machine_path_error",
-      "ofpp locates a location path at the specifier" );
     ( "spec_loc/struct_dictionary_error",
       "ofpp locates a definition or specifier at its name" );
-    ( "spec_loc/struct_path_error",
-      "ofpp locates a location path at the specifier" );
-    ( "spec_loc/system_path_error",
-      "ofpp locates a location path at the specifier" );
-    ( "spec_loc/template_body_expanded_path_error",
-      "ofpp locates a location path at the specifier" );
-    ( "spec_loc/template_body_inconsistent_path_error",
-      "ofpp locates a location path at the specifier" );
-    ( "spec_loc/template_body_path_error",
-      "ofpp locates a location path at the specifier" );
-    ( "spec_loc/template_path_error",
-      "ofpp locates a location path at the specifier" );
-    ( "spec_loc/topology_path_error",
-      "ofpp locates a location path at the specifier" );
     ( "state_machine/constants/shadowed_error",
       "ofpp locates a common type error at the element" );
     ( "state_machine/initial_transitions/choice_cycle",
