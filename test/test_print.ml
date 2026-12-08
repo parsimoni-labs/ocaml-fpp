@@ -340,7 +340,7 @@ let test_misc () =
     ~expected:
       {|locate dictionary type M.T at "T.fpp"
 
-dictionary type T
+dictionary type T = U32
 
 interface I {
   sync input port p: P
@@ -355,7 +355,7 @@ state machine Empty
 state machine E { }
 |}
     {|locate dictionary type M.T at "T.fpp"
-dictionary type T
+dictionary type T = U32
 interface I { sync input port p: P
 import J }
 instance i: M.C base id 0x100 type "Impl" at "C.hpp" queue size 10 stack size 1024 priority 5 cpu 0

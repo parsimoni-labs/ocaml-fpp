@@ -51,7 +51,7 @@ let formal_params ps =
             { p with name = leaf p.name; type_ = ty p.type_ })))
     ps
 
-let abs_type (d : def_abs_type) = { d with name = leaf d.name }
+let abs_type (d : def_abs_type) = { name = leaf d.name }
 
 let alias_type (d : def_alias_type) =
   { d with name = leaf d.name; type_ = ty d.type_ }

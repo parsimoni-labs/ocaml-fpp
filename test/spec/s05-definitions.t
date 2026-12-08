@@ -404,7 +404,6 @@ FPP Spec §5 — Definitions
 §5.16 Dictionary definitions
 
   $ cat > t.fpp <<EOF
-  > dictionary type Status
   > dictionary type Counter = U32
   > dictionary constant DefaultTimeout = 1000
   > dictionary enum OpState { Init, Ready, Active }

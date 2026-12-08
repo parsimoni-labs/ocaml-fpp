@@ -77,7 +77,7 @@ type formal_param_list = formal_param node annotated list
 
 (** {1 Definitions} *)
 
-type def_abs_type = { name : ident node; dictionary : bool }
+type def_abs_type = { name : ident node }
 (** Abstract type definition (opaque type). *)
 
 type def_alias_type = {
@@ -500,6 +500,7 @@ type loc_spec_kind =
   | Topology
   | Type
   | Dictionary_type
+  | Dictionary_constant
 
 type spec_loc = {
   kind : loc_spec_kind;

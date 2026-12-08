@@ -503,12 +503,12 @@ state_machine_member:
   | INITIAL t = transition_expr { node $startpos (Initial t) }
   | INCLUDE s = STRING { node $startpos (Include (node $startpos s) : state_machine_member) }
   (* Type definitions in state machines *)
-  | a = def_array { node $startpos (Def_array a : state_machine_member) }
-  | c = def_constant { node $startpos (Def_constant c : state_machine_member) }
-  | e = def_enum { node $startpos (Def_enum e : state_machine_member) }
-  | s = def_struct { node $startpos (Def_struct s : state_machine_member) }
-  | TYPE n = ident { node $startpos (Def_abs_type { name = n; dictionary = false } : state_machine_member) }
-  | TYPE n = ident EQUALS t = type_name_node { node $startpos (Def_alias_type { name = n; type_ = t; dictionary = false } : state_machine_member) }
+  | d = dictionary(def_array) { let dictionary, a = d in node $startpos (Def_array { a with dictionary } : state_machine_member) }
+  | d = dictionary(def_constant) { let dictionary, c = d in node $startpos (Def_constant { c with dictionary } : state_machine_member) }
+  | d = dictionary(def_enum) { let dictionary, e = d in node $startpos (Def_enum { e with dictionary } : state_machine_member) }
+  | d = dictionary(def_struct) { let dictionary, s = d in node $startpos (Def_struct { s with dictionary } : state_machine_member) }
+  | TYPE n = ident { node $startpos (Def_abs_type { name = n } : state_machine_member) }
+  | d = dictionary(def_alias_type) { let dictionary, t = d in node $startpos (Def_alias_type { t with dictionary } : state_machine_member) }
 
 (* State machine definition *)
 def_state_machine:
@@ -525,6 +525,16 @@ spec_state_machine_instance:
       queue_full = qf } }
 
 (* ========== Type Definitions ========== *)
+
+(* A definition of a type or a constant, which [dictionary] may mark. The
+   definition itself reads [dictionary = false]. *)
+dictionary(X):
+  | x = X { (false, x) }
+  | DICTIONARY x = X { (true, x) }
+
+def_alias_type:
+  TYPE n = ident EQUALS t = type_name_node
+  { { name = n; type_ = t; dictionary = false } }
 
 def_array:
   ARRAY n = ident EQUALS LBRACKET sz = expr_node RBRACKET t = type_name_node
@@ -655,12 +665,12 @@ comp_member:
   | s = def_state_machine { node $startpos (Def_state_machine s : component_member) }
   | i = spec_state_machine_instance { node $startpos (Spec_sm_instance i) }
   | m = spec_port_matching { node $startpos (Spec_port_matching m) }
-  | TYPE n = ident { node $startpos (Def_abs_type { name = n; dictionary = false } : component_member) }
-  | TYPE n = ident EQUALS t = type_name_node { node $startpos (Def_alias_type { name = n; type_ = t; dictionary = false } : component_member) }
-  | a = def_array { node $startpos (Def_array a : component_member) }
-  | s = def_struct { node $startpos (Def_struct s : component_member) }
-  | e = def_enum { node $startpos (Def_enum e : component_member) }
-  | c = def_constant { node $startpos (Def_constant c : component_member) }
+  | TYPE n = ident { node $startpos (Def_abs_type { name = n } : component_member) }
+  | d = dictionary(def_alias_type) { let dictionary, t = d in node $startpos (Def_alias_type { t with dictionary } : component_member) }
+  | d = dictionary(def_array) { let dictionary, a = d in node $startpos (Def_array { a with dictionary } : component_member) }
+  | d = dictionary(def_struct) { let dictionary, s = d in node $startpos (Def_struct { s with dictionary } : component_member) }
+  | d = dictionary(def_enum) { let dictionary, e = d in node $startpos (Def_enum { e with dictionary } : component_member) }
+  | d = dictionary(def_constant) { let dictionary, c = d in node $startpos (Def_constant { c with dictionary } : component_member) }
   | INCLUDE s = STRING { node $startpos (Spec_include (node $startpos s) : component_member) }
   | IMPORT i = qual_ident_node { node $startpos (Spec_import_interface i) }
 
@@ -812,6 +822,7 @@ loc_spec_kind:
   | INSTANCE { Component_instance }
   | CONSTANT { Constant }
   | DICTIONARY TYPE { Dictionary_type }
+  | DICTIONARY CONSTANT { Dictionary_constant }
   | INTERFACE { Interface }
   | PORT { Port }
   | STATE MACHINE { State_machine }
@@ -835,12 +846,12 @@ module_member:
   | s = def_system { node $startpos (Def_system s) }
   | i = def_component_instance { node $startpos (Def_component_instance i) }
   | p = port_def { p }
-  | d = option(DICTIONARY) TYPE n = ident { node $startpos (Def_abs_type { name = n; dictionary = Option.is_some d }) }
-  | d = option(DICTIONARY) TYPE n = ident EQUALS t = type_name_node { node $startpos (Def_alias_type { name = n; type_ = t; dictionary = Option.is_some d }) }
-  | d = option(DICTIONARY) a = def_array { node $startpos (Def_array { a with dictionary = Option.is_some d }) }
-  | d = option(DICTIONARY) s = def_struct { node $startpos (Def_struct { s with dictionary = Option.is_some d }) }
-  | d = option(DICTIONARY) e = def_enum { node $startpos (Def_enum { e with dictionary = Option.is_some d }) }
-  | d = option(DICTIONARY) c = def_constant { node $startpos (Def_constant { c with dictionary = Option.is_some d }) }
+  | TYPE n = ident { node $startpos (Def_abs_type { name = n }) }
+  | d = dictionary(def_alias_type) { let dictionary, t = d in node $startpos (Def_alias_type { t with dictionary }) }
+  | d = dictionary(def_array) { let dictionary, a = d in node $startpos (Def_array { a with dictionary }) }
+  | d = dictionary(def_struct) { let dictionary, s = d in node $startpos (Def_struct { s with dictionary }) }
+  | d = dictionary(def_enum) { let dictionary, e = d in node $startpos (Def_enum { e with dictionary }) }
+  | d = dictionary(def_constant) { let dictionary, c = d in node $startpos (Def_constant { c with dictionary }) }
   | s = def_state_machine { node $startpos (Def_state_machine s) }
   | l = spec_loc { node $startpos (Spec_loc l) }
   | INCLUDE s = STRING { node $startpos (Spec_include (node $startpos s)) }

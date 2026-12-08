@@ -214,8 +214,7 @@ let formal_params ind ppf = function
 
 (* {1 Type definitions} *)
 
-let abs_type ppf (d : def_abs_type) =
-  Fmt.pf ppf "%atype %a" dictionary d.dictionary id d.name
+let abs_type ppf (d : def_abs_type) = Fmt.pf ppf "type %a" id d.name
 
 let alias_type ppf (d : def_alias_type) =
   Fmt.pf ppf "%atype %a = %a" dictionary d.dictionary id d.name ty d.type_
@@ -558,6 +557,7 @@ let loc_kind : loc_spec_kind -> string = function
   | Topology -> "topology"
   | Type -> "type"
   | Dictionary_type -> "dictionary type"
+  | Dictionary_constant -> "dictionary constant"
 
 let def_interface ind ppf (i : def_interface) =
   let member _ ppf (m : interface_member node) =

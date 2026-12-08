@@ -174,7 +174,6 @@ let def_is_dictionary name members =
   List.exists
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_abs_type t -> t.name.data = name && t.dictionary
       | Ast.Def_alias_type t -> t.name.data = name && t.dictionary
       | Ast.Def_array a -> a.name.data = name && a.dictionary
       | Ast.Def_struct s -> s.name.data = name && s.dictionary
@@ -183,27 +182,72 @@ let def_is_dictionary name members =
       | _ -> false)
     members
 
-let rec is_type_displayable members (tn : Ast.type_name) =
+(* The definitions of a scope that a dictionary specifier may mark or that a
+   dictionary definition may name, with the scopes nested in it. *)
+type def =
+  | Abs of Ast.ident Ast.node
+  | Alias of Ast.def_alias_type
+  | Array of Ast.def_array
+  | Struct of Ast.def_struct
+  | Constant of Ast.def_constant
+  | Scope of string * def list
+
+let state_machine_defs (sm : Ast.def_state_machine) =
+  let defs =
+    List.filter_map
+      (fun (ann : Ast.state_machine_member Ast.node Ast.annotated) ->
+        match (Ast.unannotate ann).Ast.data with
+        | Ast.Def_abs_type t -> Some (Abs t.name)
+        | Ast.Def_alias_type t -> Some (Alias t)
+        | Ast.Def_array a -> Some (Array a)
+        | Ast.Def_struct s -> Some (Struct s)
+        | Ast.Def_constant c -> Some (Constant c)
+        | _ -> None)
+      (Option.value ~default:[] sm.members)
+  in
+  Scope (sm.name.data, defs)
+
+let component_defs members =
+  List.filter_map
+    (fun (ann : Ast.component_member Ast.node Ast.annotated) ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Def_abs_type t -> Some (Abs t.name)
+      | Ast.Def_alias_type t -> Some (Alias t)
+      | Ast.Def_array a -> Some (Array a)
+      | Ast.Def_struct s -> Some (Struct s)
+      | Ast.Def_constant c -> Some (Constant c)
+      | Ast.Def_state_machine sm -> Some (state_machine_defs sm)
+      | _ -> None)
+    members
+
+let rec module_defs members =
+  List.filter_map
+    (fun (ann : Ast.module_member Ast.node Ast.annotated) ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Def_abs_type t -> Some (Abs t.name)
+      | Ast.Def_alias_type t -> Some (Alias t)
+      | Ast.Def_array a -> Some (Array a)
+      | Ast.Def_struct s -> Some (Struct s)
+      | Ast.Def_constant c -> Some (Constant c)
+      | Ast.Def_module m -> Some (Scope (m.name.data, module_defs m.members))
+      | Ast.Def_component c ->
+          Some (Scope (c.name.data, component_defs c.members))
+      | Ast.Def_state_machine sm -> Some (state_machine_defs sm)
+      | _ -> None)
+    members
+
+let rec displayable defs (tn : Ast.type_name) =
   match tn with
   | Ast.Bool | Ast.Int _ | Ast.Float _ | Ast.String _ -> true
-  | Ast.Qual qi ->
+  | Ast.Qual qi -> (
       let name = Ast.string_of_qual_ident qi.data in
-      is_named_type_displayable members name
-
-and is_named_type_displayable members name =
-  let def = ref None in
-  List.iter
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_abs_type t when t.name.data = name -> def := Some `Abstract
-      | Ast.Def_alias_type t when t.name.data = name ->
-          def := Some (`Alias t.type_.data)
-      | Ast.Def_array a when a.name.data = name ->
-          def := Some (`Array a.elt_type.data)
-      | Ast.Def_struct s when s.name.data = name ->
-          def :=
+      let named = function
+        | Abs n when n.Ast.data = name -> Some `Abstract
+        | Alias t when t.name.data = name -> Some (`Types [ t.type_.data ])
+        | Array a when a.name.data = name -> Some (`Types [ a.elt_type.data ])
+        | Struct s when s.name.data = name ->
             Some
-              (`Struct
+              (`Types
                  (List.map
                     (fun ann ->
                       let m : Ast.struct_type_member =
@@ -211,14 +255,14 @@ and is_named_type_displayable members name =
                       in
                       m.type_.data)
                     s.members))
-      | _ -> ())
-    members;
-  match !def with
-  | None -> true
-  | Some `Abstract -> false
-  | Some (`Alias tn) -> is_type_displayable members tn
-  | Some (`Array tn) -> is_type_displayable members tn
-  | Some (`Struct tns) -> List.for_all (is_type_displayable members) tns
+        | _ -> None
+      in
+      match List.find_map named (List.rev defs) with
+      | None -> true
+      | Some `Abstract -> false
+      | Some (`Types tns) -> List.for_all (displayable defs) tns)
+
+let is_type_displayable members tn = displayable (module_defs members) tn
 
 (* ── spec_loc validation ───────────────────────────────────────────── *)
 
@@ -243,13 +287,15 @@ let rec check_spec_locs ~scope members =
       | Ast.Spec_loc sl -> (
           let name = Ast.string_of_qual_ident sl.name.data in
           match sl.kind with
-          | Ast.Dictionary_type ->
+          | Ast.Dictionary_type | Ast.Dictionary_constant ->
               if not (def_is_dictionary name members) then
                 [
                   error ~sm_name:scope sl.name.loc
                     (Fmt.str
-                       "locate dictionary type '%s' does not match a \
-                        dictionary definition"
+                       "locate dictionary %s '%s' does not match a dictionary \
+                        definition"
+                       (if sl.kind = Ast.Dictionary_type then "type"
+                        else "constant")
                        name);
                 ]
               else check_path ~scope sl
@@ -700,24 +746,20 @@ let rec check_definitions ~scope tu_env members =
 
 (* ── Dictionary displayability checks ─────────────────────────────── *)
 
-let rec check_displayable_defs ~scope members =
+let rec check_displayable_defs ~scope defs =
   List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Def_array a when a.dictionary ->
-          if not (is_type_displayable members a.elt_type.data) then
-            [
-              error ~sm_name:scope a.name.loc
-                (Fmt.str "dictionary array '%s' element type is not displayable"
-                   a.name.data);
-            ]
-          else []
-      | Ast.Def_struct s when s.dictionary ->
+    (function
+      | Array a when a.dictionary && not (displayable defs a.elt_type.data) ->
+          [
+            error ~sm_name:scope a.name.loc
+              (Fmt.str "dictionary array '%s' element type is not displayable"
+                 a.name.data);
+          ]
+      | Struct s when s.dictionary ->
           List.concat_map
             (fun ann ->
               let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
-              if not (is_type_displayable members m.type_.data) then
+              if not (displayable defs m.type_.data) then
                 [
                   error ~sm_name:scope m.name.loc
                     (Fmt.str
@@ -727,28 +769,23 @@ let rec check_displayable_defs ~scope members =
                 ]
               else [])
             s.members
-      | Ast.Def_alias_type t when t.dictionary ->
-          if not (is_type_displayable members t.type_.data) then
-            [
-              error ~sm_name:scope t.name.loc
-                (Fmt.str "dictionary type '%s' aliases a non-displayable type"
-                   t.name.data);
-            ]
-          else []
-      | Ast.Def_constant c when c.dictionary -> (
-          match c.value.data with
-          | Ast.Struct _ ->
-              [
-                error ~sm_name:scope c.name.loc
-                  (Fmt.str
-                     "dictionary constant '%s' has a non-displayable value"
-                     c.name.data);
-              ]
-          | _ -> [])
-      | Ast.Def_module m ->
-          check_displayable_defs ~scope:(scope ^ "." ^ m.name.data) m.members
+      | Alias t when t.dictionary && not (displayable defs t.type_.data) ->
+          [
+            error ~sm_name:scope t.name.loc
+              (Fmt.str "dictionary type '%s' aliases a non-displayable type"
+                 t.name.data);
+          ]
+      | Constant { dictionary = true; name; value = { data = Ast.Struct _; _ } }
+        ->
+          [
+            error ~sm_name:scope name.loc
+              (Fmt.str "dictionary constant '%s' has a non-displayable value"
+                 name.data);
+          ]
+      | Scope (name, defs) ->
+          check_displayable_defs ~scope:(scope ^ "." ^ name) defs
       | _ -> [])
-    members
+    defs
 
 (* ── Entry point ───────────────────────────────────────────────────── *)
 
@@ -758,5 +795,5 @@ let run ~scope tu_env members =
   let spec_locs = check_spec_locs ~scope members in
   let defs = check_definitions ~scope tu_env members in
   let type_defs = check_type_def ~scope tu_env members in
-  let displayable = check_displayable_defs ~scope members in
+  let displayable = check_displayable_defs ~scope (module_defs members) in
   exprs @ undef @ spec_locs @ defs @ type_defs @ displayable

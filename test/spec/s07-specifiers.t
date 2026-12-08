@@ -368,7 +368,7 @@ FPP Spec §7 — Specifiers
   > }
   > topology Top { }
   > type T
-  > dictionary type DT
+  > dictionary type DT = U32
   > locate component Comp at "t.fpp"
   > locate instance inst at "t.fpp"
   > locate constant MAX at "t.fpp"
