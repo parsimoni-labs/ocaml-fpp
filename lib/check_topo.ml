@@ -592,7 +592,7 @@ let check_ports_exist ~scope conn from_comp to_comp from_inst to_inst
     (match from_port_opt with
       | None ->
           [
-            errorf ~sm_name:scope conn.Ast.from_port.loc
+            errorf ~sm_name:scope conn.Ast.from_port.data.port.loc
               "component instance '%s' has no port '%s'" from_inst
               from_port_name;
           ]
@@ -601,7 +601,7 @@ let check_ports_exist ~scope conn from_comp to_comp from_inst to_inst
     match to_port_opt with
     | None ->
         [
-          errorf ~sm_name:scope conn.Ast.to_port.loc
+          errorf ~sm_name:scope conn.Ast.to_port.data.port.loc
             "component instance '%s' has no port '%s'" to_inst to_port_name;
         ]
     | Some _ -> []
