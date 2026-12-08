@@ -90,7 +90,8 @@ let white = [' ' '\t']+
 let newline = '\r'? '\n'
 
 rule token = parse
-  | white       { token lexbuf }
+  | ' '+        { token lexbuf }
+  | '\t'        { error lexbuf "embedded tab character: tabs are not allowed outside a string, comment or annotation" }
   | newline     { newline lexbuf; token lexbuf }
   | '\\' ' '* newline { next_line lexbuf; token lexbuf }
   | '#' [^ '\n']* { token lexbuf }
