@@ -20,9 +20,9 @@ Duplicate action name
   > }
   > EOF
   $ ofpp check dup_action.fpp
-  ! dup_action.fpp:3:9: warning in SM 'M': unused action 'a'
-  ✗ dup_action.fpp:3:9: error in SM 'M': duplicate action 'a' (first defined at dup_action.fpp:2:9)
-  ✗ dup_action.fpp:1:14: error in SM 'M': state machine has no initial transition
+  ! dup_action.fpp:3:10: warning in SM 'M': unused action 'a'
+  ✗ dup_action.fpp:3:10: error in SM 'M': duplicate action 'a' (first defined at dup_action.fpp:2:10)
+  ✗ dup_action.fpp:1:15: error in SM 'M': state machine has no initial transition
   
   ✗ 1/1 file failed
   [1]
@@ -37,8 +37,8 @@ Missing initial transition
   > }
   > EOF
   $ ofpp check no_init.fpp
-  ✗ no_init.fpp:1:14: error in SM 'M': state machine has no initial transition
-  ✗ no_init.fpp:2:8: error in SM 'M': unreachable state 'S'
+  ✗ no_init.fpp:1:15: error in SM 'M': state machine has no initial transition
+  ✗ no_init.fpp:2:9: error in SM 'M': unreachable state 'S'
   
   ✗ 1/1 file failed
   [1]
@@ -56,7 +56,7 @@ Multiple initial transitions
   > }
   > EOF
   $ ofpp check multi_init.fpp
-  ✗ multi_init.fpp:1:14: error in SM 'M': state machine has multiple initial transitions
+  ✗ multi_init.fpp:1:15: error in SM 'M': state machine has multiple initial transitions
   
   ✗ 1/1 file failed
   [1]
@@ -72,7 +72,7 @@ Undefined action reference
   > }
   > EOF
   $ ofpp check undef_action.fpp
-  ✗ undef_action.fpp:3:15: error in SM 'M': undefined action 'a'
+  ✗ undef_action.fpp:3:16: error in SM 'M': undefined action 'a'
   
   ✗ 1/1 file failed
   [1]
@@ -89,7 +89,7 @@ Undefined guard reference
   > }
   > EOF
   $ ofpp check undef_guard.fpp
-  ✗ undef_guard.fpp:4:16: error in SM 'M': undefined guard 'g'
+  ✗ undef_guard.fpp:4:17: error in SM 'M': undefined guard 'g'
   
   ✗ 1/1 file failed
   [1]
@@ -107,18 +107,18 @@ Unreachable state
   > }
   > EOF
   $ ofpp check unreachable.fpp
-  +---+---------------------+----+---------------------------------------------+
-  |   | Location            | SM | Warning                                     |
-  +---+---------------------+----+---------------------------------------------+
-  | ! | unreachable.fpp:4:8 | M  | signal 's' not handled in state 'S'         |
-  | ! | unreachable.fpp:5:8 | M  | signal 's' not handled in state 'T'         |
-  | ! | unreachable.fpp:2:9 | M  | unused signal 's'                           |
-  | ! | unreachable.fpp:4:8 | M  | state 'S' has no outgoing transitions       |
-  |   |                     |    | (potential deadlock)                        |
-  | ! | unreachable.fpp:5:8 | M  | state 'T' has no outgoing transitions       |
-  |   |                     |    | (potential deadlock)                        |
-  +---+---------------------+----+---------------------------------------------+
-  ✗ unreachable.fpp:5:8: error in SM 'M': unreachable state 'T'
+  +---+----------------------+----+--------------------------------------------+
+  |   | Location             | SM | Warning                                    |
+  +---+----------------------+----+--------------------------------------------+
+  | ! | unreachable.fpp:4:9  | M  | signal 's' not handled in state 'S'        |
+  | ! | unreachable.fpp:5:9  | M  | signal 's' not handled in state 'T'        |
+  | ! | unreachable.fpp:2:10 | M  | unused signal 's'                          |
+  | ! | unreachable.fpp:4:9  | M  | state 'S' has no outgoing transitions      |
+  |   |                      |    | (potential deadlock)                       |
+  | ! | unreachable.fpp:5:9  | M  | state 'T' has no outgoing transitions      |
+  |   |                      |    | (potential deadlock)                       |
+  +---+----------------------+----+--------------------------------------------+
+  ✗ unreachable.fpp:5:9: error in SM 'M': unreachable state 'T'
   
   ✗ 1/1 file failed
   [1]
@@ -137,7 +137,7 @@ Choice cycle
   > }
   > EOF
   $ ofpp check cycle.fpp
-  ✗ cycle.fpp:4:9: error in SM 'M': choice 'C1' is part of a cycle
+  ✗ cycle.fpp:4:10: error in SM 'M': choice 'C1' is part of a cycle
   
   ✗ 1/1 file failed
   [1]
@@ -157,7 +157,7 @@ Duplicate signal transition
   > }
   > EOF
   $ ofpp check dup_sig.fpp
-  ✗ dup_sig.fpp:6:7: error in SM 'M': duplicate transition on signal 's' in state 'S' (first at dup_sig.fpp:5:7)
+  ✗ dup_sig.fpp:6:8: error in SM 'M': duplicate transition on signal 's' in state 'S' (first at dup_sig.fpp:5:8)
   
   ✗ 1/1 file failed
   [1]
@@ -177,7 +177,7 @@ Empty state machine body requires initial
   > state machine M { }
   > EOF
   $ ofpp check empty.fpp
-  ✗ empty.fpp:1:14: error in SM 'M': state machine has no initial transition
+  ✗ empty.fpp:1:15: error in SM 'M': state machine has no initial transition
   
   ✗ 1/1 file failed
   [1]
@@ -187,11 +187,11 @@ Empty state machine body requires initial
 
 Mix of valid and failing files
   $ ofpp check ok.fpp dup_action.fpp external.fpp
-  ! dup_action.fpp:3:9: warning in SM 'M': unused action 'a'
-  ✗ dup_action.fpp:1:14: error in SM '<tu>': duplicate definition 'M' (first defined at ok.fpp:1:14)
-  ✗ external.fpp:1:14: error in SM '<tu>': duplicate definition 'M' (first defined at ok.fpp:1:14)
-  ✗ dup_action.fpp:3:9: error in SM 'M': duplicate action 'a' (first defined at dup_action.fpp:2:9)
-  ✗ dup_action.fpp:1:14: error in SM 'M': state machine has no initial transition
+  ! dup_action.fpp:3:10: warning in SM 'M': unused action 'a'
+  ✗ dup_action.fpp:1:15: error in SM '<tu>': duplicate definition 'M' (first defined at ok.fpp:1:15)
+  ✗ external.fpp:1:15: error in SM '<tu>': duplicate definition 'M' (first defined at ok.fpp:1:15)
+  ✗ dup_action.fpp:3:10: error in SM 'M': duplicate action 'a' (first defined at dup_action.fpp:2:10)
+  ✗ dup_action.fpp:1:15: error in SM 'M': state machine has no initial transition
   
   ✗ 2/3 files failed
   [1]
@@ -211,16 +211,16 @@ Signal coverage warnings
   > }
   > EOF
   $ ofpp check coverage.fpp
-  +---+------------------+----+------------------------------------------------+
-  |   | Location         | SM | Warning                                        |
-  +---+------------------+----+------------------------------------------------+
-  | ! | coverage.fpp:5:8 | M  | signal 's2' not handled in state 'S'           |
-  | ! | coverage.fpp:6:8 | M  | signal 's1' not handled in state 'T'           |
-  | ! | coverage.fpp:6:8 | M  | signal 's2' not handled in state 'T'           |
-  | ! | coverage.fpp:3:9 | M  | unused signal 's2'                             |
-  | ! | coverage.fpp:6:8 | M  | state 'T' has no outgoing transitions          |
-  |   |                  |    | (potential deadlock)                           |
-  +---+------------------+----+------------------------------------------------+
+  +---+-------------------+----+-----------------------------------------------+
+  |   | Location          | SM | Warning                                       |
+  +---+-------------------+----+-----------------------------------------------+
+  | ! | coverage.fpp:5:9  | M  | signal 's2' not handled in state 'S'          |
+  | ! | coverage.fpp:6:9  | M  | signal 's1' not handled in state 'T'          |
+  | ! | coverage.fpp:6:9  | M  | signal 's2' not handled in state 'T'          |
+  | ! | coverage.fpp:3:10 | M  | unused signal 's2'                            |
+  | ! | coverage.fpp:6:9  | M  | state 'T' has no outgoing transitions         |
+  |   |                   |    | (potential deadlock)                          |
+  +---+-------------------+----+-----------------------------------------------+
   ✓ coverage.fpp
 
 
@@ -241,16 +241,16 @@ Signal coverage with inherited handlers
 
 Signal coverage warnings don't affect exit code
   $ ofpp check coverage.fpp; echo "exit=$?"
-  +---+------------------+----+------------------------------------------------+
-  |   | Location         | SM | Warning                                        |
-  +---+------------------+----+------------------------------------------------+
-  | ! | coverage.fpp:5:8 | M  | signal 's2' not handled in state 'S'           |
-  | ! | coverage.fpp:6:8 | M  | signal 's1' not handled in state 'T'           |
-  | ! | coverage.fpp:6:8 | M  | signal 's2' not handled in state 'T'           |
-  | ! | coverage.fpp:3:9 | M  | unused signal 's2'                             |
-  | ! | coverage.fpp:6:8 | M  | state 'T' has no outgoing transitions          |
-  |   |                  |    | (potential deadlock)                           |
-  +---+------------------+----+------------------------------------------------+
+  +---+-------------------+----+-----------------------------------------------+
+  |   | Location          | SM | Warning                                       |
+  +---+-------------------+----+-----------------------------------------------+
+  | ! | coverage.fpp:5:9  | M  | signal 's2' not handled in state 'S'          |
+  | ! | coverage.fpp:6:9  | M  | signal 's1' not handled in state 'T'          |
+  | ! | coverage.fpp:6:9  | M  | signal 's2' not handled in state 'T'          |
+  | ! | coverage.fpp:3:10 | M  | unused signal 's2'                            |
+  | ! | coverage.fpp:6:9  | M  | state 'T' has no outgoing transitions         |
+  |   |                   |    | (potential deadlock)                          |
+  +---+-------------------+----+-----------------------------------------------+
   ✓ coverage.fpp
   exit=0
 
@@ -266,7 +266,7 @@ Liveness: cycle with no exit
   > }
   > EOF
   $ ofpp check livelock.fpp
-  ! livelock.fpp:5:8: warning in SM 'M': states {'A', 'B'} form a cycle with no exit
+  ! livelock.fpp:5:9: warning in SM 'M': states {'A', 'B'} form a cycle with no exit
   ✓ livelock.fpp
 
 Liveness: cycle with exit (no warning)
@@ -284,9 +284,9 @@ Liveness: cycle with exit (no warning)
   +---+--------------------+----+----------------------------------------------+
   |   | Location           | SM | Warning                                      |
   +---+--------------------+----+----------------------------------------------+
-  | ! | cycle_exit.fpp:7:8 | M  | signal 's1' not handled in state 'C'         |
-  | ! | cycle_exit.fpp:7:8 | M  | signal 's2' not handled in state 'C'         |
-  | ! | cycle_exit.fpp:7:8 | M  | state 'C' has no outgoing transitions        |
+  | ! | cycle_exit.fpp:7:9 | M  | signal 's1' not handled in state 'C'         |
+  | ! | cycle_exit.fpp:7:9 | M  | signal 's2' not handled in state 'C'         |
+  | ! | cycle_exit.fpp:7:9 | M  | state 'C' has no outgoing transitions        |
   |   |                    |    | (potential deadlock)                         |
   +---+--------------------+----+----------------------------------------------+
   ✓ cycle_exit.fpp
@@ -303,7 +303,7 @@ Liveness: three-state cycle
   > }
   > EOF
   $ ofpp check tri_cycle.fpp
-  ! tri_cycle.fpp:4:8: warning in SM 'M': states {'A', 'B', 'C'} form a cycle with no exit
+  ! tri_cycle.fpp:4:9: warning in SM 'M': states {'A', 'B', 'C'} form a cycle with no exit
   ✓ tri_cycle.fpp
 
 Unused declarations
@@ -320,13 +320,13 @@ Unused declarations
   > }
   > EOF
   $ ofpp check unused.fpp
-  +---+----------------+----+------------------------------------------------+
-  |   | Location       | SM | Warning                                        |
-  +---+----------------+----+------------------------------------------------+
-  | ! | unused.fpp:9:8 | M  | signal 'stale_signal' not handled in state 'S' |
-  | ! | unused.fpp:3:9 | M  | unused action 'unused_action'                  |
-  | ! | unused.fpp:6:9 | M  | unused signal 'stale_signal'                   |
-  +---+----------------+----+------------------------------------------------+
+  +---+-----------------+----+------------------------------------------------+
+  |   | Location        | SM | Warning                                        |
+  +---+-----------------+----+------------------------------------------------+
+  | ! | unused.fpp:9:9  | M  | signal 'stale_signal' not handled in state 'S' |
+  | ! | unused.fpp:3:10 | M  | unused action 'unused_action'                  |
+  | ! | unused.fpp:6:10 | M  | unused signal 'stale_signal'                   |
+  +---+-----------------+----+------------------------------------------------+
   ✓ unused.fpp
 
 
@@ -344,7 +344,7 @@ Transition shadowing
   > }
   > EOF
   $ ofpp check shadow.fpp
-  ! shadow.fpp:7:10: warning in SM 'M': state 'C' shadows parent handler for signal 's'
+  ! shadow.fpp:7:11: warning in SM 'M': state 'C' shadows parent handler for signal 's'
   ✓ shadow.fpp
 
 
@@ -361,8 +361,8 @@ Deadlock: sink state with no transitions
   +---+--------------+----+----------------------------------------------------+
   |   | Location     | SM | Warning                                            |
   +---+--------------+----+----------------------------------------------------+
-  | ! | sink.fpp:5:8 | M  | signal 's' not handled in state 'B'                |
-  | ! | sink.fpp:5:8 | M  | state 'B' has no outgoing transitions (potential   |
+  | ! | sink.fpp:5:9 | M  | signal 's' not handled in state 'B'                |
+  | ! | sink.fpp:5:9 | M  | state 'B' has no outgoing transitions (potential   |
   |   |              |    | deadlock)                                          |
   +---+--------------+----+----------------------------------------------------+
   ✓ sink.fpp
@@ -393,8 +393,8 @@ Contextual hints for undefined references
   > }
   > EOF
   $ ofpp check hint.fpp
-  ! hint.fpp:2:8: warning in SM 'M': unused guard 'myGuard'
-  ✗ hint.fpp:3:15: error in SM 'M': undefined action 'myGuard' (a guard 'myGuard' exists)
+  ! hint.fpp:2:9: warning in SM 'M': unused guard 'myGuard'
+  ✗ hint.fpp:3:16: error in SM 'M': undefined action 'myGuard' (a guard 'myGuard' exists)
   
   ✗ 1/1 file failed
   [1]
@@ -402,13 +402,13 @@ Contextual hints for undefined references
 
 Disable coverage with --warning
   $ ofpp check --warning=-cov coverage.fpp
-  +---+------------------+----+------------------------------------------------+
-  |   | Location         | SM | Warning                                        |
-  +---+------------------+----+------------------------------------------------+
-  | ! | coverage.fpp:3:9 | M  | unused signal 's2'                             |
-  | ! | coverage.fpp:6:8 | M  | state 'T' has no outgoing transitions          |
-  |   |                  |    | (potential deadlock)                           |
-  +---+------------------+----+------------------------------------------------+
+  +---+-------------------+----+-----------------------------------------------+
+  |   | Location          | SM | Warning                                       |
+  +---+-------------------+----+-----------------------------------------------+
+  | ! | coverage.fpp:3:10 | M  | unused signal 's2'                            |
+  | ! | coverage.fpp:6:9  | M  | state 'T' has no outgoing transitions         |
+  |   |                   |    | (potential deadlock)                          |
+  +---+-------------------+----+-----------------------------------------------+
   ✓ coverage.fpp
 
 
@@ -418,12 +418,12 @@ Disable all warnings with --warning
 
 Only enable deadlock with --warning
   $ ofpp check --warning=-all,+dea coverage.fpp
-  ! coverage.fpp:6:8: warning in SM 'M': state 'T' has no outgoing transitions (potential deadlock)
+  ! coverage.fpp:6:9: warning in SM 'M': state 'T' has no outgoing transitions (potential deadlock)
   ✓ coverage.fpp
 
 Promote all warnings to errors with --error
   $ ofpp check --error=all livelock.fpp
-  ✗ livelock.fpp:5:8: error in SM 'M': states {'A', 'B'} form a cycle with no exit
+  ✗ livelock.fpp:5:9: error in SM 'M': states {'A', 'B'} form a cycle with no exit
   
   ✗ 1/1 file failed
   [1]
@@ -439,7 +439,7 @@ Promote specific analysis to error
   > }
   > EOF
   $ ofpp check --warning=-cov --error=dea sink2.fpp
-  ✗ sink2.fpp:5:8: error in SM 'M': state 'B' has no outgoing transitions (potential deadlock)
+  ✗ sink2.fpp:5:9: error in SM 'M': state 'B' has no outgoing transitions (potential deadlock)
   
   ✗ 1/1 file failed
   [1]
@@ -447,10 +447,10 @@ Promote specific analysis to error
 
 Disabled analysis not promoted by --error (deadlock stays off)
   $ ofpp check --warning=-dea --error=all coverage.fpp
-  ✗ coverage.fpp:5:8: error in SM 'M': signal 's2' not handled in state 'S'
-  ✗ coverage.fpp:6:8: error in SM 'M': signal 's1' not handled in state 'T'
-  ✗ coverage.fpp:6:8: error in SM 'M': signal 's2' not handled in state 'T'
-  ✗ coverage.fpp:3:9: error in SM 'M': unused signal 's2'
+  ✗ coverage.fpp:5:9: error in SM 'M': signal 's2' not handled in state 'S'
+  ✗ coverage.fpp:6:9: error in SM 'M': signal 's1' not handled in state 'T'
+  ✗ coverage.fpp:6:9: error in SM 'M': signal 's2' not handled in state 'T'
+  ✗ coverage.fpp:3:10: error in SM 'M': unused signal 's2'
   
   ✗ 1/1 file failed
   [1]

@@ -13,7 +13,7 @@ FPP Spec §6 — State Machine Behavior Elements
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:4:9: warning in SM 'Actions': unused action 'typed'
+  ! t.fpp:4:10: warning in SM 'Actions': unused action 'typed'
   ✓ t.fpp
 
 §6.2 Choice definitions — if/else branching
@@ -34,7 +34,7 @@ FPP Spec §6 — State Machine Behavior Elements
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:11:8: warning in SM 'Choosy': states {'Error', 'Idle', 'Running', 'Standby'} form a cycle with no exit
+  ! t.fpp:11:9: warning in SM 'Choosy': states {'Error', 'Idle', 'Running', 'Standby'} form a cycle with no exit
   ✓ t.fpp
 
 §6.3 Do expressions — internal transitions (do without enter)
@@ -56,9 +56,9 @@ FPP Spec §6 — State Machine Behavior Elements
   +---+-----------+----------+-------------------------------------------------+
   |   | Location  | SM       | Warning                                         |
   +---+-----------+----------+-------------------------------------------------+
-  | ! | t.fpp:9:8 | Internal | signal 'Done' not handled in state 'Finished'   |
-  | ! | t.fpp:9:8 | Internal | signal 'Tick' not handled in state 'Finished'   |
-  | ! | t.fpp:9:8 | Internal | state 'Finished' has no outgoing transitions    |
+  | ! | t.fpp:9:9 | Internal | signal 'Done' not handled in state 'Finished'   |
+  | ! | t.fpp:9:9 | Internal | signal 'Tick' not handled in state 'Finished'   |
+  | ! | t.fpp:9:9 | Internal | state 'Finished' has no outgoing transitions    |
   |   |           |          | (potential deadlock)                            |
   +---+-----------+----------+-------------------------------------------------+
   ✓ t.fpp
@@ -75,7 +75,7 @@ FPP Spec §6 — State Machine Behavior Elements
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:4:8: warning in SM 'Guarded': unused guard 'typed'
+  ! t.fpp:4:9: warning in SM 'Guarded': unused guard 'typed'
   ✓ t.fpp
 
 §6.5 Initial transition specifier — with actions
@@ -141,9 +141,9 @@ FPP Spec §6 — State Machine Behavior Elements
   +---+------------+--------+--------------------------------------------------+
   |   | Location   | SM     | Warning                                          |
   +---+------------+--------+--------------------------------------------------+
-  | ! | t.fpp:5:10 | Nested | signal 'B' not handled in state 'Inner1'         |
-  | ! | t.fpp:6:10 | Nested | signal 'A' not handled in state 'Inner2'         |
-  | ! | t.fpp:5:10 | Nested | states {'Outer.Inner1', 'Outer.Inner2'} form a   |
+  | ! | t.fpp:5:11 | Nested | signal 'B' not handled in state 'Inner1'         |
+  | ! | t.fpp:6:11 | Nested | signal 'A' not handled in state 'Inner2'         |
+  | ! | t.fpp:5:11 | Nested | states {'Outer.Inner1', 'Outer.Inner2'} form a   |
   |   |            |        | cycle with no exit                               |
   +---+------------+--------+--------------------------------------------------+
   ✓ t.fpp
@@ -198,7 +198,7 @@ FPP Spec §6 — State Machine Behavior Elements
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:5:8: warning in SM 'Full': states {'A', 'B'} form a cycle with no exit
+  ! t.fpp:5:9: warning in SM 'Full': states {'A', 'B'} form a cycle with no exit
   ✓ t.fpp
 
 §6.10 Transition with multiple actions

@@ -7,7 +7,7 @@ FPP Spec §3 — Lexical Elements
   > constant entry = 1
   > EOF
   $ ofpp check t.fpp
-  ✗ t.fpp:1:14: syntax error
+  ✗ t.fpp:1:15: syntax error
   
   ✗ 1/1 file failed
   [1]

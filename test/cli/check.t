@@ -29,7 +29,7 @@ Report syntax errors
   > constant x =
   > EOF
   $ ofpp check bad.fpp
-  ✗ bad.fpp:2:0: syntax error
+  ✗ bad.fpp:2:1: syntax error
   
   ✗ 1/1 file failed
   [1]
@@ -38,7 +38,7 @@ Report syntax errors
 
 Mix of valid and invalid files
   $ ofpp check hello.fpp bad.fpp
-  ✗ bad.fpp:2:0: syntax error
+  ✗ bad.fpp:2:1: syntax error
   [1]
 
 
@@ -79,7 +79,7 @@ Report an include specifier whose file is missing
   > }
   > EOF
   $ ofpp check inc-missing.fpp
-  ✗ inc-missing.fpp:2:2: ./missing.fppi: No such file or directory
+  ✗ inc-missing.fpp:2:3: ./missing.fppi: No such file or directory
   
   ✗ 1/1 file failed
   [1]
@@ -92,7 +92,7 @@ Report an include cycle, through the file given on the command line too
   > include "cycle.fpp"
   > EOF
   $ ofpp check cycle.fpp
-  ✗ ./cycle.fppi:1:0: include cycle: cycle.fpp includes cycle.fppi includes cycle.fpp
+  ✗ ./cycle.fppi:1:1: include cycle: cycle.fpp includes cycle.fppi includes cycle.fpp
   
   ✗ 1/1 file failed
   [1]
@@ -103,7 +103,7 @@ Report an include cycle, through the file given on the command line too
   > include "self.fppi"
   > EOF
   $ ofpp check self.fpp
-  ✗ ./self.fppi:1:0: include cycle: self.fppi includes self.fppi
+  ✗ ./self.fppi:1:1: include cycle: self.fppi includes self.fppi
   
   ✗ 1/1 file failed
   [1]
@@ -115,7 +115,7 @@ Report an include cycle, through the file given on the command line too
   > include "../up.fpp"
   > EOF
   $ ofpp check up.fpp
-  ✗ ./up/up.fppi:1:0: include cycle: up.fpp includes up/up.fppi includes up.fpp
+  ✗ ./up/up.fppi:1:1: include cycle: up.fpp includes up/up.fppi includes up.fpp
   
   ✗ 1/1 file failed
   [1]

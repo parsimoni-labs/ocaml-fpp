@@ -44,7 +44,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ✗ t.fpp:1:24: error in SM '<tu>.T': too many connections on output port a.p1 (2 connections, port size 1)
+  ✗ t.fpp:1:25: error in SM '<tu>.T': too many connections on output port a.p1 (2 connections, port size 1)
   
   ✗ 1/1 file failed
   [1]
@@ -168,9 +168,9 @@ Empty topology
   +---+-------------+--------+-------------------------------------------------+
   |   | Location    | SM     | Warning                                         |
   +---+-------------+--------+-------------------------------------------------+
-  | ! | t.fpp:28:11 | <tu>.T | input port 'commandSequencer.cmdIn' has no      |
+  | ! | t.fpp:28:12 | <tu>.T | input port 'commandSequencer.cmdIn' has no      |
   |   |             |        | incoming connection                             |
-  | ! | t.fpp:29:11 | <tu>.T | input port 'eventLogger.cmdIn' has no incoming  |
+  | ! | t.fpp:29:12 | <tu>.T | input port 'eventLogger.cmdIn' has no incoming  |
   |   |             |        | connection                                      |
   +---+-------------+--------+-------------------------------------------------+
   ✓ t.fpp
@@ -198,7 +198,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:16:11: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
+  ! t.fpp:16:12: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
   ✓ t.fpp
 
 §5.14 Pattern graph — health connections (§7.3)
@@ -253,8 +253,8 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:22:11: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
-  ✗ t.fpp:23:29: error in SM '<tu>.T': param pattern source has no Fw.PrmGet input port
+  ! t.fpp:22:12: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
+  ✗ t.fpp:23:30: error in SM '<tu>.T': param pattern source has no Fw.PrmGet input port
   
   ✗ 1/1 file failed
   [1]
@@ -281,7 +281,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:15:11: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
+  ! t.fpp:15:12: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
   ✓ t.fpp
 
 §5.14 Pattern graph — text event connections (§7.3)
@@ -304,7 +304,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:13:11: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
+  ! t.fpp:13:12: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
   ✓ t.fpp
 
 §5.14 Pattern graph — time connections (§7.3)
@@ -327,8 +327,8 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:13:11: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
-  ✗ t.fpp:14:28: error in SM '<tu>.T': time pattern source has no Fw.Time input port
+  ! t.fpp:13:12: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
+  ✗ t.fpp:14:29: error in SM '<tu>.T': time pattern source has no Fw.Time input port
   
   ✗ 1/1 file failed
   [1]
@@ -362,12 +362,12 @@ Empty topology
   +---+-------------+--------+-------------------------------------------------+
   |   | Location    | SM     | Warning                                         |
   +---+-------------+--------+-------------------------------------------------+
-  | ! | t.fpp:18:11 | <tu>.T | input port 'sensorA.cmdIn' has no incoming      |
+  | ! | t.fpp:18:12 | <tu>.T | input port 'sensorA.cmdIn' has no incoming      |
   |   |             |        | connection                                      |
-  | ! | t.fpp:19:11 | <tu>.T | input port 'sensorB.cmdIn' has no incoming      |
+  | ! | t.fpp:19:12 | <tu>.T | input port 'sensorB.cmdIn' has no incoming      |
   |   |             |        | connection                                      |
   +---+-------------+--------+-------------------------------------------------+
-  ✗ t.fpp:20:28: error in SM '<tu>.T': time pattern source has no Fw.Time input port
+  ✗ t.fpp:20:29: error in SM '<tu>.T': time pattern source has no Fw.Time input port
   
   ✗ 1/1 file failed
   [1]
@@ -435,8 +435,8 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:44:11: warning in SM '<tu>.CDH': input port 'socketGroundInterface.comTlmIn' has no incoming connection
-  ✗ t.fpp:47:28: error in SM '<tu>.CDH': time pattern source has no Fw.Time input port
+  ! t.fpp:44:12: warning in SM '<tu>.CDH': input port 'socketGroundInterface.comTlmIn' has no incoming connection
+  ✗ t.fpp:47:29: error in SM '<tu>.CDH': time pattern source has no Fw.Time input port
   
   ✗ 1/1 file failed
   [1]
@@ -504,11 +504,11 @@ Empty topology
   +---+-------------+--------+-------------------------------------------------+
   |   | Location    | SM     | Warning                                         |
   +---+-------------+--------+-------------------------------------------------+
-  | ! | t.fpp:28:11 | <tu>.T | input port 'adcs.cmdIn' has no incoming         |
+  | ! | t.fpp:28:12 | <tu>.T | input port 'adcs.cmdIn' has no incoming         |
   |   |             |        | connection                                      |
-  | ! | t.fpp:26:11 | <tu>.T | input port 'commandDispatcher.cmdIn' has no     |
+  | ! | t.fpp:26:12 | <tu>.T | input port 'commandDispatcher.cmdIn' has no     |
   |   |             |        | incoming connection                             |
-  | ! | t.fpp:27:11 | <tu>.T | input port 'rateGroup1Hz.cycleIn' has no        |
+  | ! | t.fpp:27:12 | <tu>.T | input port 'rateGroup1Hz.cycleIn' has no        |
   |   |             |        | incoming connection                             |
   +---+-------------+--------+-------------------------------------------------+
   ✓ t.fpp
@@ -532,7 +532,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:10:11: warning in SM '<tu>.T': input port 's.cmdIn' has no incoming connection
+  ! t.fpp:10:12: warning in SM '<tu>.T': input port 's.cmdIn' has no incoming connection
   ✓ t.fpp
 
 §5.14 Instance param overrides — native FPP per-topology configuration
@@ -556,9 +556,9 @@ Empty topology
   +---+-------------+---------+------------------------------------------------+
   |   | Location    | SM      | Warning                                        |
   +---+-------------+---------+------------------------------------------------+
-  | ! | t.fpp:7:11  | <tu>.T1 | input port 'blk.connect' has no incoming       |
+  | ! | t.fpp:7:12  | <tu>.T1 | input port 'blk.connect' has no incoming       |
   |   |             |         | connection                                     |
-  | ! | t.fpp:10:11 | <tu>.T2 | input port 'blk.connect' has no incoming       |
+  | ! | t.fpp:10:12 | <tu>.T2 | input port 'blk.connect' has no incoming       |
   |   |             |         | connection                                     |
   +---+-------------+---------+------------------------------------------------+
   ✓ t.fpp
@@ -579,7 +579,7 @@ Empty topology
   > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:7:11: warning in SM '<tu>.T': input port 'net.connect' has no incoming connection
+  ! t.fpp:7:12: warning in SM '<tu>.T': input port 'net.connect' has no incoming connection
   ✓ t.fpp
 
 §5.14 Telemetry packet — missing group is a syntax error
@@ -601,7 +601,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ✗ t.fpp:12:14: syntax error
+  ✗ t.fpp:12:15: syntax error
   
   ✗ 1/1 file failed
   [1]

@@ -89,9 +89,9 @@ FPP Spec §5 — Definitions
   +---+-------------+--------+-------------------------------------------------+
   |   | Location    | SM     | Warning                                         |
   +---+-------------+--------+-------------------------------------------------+
-  | ! | t.fpp:9:10  | Device | signal 'Stop' not handled in state 'IDLE'       |
-  | ! | t.fpp:10:10 | Device | signal 'Start' not handled in state 'RUNNING'   |
-  | ! | t.fpp:9:10  | Device | states {'IDLE', 'RUNNING'} form a cycle with no |
+  | ! | t.fpp:9:11  | Device | signal 'Stop' not handled in state 'IDLE'       |
+  | ! | t.fpp:10:11 | Device | signal 'Start' not handled in state 'RUNNING'   |
+  | ! | t.fpp:9:11  | Device | states {'IDLE', 'RUNNING'} form a cycle with no |
   |   |             |        | exit                                            |
   +---+-------------+--------+-------------------------------------------------+
   ✓ t.fpp

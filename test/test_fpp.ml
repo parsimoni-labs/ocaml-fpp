@@ -275,7 +275,7 @@ let test_connection_positions () =
   in
   Alcotest.(check (list (pair int int)))
     "connection positions"
-    [ (3, 4); (4, 4) ]
+    [ (3, 5); (4, 5) ]
     positions
 
 (* An element that may start with an optional keyword starts at its first
@@ -323,7 +323,7 @@ let test_optional_prefix_positions () =
   in
   Alcotest.(check (list (pair string (pair int int))))
     "positions"
-    [ ("parameter", (4, 2)); ("transition", (7, 11)); ("topology", (11, 0)) ]
+    [ ("parameter", (4, 3)); ("transition", (7, 12)); ("topology", (11, 1)) ]
     (List.map (fun p -> ("parameter", p)) params
     @ List.map (fun p -> ("transition", p)) initials
     @ List.map (fun p -> ("topology", p)) topologies)
