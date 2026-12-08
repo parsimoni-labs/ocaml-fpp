@@ -97,6 +97,27 @@ let any_prefix_resolves tu_env qi =
   in
   Option.is_some (resolve_symbol tu_env qi) || prefix qi
 
+(* The first name of [qi] that is not defined, as fpp-check reports it. *)
+let rec undefined_at ~root_env tu_env = function
+  | Ast.Qualified (q, id) ->
+      if
+        Option.is_some (resolve_symbol tu_env q.data)
+        || Option.is_some (resolve_symbol root_env q.data)
+      then id.loc
+      else undefined_at ~root_env tu_env q.data
+  | Ast.Unqualified (id : Ast.ident Ast.node) | Ast.Absolute id -> id.loc
+
+let undefined_qualified ~scope ~root_env tu_env qi =
+  if any_prefix_resolves tu_env qi || any_prefix_resolves root_env qi then []
+  else
+    let dot = if Ast.is_absolute qi then "." else "" in
+    [
+      errorf ~sm_name:scope
+        (undefined_at ~root_env tu_env qi)
+        "undefined symbol '%s%s'" dot
+        (Ast.string_of_qual_ident qi);
+    ]
+
 let check_undef_constant_refs ~scope ~root_env tu_env ~extra
     (e : Ast.expr Ast.node) =
   let rec walk (e : Ast.expr Ast.node) =
@@ -122,16 +143,7 @@ let check_undef_constant_refs ~scope ~root_env tu_env ~extra
         else []
     | Ast.Dot (_, _) -> (
         match Ast.qual_ident_of_expr e with
-        | Some qi ->
-            if any_prefix_resolves tu_env qi || any_prefix_resolves root_env qi
-            then []
-            else
-              let dot = if Ast.is_absolute qi then "." else "" in
-              [
-                error ~sm_name:scope e.loc
-                  (Fmt.str "undefined symbol '%s%s'" dot
-                     (Ast.string_of_qual_ident qi));
-              ]
+        | Some qi -> undefined_qualified ~scope ~root_env tu_env qi
         | None ->
             let inner = match e.data with Ast.Dot (i, _) -> i | _ -> e in
             walk inner)

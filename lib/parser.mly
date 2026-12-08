@@ -123,8 +123,17 @@ literal:
   | s = STRING { (String s : literal) }
   | b = BOOL { (Bool b : literal) }
 
+(* A binary expression is located at its operator, as in fpp-check. *)
 expr_node:
-  e = expr { node $startpos e }
+  | e = expr { node $startpos e }
+  | e1 = expr_node PLUS e2 = expr_node { node $startpos($2) (Binop (e1, Add, e2)) }
+  | e1 = expr_node MINUS e2 = expr_node { node $startpos($2) (Binop (e1, Sub, e2)) }
+  | e1 = expr_node STAR e2 = expr_node { node $startpos($2) (Binop (e1, Mul, e2)) }
+  | e1 = expr_node SLASH e2 = expr_node { node $startpos($2) (Binop (e1, Div, e2)) }
+  | e1 = expr_node LSHIFT e2 = expr_node
+    { node $startpos($2) (Binop (e1, Lshift, e2)) }
+  | e1 = expr_node RSHIFT e2 = expr_node
+    { node $startpos($2) (Binop (e1, Rshift, e2)) }
 
 expr:
   | l = literal { Literal l }
@@ -133,12 +142,6 @@ expr:
   | LPAREN e = expr_node RPAREN { Paren e }
   | LBRACKET es = seq(COMMA, expr_node) RBRACKET { Array es }
   | LBRACE ms = seq(COMMA, struct_member_init) RBRACE { Struct ms }
-  | e1 = expr_node PLUS e2 = expr_node { Binop (e1, Add, e2) }
-  | e1 = expr_node MINUS e2 = expr_node { Binop (e1, Sub, e2) }
-  | e1 = expr_node STAR e2 = expr_node { Binop (e1, Mul, e2) }
-  | e1 = expr_node SLASH e2 = expr_node { Binop (e1, Div, e2) }
-  | e1 = expr_node LSHIFT e2 = expr_node { Binop (e1, Lshift, e2) }
-  | e1 = expr_node RSHIFT e2 = expr_node { Binop (e1, Rshift, e2) }
   | MINUS e = expr_node %prec UMINUS { Unop (Minus, e) }
   | SIZEOF LPAREN t = type_name_node RPAREN { Sizeof t }
   | e = expr_node LBRACKET i = expr_node RBRACKET { Subscript (e, i) }

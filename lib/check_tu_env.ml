@@ -526,7 +526,7 @@ let rec untyped = function
   | Struct ms -> Struct (List.map (fun (name, v) -> (name, untyped v)) ms)
   | (Int _ | Float _ | String _ | Bool _ | Unknown) as v -> v
 
-let eval_dot_access ~scope expr_loc v field diags =
+let eval_dot_access ~scope v field diags =
   match v with
   | Struct members -> (
       match List.assoc_opt field.Ast.data members with
@@ -542,7 +542,7 @@ let eval_dot_access ~scope expr_loc v field diags =
       ( Unknown,
         diags
         @ [
-            error ~sm_name:scope expr_loc
+            error ~sm_name:scope field.loc
               "cannot access member of non-struct expression";
           ] )
   | _ -> (Unknown, diags)
@@ -615,14 +615,14 @@ let rec common a b =
   | _ -> None
 
 (* The common type of [ts], or the first pair of types that has none, with the
-   index of the second one. *)
+   index of the first one. *)
 let common_list ts =
   let rec go acc i = function
     | [] -> Ok acc
     | t :: rest -> (
         match common acc t with
         | Some acc -> go acc (i + 1) rest
-        | None -> Error (acc, t, i))
+        | None -> Error (acc, t, i - 1))
   in
   match ts with [] -> Ok Any | t :: rest -> go t 1 rest
 
@@ -745,7 +745,8 @@ let eval_shift ~scope op ((l : Ast.expr Ast.node), lv)
   | _ -> (Unknown, diags)
 
 (* An enum operand of an arithmetic operation converts to its value. *)
-let eval_binop ~scope loc op ((_, lv) as l) ((_, rv) as r) diags =
+let eval_binop ~scope loc op ((_, lv) as l)
+    (((re : Ast.expr Ast.node), rv) as r) diags =
   let arith int_op float_op =
     match (lv, rv) with
     | (Int a | Enum { value = a; _ }), (Int b | Enum { value = b; _ }) ->
@@ -781,7 +782,8 @@ let eval_binop ~scope loc op ((_, lv) as l) ((_, rv) as r) diags =
   match (op, lv, rv) with
   | Ast.Div, (Int _ | Float _ | Enum _), (Int 0 | Enum { value = 0; _ }) ->
       ( Unknown,
-        diags @ [ error ~sm_name:scope loc "division by zero in constant" ] )
+        diags @ [ error ~sm_name:scope re.loc "division by zero in constant" ]
+      )
   | Ast.Add, String a, String b -> (String (a ^ b), diags)
   | Ast.Add, _, _ -> arith ( + ) ( +. )
   | Ast.Sub, _, _ -> arith ( - ) ( -. )
@@ -872,7 +874,7 @@ let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
              ms)
       in
       (Struct vals, List.concat diags)
-  | Ast.Dot (inner, field) -> eval_qual_or_dot ~scope tu_env e.loc inner field
+  | Ast.Dot (inner, field) -> eval_qual_or_dot ~scope tu_env inner field
   | Ast.Subscript (arr, idx) ->
       let av, ad = eval_typed ~scope tu_env arr in
       let iv, id = eval_typed ~scope tu_env idx in
@@ -887,7 +889,7 @@ and eval_constant ~scope tu_env (c : Ast.def_constant) =
     Hashtbl.remove eval_visiting key;
     r)
 
-and eval_qual_or_dot ~scope tu_env loc inner field =
+and eval_qual_or_dot ~scope tu_env inner field =
   (* Try qualified constant resolution first (e.g. M.a) *)
   let prefix = Ast.qual_ident_of_expr inner in
   let qual_result =
@@ -933,7 +935,7 @@ and eval_qual_or_dot ~scope tu_env loc inner field =
       | Some r -> r
       | None ->
           let v, diags = eval_typed ~scope tu_env inner in
-          eval_dot_access ~scope loc v field diags)
+          eval_dot_access ~scope v field diags)
 
 let eval_expr ~scope tu_env e =
   let v, diags = eval_typed ~scope tu_env e in
