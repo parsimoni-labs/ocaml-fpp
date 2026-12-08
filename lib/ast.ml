@@ -559,6 +559,9 @@ let rec qual_ident_of_expr e =
         (qual_ident_of_expr inner)
   | _ -> None
 
+let int_literal e =
+  match e.data with Literal (Int s) -> int_of_string_opt s | _ -> None
+
 let qual_ident_of_list = function
   | [] -> invalid_arg "qual_ident_of_list: empty list"
   | id :: rest ->

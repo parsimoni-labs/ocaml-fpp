@@ -149,13 +149,6 @@ val check_symbol_as :
 (** [check_symbol_as kind ~scope env qi] checks that [qi] resolves to a symbol
     of kind [kind]; a component instance can also be a topology. *)
 
-val check_symbol_as_instance :
-  scope:Check_env.scope ->
-  tu_env ->
-  Ast.qual_ident Ast.node ->
-  Check_env.diagnostic list
-(** [check_symbol_as_instance] is [check_symbol_as Instance]. *)
-
 val check_type_name :
   scope:Check_env.scope ->
   tu_env ->

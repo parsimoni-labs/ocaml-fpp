@@ -1102,17 +1102,17 @@ let instance_ports ctx tu_env (qi : Ast.qual_ident Ast.node) =
    with the problem and where the interface defines them. *)
 let unimplemented tu_env q ports =
   List.filter_map
-    (fun ((loc : Ast.loc), p) ->
-      let name = port_instance_name p in
+    (fun (_, (p : Ast.spec_port_instance Ast.node), _) ->
+      let name = port_instance_name p.data in
       let problem =
         match List.assoc_opt name ports with
         | None -> Some "is missing"
-        | Some s when s <> signature tu_env p ->
+        | Some s when s <> signature tu_env p.data ->
             Some "does not match its definition in the interface"
         | Some _ -> None
       in
-      Option.map (fun problem -> (name, problem, loc)) problem)
-    (Topology.interface_ports tu_env q)
+      Option.map (fun problem -> (name, problem, p.loc)) problem)
+    (Topology.interface_members tu_env q)
 
 (* Each interface that the topology [x] implements is in scope at [tu_env], and
    each of its ports is a port of [x] with the same signature. *)

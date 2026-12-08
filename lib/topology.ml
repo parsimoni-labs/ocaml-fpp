@@ -89,11 +89,6 @@ let interface_members env qi =
   in
   go [] env qi
 
-let interface_ports env qi =
-  List.map
-    (fun (_, (n : _ Ast.node), _) -> (n.loc, n.data))
-    (interface_members env qi)
-
 let resolve_component env (comp : Ast.def_component) =
   let comp_members =
     List.concat_map
@@ -104,9 +99,9 @@ let resolve_component env (comp : Ast.def_component) =
             [ (pre, { n with data }, post) ]
         | Ast.Spec_import_interface qi ->
             List.map
-              (fun (loc, p) ->
-                ([], Ast.node loc (Ast.Spec_port_instance p), []))
-              (interface_ports env qi)
+              (fun (_, (n : _ Ast.node), _) ->
+                ([], { n with data = Ast.Spec_port_instance n.data }, []))
+              (interface_members env qi)
         | _ -> [ member ])
       comp.members
   in
@@ -236,7 +231,7 @@ let port_of_topology ctx error ~inner loc name port =
 (** [defined env error qi] is [true] iff [qi] names an instance or a topology.
     It reports to [error] what [qi] names otherwise. *)
 let defined env error (qi : Ast.qual_ident Ast.node) =
-  match check_symbol_as_instance ~scope:[] env qi with
+  match check_symbol_as Instance ~scope:[] env qi with
   | [] -> true
   | ds ->
       List.iter (fun (d : diagnostic) -> error d.loc d.msg) ds;
@@ -518,10 +513,7 @@ type item = {
     which order the connections; [num] are those assigned so far. [ends] are the
     locations of its two ends. *)
 
-let int_of_index (e : Ast.expr Ast.node option) =
-  match e with
-  | Some { Ast.data = Ast.Literal (Ast.Int s); _ } -> int_of_string_opt s
-  | _ -> None
+let int_of_index e = Option.bind e Ast.int_literal
 
 let direct_items members =
   let ends (p : Ast.port_instance_id Ast.node) =

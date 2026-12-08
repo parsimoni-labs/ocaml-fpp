@@ -76,13 +76,6 @@ val interface_members :
 (** [interface_members env qi] is the ports of the interface [qi] and of those
     that it imports, with their annotations and full names for their types. *)
 
-val interface_ports :
-  Check_tu_env.tu_env ->
-  Ast.qual_ident Ast.node ->
-  (Ast.loc * Ast.spec_port_instance) list
-(** [interface_ports env qi] is {!interface_members}, without the annotations.
-*)
-
 val resolve_component :
   Check_tu_env.tu_env -> Ast.def_component -> Ast.def_component
 (** [resolve_component env comp] is [comp], defined in the scope [env], with its

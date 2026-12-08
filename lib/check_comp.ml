@@ -720,9 +720,9 @@ let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
       | Ast.Spec_import_interface qi ->
           let name = Ast.string_of_qual_ident qi.data in
           List.filter_map
-            (fun (_, (p : Ast.spec_port_instance)) ->
+            (fun (_, (p : Ast.spec_port_instance Ast.node), _) ->
               let port =
-                match p with General g -> g.name | Special s -> s.name
+                match p.data with General g -> g.name | Special s -> s.name
               in
               match Hashtbl.find_opt comp_ports port.data with
               | Some (prev_loc : Ast.loc) ->
@@ -734,7 +734,7 @@ let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
               | None ->
                   Hashtbl.replace comp_ports port.data n.loc;
                   None)
-            (Topology.interface_ports tu_env qi)
+            (Topology.interface_members tu_env qi)
       | _ -> [])
     comp.members
 
