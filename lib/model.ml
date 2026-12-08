@@ -1,5 +1,3 @@
-(** The resolved model of a topology. *)
-
 open Check_tu_env
 
 type ty =
@@ -142,8 +140,6 @@ let lookup root field full =
   let ids = List.map (Ast.node Ast.dummy_loc) (String.split_on_char '.' full) in
   find root field (Ast.qual_ident_of_list ids)
 
-(* ── Evaluation ────────────────────────────────────────────────────── *)
-
 let eval_int env (e : Ast.expr Ast.node) =
   match eval_expr ~scope:"" env e with
   | Int n, [] -> Some n
@@ -155,8 +151,6 @@ let int_exn ~what env (e : Ast.expr Ast.node) =
   | Some n -> n
   | None ->
       fail_invalid "%a: %s is not an integer constant" Ast.pp_loc e.loc what
-
-(* ── Types ─────────────────────────────────────────────────────────── *)
 
 (* [type_name t ~scope qi] is the full name of the type [qi] used in [scope],
    the names of the module, component or state machine around the use and of
@@ -368,8 +362,6 @@ let constant t name =
   match lookup t.root (fun env -> env.constants) name with
   | None -> None
   | Some (env, (c : Ast.def_constant)) -> eval_int env c.value
-
-(* ── Components────────────────────────────────────────────────────── *)
 
 let input_kind : Ast.special_input_kind -> Ast.general_port_kind = function
   | Async -> Async_input
@@ -616,8 +608,6 @@ let resolve_instance t full =
             params = parameters ~base t ~scope cenv dict;
             state_machines = state_machines t ~component cenv comp;
           })
-
-(* ── Topologies ────────────────────────────────────────────────────── *)
 
 let check_numbers (cs : Topology.connection list) =
   List.iter

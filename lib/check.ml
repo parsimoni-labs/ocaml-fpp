@@ -1,10 +1,3 @@
-(** State machine static analysis.
-
-    Orchestrates core error checks ({!Check_core}) and optional warning-level
-    analyses ({!Check_warn}) over FPP state machines. *)
-
-(* ── Analysis categories ────────────────────────────────────────────── *)
-
 type analysis =
   | Coverage
   | Liveness
@@ -36,15 +29,9 @@ let analysis_of_string = function
   | "sync_cycle" | "syn" -> Some Sync_cycle
   | _ -> None
 
-(* ── Error helpers ──────────────────────────────────────────────────── *)
-
 let err_unknown_analysis name = Fmt.error "unknown analysis '%s'" name
 
-(* ── Severity levels ──────────────────────────────────────────────── *)
-
 type level = Check_env.level = Off | Warning | Error
-
-(* ── Warning and error specs ──────────────────────────────────────── *)
 
 type directive =
   | Enable of analysis
@@ -86,8 +73,6 @@ let parse_spec s =
         | Error _ as e -> e)
   in
   go [] parts
-
-(* ── Configuration ──────────────────────────────────────────────────── *)
 
 type config = {
   coverage : level;
@@ -175,8 +160,6 @@ let config ~warning_spec ~error_spec =
   let c = apply_warning_spec default warning_spec in
   apply_error_spec c error_spec
 
-(* ── Re-exported types ──────────────────────────────────────────────── *)
-
 type diagnostic = Check_env.diagnostic = {
   severity : [ `Error | `Warning ];
   loc : Ast.loc;
@@ -185,8 +168,6 @@ type diagnostic = Check_env.diagnostic = {
 }
 
 let pp_diagnostic = Check_env.pp_diagnostic
-
-(* ── Entry points ───────────────────────────────────────────────────── *)
 
 let run_analysis config analysis f =
   Check_env.run_analysis (level_of config analysis) f
@@ -221,8 +202,8 @@ let state_machine_in ~tu_env ~scope ~loc config (sm : Ast.def_state_machine) =
       in
       core @ coverage @ live @ unused @ shadow @ dead
 
-(** The type defined by a module or component member, if any, and the type it
-    aliases. *)
+(* The type defined by a module or component member, if any, and the type it
+   aliases. *)
 let type_def : Ast.module_member -> _ = function
   | Ast.Def_alias_type { name = n; type_; _ } -> Some (n, Some type_)
   | Ast.Def_abs_type { name = n; _ }
@@ -249,8 +230,8 @@ let add_types def scope members =
       | None -> scope)
     scope members
 
-(** State machines of modules and components, with the translation unit scope
-    [tu_env] inside them and the types of their enclosing scopes. *)
+(* State machines of modules and components, with the translation unit scope
+   [tu_env] inside them and the types of their enclosing scopes. *)
 let rec collect_state_machines tu_env scope members =
   let scope = add_types type_def scope members in
   let inside tu_env scope loc (sm : Ast.def_state_machine) =

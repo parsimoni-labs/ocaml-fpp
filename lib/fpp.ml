@@ -1,8 +1,3 @@
-(** FPP Parser.
-
-    This module provides the main entry point for parsing FPP files using the
-    Menhir-generated parser. *)
-
 module Ast = Ast
 module Check = Check
 module Dot = Dot
@@ -11,8 +6,6 @@ module Gen_ml = Gen_ml
 module Print = Print
 module Noloc = Noloc
 module Model = Model
-
-(** {1 Parse Errors} *)
 
 type error = { msg : string; file : string; line : int; col : int }
 
@@ -24,8 +17,6 @@ let pp_error ppf e = Fmt.pf ppf "%s:%d:%d: %s" e.file e.line e.col e.msg
 let expand tu =
   let tu, _, _ = Expand.run tu in
   tu
-
-(** {1 Parsing} *)
 
 (* Newlines after these tokens make no end-of-line token. *)
 let consumes_newlines_after = function
@@ -205,11 +196,9 @@ let parse_file ?includes filename =
         { lexbuf.Lexing.lex_curr_p with Lexing.pos_fname = filename };
       parse_lexbuf ?includes lexbuf)
 
-(** {1 AST Queries} *)
-
 let unannotate_node (_, node, _) = node.Ast.data
 
-(* Generic recursive collector over module members. *)
+(* The values that [f] finds in [members] and in their modules. *)
 let rec collect f members =
   List.concat_map
     (fun ann ->
