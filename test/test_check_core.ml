@@ -592,6 +592,63 @@ let test_component_qualified_alias_in_module () =
     }
   |}
 
+(* One type spelled in two ways, from the state machine, is one type. *)
+let sm_with ~defs ~action ~signal =
+  Fmt.str
+    {|
+    module M {
+      %s
+      state machine Sm {
+        action a: %s
+        signal s: %s
+        initial enter A
+        state A { on s do { a } }
+      }
+    }
+  |}
+    defs action signal
+
+let test_type_spelled_two_ways () =
+  let struct_p = "struct P { x: U32 }" in
+  expect_no_errors (sm_with ~defs:struct_p ~action:"M.P" ~signal:"P");
+  expect_no_errors (sm_with ~defs:struct_p ~action:"P" ~signal:"M.P");
+  expect_no_errors
+    (sm_with ~defs:"passive component C { struct P { x: U32 } }" ~action:"C.P"
+       ~signal:"M.C.P")
+
+let test_sm_type_spelled_two_ways () =
+  expect_no_errors
+    {|
+    module M {
+      state machine Sm {
+        struct P { y: U32 }
+        action a: Sm.P
+        guard g: M.Sm.P
+        signal s: P
+        initial enter A
+        state A { on s if g do { a } }
+      }
+    }
+  |}
+
+let test_types_with_one_name () =
+  expect_error ~substr:"does not match context type"
+    (sm_with ~defs:"struct P { x: U32 }\n module N { struct P { x: U32 } }"
+       ~action:"N.P" ~signal:"P");
+  expect_error ~substr:"does not match context type"
+    {|
+    module M {
+      struct P { x: U32 }
+      state machine Sm {
+        struct P { y: U32 }
+        action a: M.P
+        signal s: P
+        initial enter A
+        state A { on s do { a } }
+      }
+    }
+  |}
+
 let suite =
   ( "check_core",
     [
@@ -654,4 +711,9 @@ let suite =
         test_component_qualified_alias;
       Alcotest.test_case "component_qualified_alias_in_module" `Quick
         test_component_qualified_alias_in_module;
+      Alcotest.test_case "type_spelled_two_ways" `Quick
+        test_type_spelled_two_ways;
+      Alcotest.test_case "sm_type_spelled_two_ways" `Quick
+        test_sm_type_spelled_two_ways;
+      Alcotest.test_case "types_with_one_name" `Quick test_types_with_one_name;
     ] )
