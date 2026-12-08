@@ -46,6 +46,29 @@ let test_self_referencing_constant () =
     constant a = a
   |}
 
+(* A name in a scope is the definition of that scope that shadows the one
+   outside, and a cycle through it is a cycle. *)
+let test_scoped_cycles () =
+  List.iter
+    (expect_error ~substr:"cycle")
+    [
+      "module M { constant a = b\n constant b = a }";
+      "constant a = 0\n module M { constant a = a }";
+      "struct S { x: U32 }\n module M { struct S { x: S } }";
+      "passive component C { struct S { x: S } }";
+      "state machine M { struct S { x: S }\n initial enter S1\n state S1 }";
+    ]
+
+(* The definition outside a scope that a name of it does not shadow. *)
+let test_scoped_no_cycle () =
+  expect_no_errors
+    {|
+    constant a = 0
+    module M { constant b = a }
+    struct S { x: U32 }
+    passive component C { struct T { x: S } }
+  |}
+
 (* ── Undefined type names ──────────────────────────────────────────── *)
 
 (* [expect_undefined names s] checks that the errors of [s] report each type
@@ -142,4 +165,6 @@ let suite =
       Alcotest.test_case "sm_state_type" `Quick test_sm_state_type;
       Alcotest.test_case "self_referencing_constant" `Quick
         test_self_referencing_constant;
+      Alcotest.test_case "scoped_cycles" `Quick test_scoped_cycles;
+      Alcotest.test_case "scoped_no_cycle" `Quick test_scoped_no_cycle;
     ] )

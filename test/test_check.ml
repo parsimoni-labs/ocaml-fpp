@@ -122,6 +122,10 @@ let expected_error_patterns =
     ("connection_direct/shadowed_instance_error.fpp", [ "port type mismatch" ]);
     ("enum/default_shadowed_error.fpp", [ "enum default" ]);
     ("state_machine/shadowed_state_error.fpp", [ "is not local" ]);
+    (* a relative name finds the definition that shadows the outer one *)
+    ("component/shadowed_type_error.fpp", [ "dependency cycle" ]);
+    ("component_instance_def/shadowed_error.fpp", [ "requires queue size" ]);
+    ("state_machine/types_shadowed_error.fpp", [ "dependency cycle" ]);
   ]
 
 (* ── Check runner ──────────────────────────────────────────────────── *)
