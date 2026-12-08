@@ -37,11 +37,11 @@ let port_instance_id startpos ~absolute (ids, port) =
 
 %token ACTIVE PASSIVE QUEUED
 %token ACTION ARRAY CHOICE COMMAND COMPONENT CONNECTIONS CONSTANT CONTAINER
-%token DEFAULT DEPLOYMENT DICTIONARY DO ELSE ENTER ENTRY ENUM EVENT EXIT EXTERNAL GUARD HEALTH IF
+%token DEFAULT DEPLOYMENT DICTIONARY DO ELSE ENTER ENTRY ENUM EVENT EXIT EXPAND EXTERNAL GUARD HEALTH IF
 %token IMPORT INCLUDE INITIAL INPUT INSTANCE INTERFACE INTERNAL
 %token LOCATE MATCH MODULE OPCODE OUTPUT PACKET PACKETS PARAM PHASE PORT PRIORITY
 %token PRODUCT RECORD RECV REG REQUEST RESP SAVE SEND
-%token SERIAL SET GET SEVERITY SIGNAL SIZE SIZEOF STATE STRUCT SYSTEM TELEMETRY TEXT THROTTLE
+%token SERIAL SET GET SEVERITY SIGNAL SIZE SIZEOF STATE STRUCT SYSTEM TELEMETRY TEMPLATE TEXT THROTTLE
 %token TIME TOPOLOGY TYPE UNMATCHED UPDATE WITH
 %token ASYNC SYNC GUARDED
 %token FATAL WARNING ACTIVITY DIAGNOSTIC HIGH LOW
@@ -798,6 +798,7 @@ loc_spec_kind:
   | INTERFACE { Interface }
   | PORT { Port }
   | STATE MACHINE { State_machine }
+  | TEMPLATE { Template }
   | TOPOLOGY { Topology }
   | TYPE { Type }
 
@@ -807,11 +808,40 @@ spec_loc:
       name = n;
       path = node $startpos s } }
 
+(* ========== Module Templates ========== *)
+
+template_param:
+  | CONSTANT n = ident COLON t = type_name_node
+    { node $startpos (Constant_param { name = n; type_ = t }) }
+  | INSTANCE n = ident COLON i = qual_ident_node
+    { node $startpos (Instance_param { name = n; interface = i }) }
+  | TYPE n = ident { node $startpos (Type_param n) }
+
+template_params_opt:
+  | { [] }
+  | LPAREN ps = annotated_seq(COMMA, template_param) RPAREN { ps }
+
+template_arg:
+  | CONSTANT e = expr_node { node $startpos (Constant_arg e) }
+  | INSTANCE i = qual_ident_node { node $startpos (Instance_arg i) }
+  | TYPE t = type_name_node { node $startpos (Type_arg t) }
+
+template_args_opt:
+  | { [] }
+  | LPAREN args = seq(COMMA, template_arg) RPAREN { args }
+
+module_members:
+  LBRACE ms = annotated_seq(SEMI, module_member) RBRACE { ms }
+
 (* ========== Module Definition ========== *)
 
 module_member:
-  | MODULE n = ident LBRACE ms = annotated_seq(SEMI, module_member) RBRACE
+  | MODULE n = ident ms = module_members
     { node $startpos (Def_module { name = n; members = ms }) }
+  | MODULE TEMPLATE n = ident ps = template_params_opt ms = module_members
+    { node $startpos (Def_module_template { name = n; params = ps; members = ms }) }
+  | EXPAND t = qual_ident_node args = template_args_opt ms = option(module_members)
+    { node $startpos (Spec_template_expand { template = t; args; members = ms }) }
   | c = def_component { node $startpos (Def_component c) }
   | i = def_interface { node $startpos (Def_interface i) }
   | t = def_topology { node $startpos (Def_topology t) }

@@ -25,7 +25,9 @@ let definition = function
   | Ast.Def_module m ->
       Some (m.name, [ `Type; `Value; `Port; `Interface; `Instance ])
   | Ast.Def_system s -> Some (s.name, [ `System ])
-  | Ast.Spec_loc _ | Ast.Spec_include _ -> None
+  | Ast.Def_module_template _ | Ast.Spec_loc _ | Ast.Spec_include _
+  | Ast.Spec_template_expand _ ->
+      None
 
 (** Names that [definition] puts twice in the same space. *)
 let duplicates ~scope definition members =

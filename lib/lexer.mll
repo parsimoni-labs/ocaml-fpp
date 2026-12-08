@@ -33,7 +33,8 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "choice", CHOICE; "command", COMMAND; "component", COMPONENT;
   "connections", CONNECTIONS; "constant", CONSTANT; "container", CONTAINER;
   "default", DEFAULT; "deployment", DEPLOYMENT; "dictionary", DICTIONARY; "do", DO; "else", ELSE; "enter", ENTER; "entry", ENTRY;
-  "enum", ENUM; "event", EVENT; "exit", EXIT; "external", EXTERNAL;
+  "enum", ENUM; "event", EVENT; "exit", EXIT; "expand", EXPAND;
+  "external", EXTERNAL;
   "guard", GUARD; "health", HEALTH; "hook", HOOK;
   "if", IF; "import", IMPORT; "include", INCLUDE; "initial", INITIAL;
   "input", INPUT; "instance", INSTANCE; "interface", INTERFACE;
@@ -46,7 +47,8 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "serial", SERIAL;
   "set", SET; "get", GET; "severity", SEVERITY; "signal", SIGNAL;
   "size", SIZE; "sizeof", SIZEOF; "state", STATE; "struct", STRUCT; "system", SYSTEM;
-  "telemetry", TELEMETRY; "text", TEXT; "throttle", THROTTLE;
+  "telemetry", TELEMETRY; "template", TEMPLATE; "text", TEXT;
+  "throttle", THROTTLE;
   "time", TIME; "topology", TOPOLOGY;
   "type", TYPE; "unmatched", UNMATCHED; "update", UPDATE; "with", WITH;
   "async", ASYNC; "sync", SYNC; "guarded", GUARDED;
@@ -66,7 +68,7 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
 ]
 
 (* Reserved words of the constructs that the grammar does not read. *)
-let unread_keywords = [ "expand"; "implements"; "template" ]
+let unread_keywords = [ "implements" ]
 
 let is_reserved s = Hashtbl.mem keywords s || List.mem s unread_keywords
 

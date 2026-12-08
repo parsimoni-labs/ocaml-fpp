@@ -382,6 +382,18 @@ let interface_member : interface_member -> interface_member = function
 let def_interface (i : def_interface) : def_interface =
   { name = leaf i.name; members = list (ann (node interface_member)) i.members }
 
+let template_param : template_param -> template_param = function
+  | Constant_param p ->
+      Constant_param { name = leaf p.name; type_ = ty p.type_ }
+  | Instance_param p ->
+      Instance_param { name = leaf p.name; interface = qi p.interface }
+  | Type_param n -> Type_param (leaf n)
+
+let template_arg : template_arg -> template_arg = function
+  | Constant_arg e -> Constant_arg (ex e)
+  | Instance_arg q -> Instance_arg (qi q)
+  | Type_arg t -> Type_arg (ty t)
+
 let rec module_member_data : module_member -> module_member = function
   | Def_abs_type d -> Def_abs_type (abs_type d)
   | Def_alias_type d -> Def_alias_type (alias_type d)
@@ -394,6 +406,13 @@ let rec module_member_data : module_member -> module_member = function
   | Def_interface d -> Def_interface (def_interface d)
   | Def_module m ->
       Def_module { name = leaf m.name; members = list module_member m.members }
+  | Def_module_template t ->
+      Def_module_template
+        {
+          name = leaf t.name;
+          params = list (ann (node template_param)) t.params;
+          members = list module_member t.members;
+        }
   | Def_port d -> Def_port (def_port d)
   | Def_state_machine d -> Def_state_machine (def_state_machine d)
   | Def_struct d -> Def_struct (def_struct d)
@@ -401,6 +420,13 @@ let rec module_member_data : module_member -> module_member = function
   | Def_topology d -> Def_topology (def_topology d)
   | Spec_include s -> Spec_include (str s)
   | Spec_loc l -> Spec_loc { l with name = qi l.name; path = str l.path }
+  | Spec_template_expand e ->
+      Spec_template_expand
+        {
+          template = qi e.template;
+          args = list (node template_arg) e.args;
+          members = opt (list module_member) e.members;
+        }
 
 and module_member m = ann (node module_member_data) m
 

@@ -499,6 +499,7 @@ type loc_spec_kind =
   | Interface
   | Port
   | State_machine
+  | Template
   | Topology
   | Type
   | Dictionary_type
@@ -523,6 +524,20 @@ type def_interface = {
 }
 (** Interface definition. *)
 
+(** {1 Module Templates} *)
+
+(** Template parameter. *)
+type template_param =
+  | Constant_param of { name : ident node; type_ : type_name node }
+  | Instance_param of { name : ident node; interface : qual_ident node }
+  | Type_param of ident node
+
+(** Template argument. *)
+type template_arg =
+  | Constant_arg of expr node
+  | Instance_arg of qual_ident node
+  | Type_arg of type_name node
+
 (** {1 Module Definitions} *)
 
 (** Module member (top-level or nested in modules). *)
@@ -536,6 +551,7 @@ type module_member =
   | Def_enum of def_enum
   | Def_interface of def_interface
   | Def_module of def_module
+  | Def_module_template of def_module_template
   | Def_port of def_port
   | Def_state_machine of def_state_machine
   | Def_struct of def_struct
@@ -543,6 +559,21 @@ type module_member =
   | Def_topology of def_topology
   | Spec_include of string node
   | Spec_loc of spec_loc
+  | Spec_template_expand of spec_template_expand
+
+and def_module_template = {
+  name : ident node;
+  params : template_param node annotated list;
+  members : module_member node annotated list;
+}
+(** Module template definition. *)
+
+and spec_template_expand = {
+  template : qual_ident node;
+  args : template_arg node list;
+  members : module_member node annotated list option;
+}
+(** Template expansion specifier. *)
 
 and def_module = {
   name : ident node;

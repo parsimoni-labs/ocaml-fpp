@@ -194,16 +194,10 @@ let block ?(sep = nl) pp ind ppf = function
 let members pp = block ~sep:blank (annotated pp)
 let items pp = block (annotated pp)
 
-(* Formal parameters stay on one line unless one of them is annotated. *)
-let formal_params ind ppf = function
+(* Parameters stay on one line unless one of them is annotated. *)
+let params param ind ppf = function
   | [] -> ()
   | ps ->
-      let param _ ppf (p : formal_param node) =
-        let p = p.data in
-        Fmt.pf ppf "%s%a: %a"
-          (match p.kind with Value -> "" | Ref -> "ref ")
-          id p.name ty p.type_
-      in
       if List.for_all (fun (pre, _, post) -> pre = [] && post = []) ps then
         Fmt.pf ppf "(%a)"
           (Fmt.list ~sep:comma (fun ppf (_, p, _) -> param 0 ppf p))
@@ -215,6 +209,13 @@ let formal_params ind ppf = function
         nl ind ppf ();
         Fmt.string ppf ")"
       end
+
+let formal_params =
+  params (fun _ ppf (p : formal_param node) ->
+      let p = p.data in
+      Fmt.pf ppf "%s%a: %a"
+        (match p.kind with Value -> "" | Ref -> "ref ")
+        id p.name ty p.type_)
 
 (* {1 Type definitions} *)
 
@@ -558,6 +559,7 @@ let loc_kind : loc_spec_kind -> string = function
   | Interface -> "interface"
   | Port -> "port"
   | State_machine -> "state machine"
+  | Template -> "template"
   | Topology -> "topology"
   | Type -> "type"
   | Dictionary_type -> "dictionary type"
@@ -570,6 +572,24 @@ let def_interface ind ppf (i : def_interface) =
     | Import q -> Fmt.pf ppf "import %a" qi q
   in
   Fmt.pf ppf "interface %a %a" id i.name (members member ind) i.members
+
+let template_params =
+  params (fun _ ppf (p : template_param node) ->
+      match p.data with
+      | Constant_param p -> Fmt.pf ppf "constant %a: %a" id p.name ty p.type_
+      | Instance_param p ->
+          Fmt.pf ppf "instance %a: %a" id p.name qi p.interface
+      | Type_param n -> Fmt.pf ppf "type %a" id n)
+
+let template_arg ppf (a : template_arg node) =
+  match a.data with
+  | Constant_arg e -> Fmt.pf ppf "constant %a" pp_expr_node e
+  | Instance_arg q -> Fmt.pf ppf "instance %a" qi q
+  | Type_arg t -> Fmt.pf ppf "type %a" ty t
+
+let template_args ppf = function
+  | [] -> ()
+  | args -> Fmt.pf ppf "(%a)" (Fmt.list ~sep:comma template_arg) args
 
 let rec module_member_node ind ppf (m : module_member node) =
   match m.data with
@@ -585,6 +605,11 @@ let rec module_member_node ind ppf (m : module_member node) =
       Fmt.pf ppf "module %a %a" id d.name
         (members module_member_node ind)
         d.members
+  | Def_module_template d ->
+      Fmt.pf ppf "module template %a%a %a" id d.name (template_params ind)
+        d.params
+        (members module_member_node ind)
+        d.members
   | Def_port d -> def_port ind ppf d
   | Def_state_machine d -> def_state_machine ind ppf d
   | Def_struct d -> def_struct ind ppf d
@@ -593,6 +618,11 @@ let rec module_member_node ind ppf (m : module_member node) =
   | Spec_include s -> Fmt.pf ppf "include %a" sl s
   | Spec_loc l ->
       Fmt.pf ppf "locate %s %a at %a" (loc_kind l.kind) qi l.name sl l.path
+  | Spec_template_expand e -> (
+      Fmt.pf ppf "expand %a%a" qi e.template template_args e.args;
+      match e.members with
+      | None -> ()
+      | Some ms -> Fmt.pf ppf " %a" (members module_member_node ind) ms)
 
 (* {1 Entry points} *)
 

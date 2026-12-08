@@ -216,7 +216,9 @@ let rec build_env ~path members =
       | Ast.Def_interface i ->
           let env = add Interface i.name env in
           { env with interfaces = SMap.add i.name.data i env.interfaces }
-      | Ast.Def_system _ | Ast.Spec_loc _ | Ast.Spec_include _ -> env)
+      | Ast.Def_module_template _ | Ast.Def_system _ | Ast.Spec_loc _
+      | Ast.Spec_include _ | Ast.Spec_template_expand _ ->
+          env)
     empty_tu_env members
 
 (* A state machine with a body also defines the enum of its states. *)
