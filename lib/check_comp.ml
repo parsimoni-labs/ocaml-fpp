@@ -668,7 +668,10 @@ let check_member ~scope tu_env (comp : Ast.def_component) comp_types
   | Ast.Spec_command cmd -> check_command_spec ~scope tu_env comp cmd
   | Ast.Spec_event ev -> check_event_spec ~scope tu_env ev
   | Ast.Spec_param p -> (
-      (match p.id with
+      (match p.default with
+        | Some e -> check_converts ~scope tu_env e p.type_
+        | None -> [])
+      @ (match p.id with
         | Some e -> check_nonneg_id ~scope tu_env e "parameter ID"
         | None -> [])
       @ (match p.set_opcode with
@@ -709,7 +712,7 @@ let check_member ~scope tu_env (comp : Ast.def_component) comp_types
         | None -> [])
       @
       match c.default_priority with
-      | Some e -> check_numeric_expr ~scope tu_env e "container priority"
+      | Some e -> check_nonneg_id ~scope tu_env e "container priority"
       | None -> [])
   | Ast.Spec_record r -> (
       match r.id with
