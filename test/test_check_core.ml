@@ -485,6 +485,82 @@ let test_module_alias_shadowed_in_sm () =
     }
   |}
 
+let test_qualified_alias () =
+  expect_no_errors
+    {|
+    module M {
+      type T = U32
+      state machine S {
+        action a: M.T
+        signal s: U32
+        initial enter A
+        state A { on s do { a } }
+      }
+    }
+  |}
+
+let test_qualified_alias_nested () =
+  expect_no_errors
+    {|
+    module M {
+      type T = U32
+      module N {
+        type V = M.T
+        passive component C {
+          state machine S {
+            action a: M.T
+            guard g: V
+            signal s: U32
+            initial enter A
+            state A { on s if g do { a } }
+          }
+        }
+      }
+    }
+  |}
+
+let test_qualified_undefined () =
+  expect_error ~substr:"M.X"
+    {|
+    module M {
+      type T = U32
+      state machine S {
+        action a: M.X
+        signal s: U32
+        initial enter A
+        state A { on s do { a } }
+      }
+    }
+  |}
+
+let test_qualified_mismatch () =
+  expect_error ~substr:"does not match context type"
+    {|
+    module M {
+      type T = U32
+      state machine S {
+        action a: M.T
+        signal s: F32
+        initial enter A
+        state A { on s do { a } }
+      }
+    }
+  |}
+
+let test_qualified_not_a_type () =
+  expect_error ~substr:"'M.K' is a constant, not a type"
+    {|
+    module M {
+      constant K = 1
+      state machine S {
+        action a: M.K
+        signal s: M.K
+        initial enter A
+        state A { on s do { a } }
+      }
+    }
+  |}
+
 let suite =
   ( "check_core",
     [
@@ -537,4 +613,10 @@ let suite =
         test_module_alias_shadowed;
       Alcotest.test_case "module_alias_shadowed_in_sm" `Quick
         test_module_alias_shadowed_in_sm;
+      Alcotest.test_case "qualified_alias" `Quick test_qualified_alias;
+      Alcotest.test_case "qualified_alias_nested" `Quick
+        test_qualified_alias_nested;
+      Alcotest.test_case "qualified_undefined" `Quick test_qualified_undefined;
+      Alcotest.test_case "qualified_mismatch" `Quick test_qualified_mismatch;
+      Alcotest.test_case "qualified_not_a_type" `Quick test_qualified_not_a_type;
     ] )
