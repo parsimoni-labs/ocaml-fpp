@@ -42,6 +42,30 @@ let test_dup_choice () =
     }
   |}
 
+(* Spec: states and choices reside in the same name group. *)
+let test_dup_state_choice () =
+  expect_error ~substr:"duplicate choice 'S'"
+    {|
+    state machine M {
+      guard g
+      initial enter S
+      state S
+      choice S { if g enter S else enter S }
+    }
+  |};
+  expect_error ~substr:"duplicate state 'T'"
+    {|
+    state machine M {
+      guard g
+      initial enter S
+      state S {
+        initial enter T
+        choice T { if g enter T else enter T }
+        state T
+      }
+    }
+  |}
+
 let test_dup_constant () =
   expect_error ~substr:"duplicate constant"
     {|
@@ -727,6 +751,7 @@ let suite =
       Alcotest.test_case "dup_signal" `Quick test_dup_signal;
       Alcotest.test_case "dup_state" `Quick test_dup_state;
       Alcotest.test_case "dup_choice" `Quick test_dup_choice;
+      Alcotest.test_case "dup_state_choice" `Quick test_dup_state_choice;
       Alcotest.test_case "dup_state_enum" `Quick test_dup_state_enum;
       Alcotest.test_case "dup_constant" `Quick test_dup_constant;
       Alcotest.test_case "no_dup_ok" `Quick test_no_dup_ok;
