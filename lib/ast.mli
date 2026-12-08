@@ -538,9 +538,11 @@ type topology_member =
 type def_topology = {
   deployment : bool;
   name : ident node;
+  implements : qual_ident node list;
   members : topology_member node annotated list;
 }
-(** The type for topology definitions. *)
+(** The type for topology definitions. [implements] is the interfaces that the
+    topology implements. *)
 
 type def_system = { name : ident node; topology : qual_ident node }
 (** The type for system definitions, [system S: T]. *)

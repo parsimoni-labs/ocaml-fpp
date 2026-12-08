@@ -508,7 +508,11 @@ let def_topology r inner (t : def_topology) =
           Some renamed)
     | _ -> Some renamed
   in
-  { t with members = List.filter_map rename t.members }
+  {
+    t with
+    implements = List.map (qi r inner Interface) t.implements;
+    members = List.filter_map rename t.members;
+  }
 
 let def_interface r inner (i : def_interface) =
   let member : interface_member -> interface_member = function

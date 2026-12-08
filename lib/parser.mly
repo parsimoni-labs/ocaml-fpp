@@ -38,7 +38,7 @@ let port_instance_id startpos ~absolute (ids, port) =
 %token ACTIVE PASSIVE QUEUED
 %token ACTION ARRAY CHOICE COMMAND COMPONENT CONNECTIONS CONSTANT CONTAINER
 %token DEFAULT DEPLOYMENT DICTIONARY DO ELSE ENTER ENTRY ENUM EVENT EXIT EXPAND EXTERNAL GUARD HEALTH IF
-%token IMPORT INCLUDE INITIAL INPUT INSTANCE INTERFACE INTERNAL
+%token IMPLEMENTS IMPORT INCLUDE INITIAL INPUT INSTANCE INTERFACE INTERNAL
 %token LOCATE MATCH MODULE OPCODE OUTPUT PACKET PACKETS PARAM PHASE PORT PRIORITY
 %token PRODUCT RECORD RECV REG REQUEST RESP SAVE SEND
 %token SERIAL SET GET SEVERITY SIGNAL SIZE SIZEOF STATE STRUCT SYSTEM TELEMETRY TEMPLATE TEXT THROTTLE
@@ -782,9 +782,14 @@ topo_member:
   | p = spec_tlm_packet_set { node $startpos (Tlm_packet_set p) }
   | PORT n = ident EQUALS p = port_instance_id { node $startpos (Port { name = n; port = p } : topology_member) }
 
+implements:
+  | { [] }
+  | IMPLEMENTS is = seq(COMMA, qual_ident_node) { is }
+
 def_topology:
-  d = boption(DEPLOYMENT) TOPOLOGY n = ident LBRACE ms = annotated_seq(SEMI, topo_member) RBRACE
-  { { deployment = d; name = n; members = ms } }
+  d = boption(DEPLOYMENT) TOPOLOGY n = ident is = implements
+  LBRACE ms = annotated_seq(SEMI, topo_member) RBRACE
+  { { deployment = d; name = n; implements = is; members = ms } }
 
 def_system:
   SYSTEM n = ident COLON t = qual_ident_node

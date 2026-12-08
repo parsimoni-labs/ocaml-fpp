@@ -373,7 +373,12 @@ let topology_member : topology_member -> topology_member = function
 let topology_members ms = list (ann (node topology_member)) ms
 
 let def_topology (t : def_topology) =
-  { t with name = leaf t.name; members = topology_members t.members }
+  {
+    t with
+    name = leaf t.name;
+    implements = List.map qi t.implements;
+    members = topology_members t.members;
+  }
 
 let interface_member : interface_member -> interface_member = function
   | Port_instance p -> Port_instance (port_instance p)

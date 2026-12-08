@@ -36,7 +36,8 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "enum", ENUM; "event", EVENT; "exit", EXIT; "expand", EXPAND;
   "external", EXTERNAL;
   "guard", GUARD; "health", HEALTH; "hook", HOOK;
-  "if", IF; "import", IMPORT; "include", INCLUDE; "initial", INITIAL;
+  "if", IF; "implements", IMPLEMENTS; "import", IMPORT; "include", INCLUDE;
+  "initial", INITIAL;
   "input", INPUT; "instance", INSTANCE; "interface", INTERFACE;
   "internal", INTERNAL; "locate", LOCATE; "match", MATCH; "module", MODULE;
   "opcode", OPCODE; "output", OUTPUT; "packet", PACKET; "packets", PACKETS;
@@ -67,17 +68,12 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "bool", PRIM_TYPE "bool"; "string", STRING_KW;
 ]
 
-(* Reserved words of the constructs that the grammar does not read. *)
-let unread_keywords = [ "implements" ]
+let is_reserved s = Hashtbl.mem keywords s
 
-let is_reserved s = Hashtbl.mem keywords s || List.mem s unread_keywords
-
-let lookup_ident lexbuf s =
+let lookup_ident s =
   (* $identifier escapes keywords: $port is the identifier "port" *)
   if String.length s > 0 && s.[0] = '$' then
     IDENT (String.sub s 1 (String.length s - 1))
-  else if List.mem s unread_keywords then
-    error lexbuf (Printf.sprintf "reserved word: %s" s)
   else
     try Hashtbl.find keywords s with Not_found -> IDENT s
 }
@@ -122,7 +118,7 @@ rule token = parse
   | '"'         { Buffer.clear string_buf; string_literal lexbuf; STRING (Buffer.contents string_buf) }
   | float_lit as f { FLOAT f }
   | int_lit as i   { INT i }
-  | ident as id    { lookup_ident lexbuf id }
+  | ident as id    { lookup_ident id }
   | eof         { EOF }
   | _ as c      { error lexbuf (Printf.sprintf "unexpected character: %c" c) }
 

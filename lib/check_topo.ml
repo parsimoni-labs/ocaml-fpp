@@ -1295,6 +1295,84 @@ let check_sync_cycles ~scope tu_env topo_instances members =
       warning ~sm_name:scope loc ("synchronous port cycle: " ^ cycle_str))
     cycles
 
+(* ── Implemented interfaces ─────────────────────────────────────────── *)
+
+(* What an interface fixes of a port instance: its kind, type and size. *)
+type signature =
+  | General_port of Ast.general_port_kind * string option * int option
+  | Special_port of Ast.special_port_kind * Ast.special_input_kind option
+
+let signature tu_env : Ast.spec_port_instance -> signature = function
+  | General g ->
+      let size =
+        match g.size with
+        | None -> Some 1
+        | Some e -> (
+            match eval_expr ~scope:"" tu_env e with
+            | Int n, _ -> Some n
+            | _ -> None)
+      in
+      let port_type (q : Ast.qual_ident Ast.node) =
+        Ast.string_of_qual_ident q.data
+      in
+      General_port (g.kind, Option.map port_type g.port, size)
+  | Special s -> Special_port (s.kind, s.input_kind)
+
+let port_instance_name : Ast.spec_port_instance -> string = function
+  | General g -> g.name.data
+  | Special s -> s.name.data
+
+let port_instance (comp : Ast.def_component) name =
+  List.find_map
+    (fun ann ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Spec_port_instance p when port_instance_name p = name -> Some p
+      | _ -> None)
+    comp.members
+
+(* Each interface that the topology [x] implements is in scope at [tu_env], and
+   each of its ports is a port of [x] with the same signature. *)
+let check_implements ~scope tu_env (x : Topology.t) =
+  let ports =
+    List.filter_map
+      (fun (_, (m : Ast.topology_member Ast.node), _) ->
+        match m.data with
+        | Ast.Port p ->
+            let pid = p.port.data in
+            let instance = Ast.string_of_qual_ident pid.component.data in
+            Option.bind (resolve_instance_comp x.env instance) (fun comp ->
+                Option.map
+                  (fun i -> (p.name.data, signature x.env i))
+                  (port_instance comp pid.port.data))
+        | _ -> None)
+      x.own
+  in
+  let missing (q : Ast.qual_ident Ast.node) ((loc : Ast.loc), p) =
+    let name = port_instance_name p in
+    let problem =
+      match List.assoc_opt name ports with
+      | None -> Some "is missing"
+      | Some s when s <> signature tu_env p ->
+          Some "does not match its definition in the interface"
+      | Some _ -> None
+    in
+    Option.map
+      (fun problem ->
+        errorf ~sm_name:scope q.loc
+          "topology '%s' does not implement interface '%s': port '%s' %s \
+           (defined at %s:%d:%d)"
+          x.full_name
+          (Ast.string_of_qual_ident q.data)
+          name problem loc.file loc.line loc.col)
+      problem
+  in
+  List.concat_map
+    (fun q ->
+      match check_symbol_as_interface ~scope tu_env q with
+      | [] -> List.filter_map (missing q) (Topology.interface_ports tu_env q)
+      | diags -> diags)
+    x.topo.implements
+
 (* ── Topology orchestrator ─────────────────────────────────────────── *)
 
 (** Run a check on all the members of a topology, without what it already says
@@ -1319,6 +1397,7 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
   let whole = whole_topology x in
   let core =
     check_member_refs ~scope env topo.members
+    @ check_implements ~scope env x
     @ check_duplicate_topo_instances ~scope topo.members
     @ check_duplicate_patterns ~scope x.own
     @ check_duplicate_topo_imports ~scope topo.members

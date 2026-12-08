@@ -103,8 +103,7 @@ deployment sequence of [doc/DeploySequence.fpp](doc/DeploySequence.fpp):
 
 The parser is written with Menhir, with no conflicts. It accepts the valid
 files imported from the upstream test suite under `test/upstream`, except
-those using syntax that it lacks: `implements` in a topology and the
-location of a system.
+those using syntax that it lacks: the location of a system.
 
 The checker runs on the `fpp-check` tests of the nasa/fpp commit named in
 `test/upstream/fpp-check/COMMIT`, which `scripts/sync_upstream.ml`

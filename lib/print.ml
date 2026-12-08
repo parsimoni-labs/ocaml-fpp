@@ -555,9 +555,12 @@ let topology_member_node ind ppf (m : topology_member node) =
   | Top_import q -> Fmt.pf ppf "import %a" qi q
 
 let def_topology ind ppf (t : def_topology) =
-  Fmt.pf ppf "%stopology %a %a"
+  Fmt.pf ppf "%stopology %a %a%a"
     (if t.deployment then "deployment " else "")
     id t.name
+    (fun ppf -> function
+      | [] -> () | is -> Fmt.pf ppf "implements %a " (Fmt.list ~sep:comma qi) is)
+    t.implements
     (members topology_member_node ind)
     t.members
 

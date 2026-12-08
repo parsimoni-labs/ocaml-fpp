@@ -483,6 +483,7 @@ type topology_member =
 type def_topology = {
   deployment : bool;
   name : ident node;
+  implements : qual_ident node list;
   members : topology_member node annotated list;
 }
 (** Topology definition. *)
