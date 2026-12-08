@@ -572,17 +572,18 @@ let same_type ~tu_env (a : Ast.type_name) (b : Ast.type_name) =
   | Ast.Qual a, Ast.Qual b -> String.equal (full_name a) (full_name b)
   | _ -> equal_type_name a b
 
-(* Whether a value of type [a] can be passed where [b] is expected. *)
+(* Whether data of type [a] can be passed where [b] is expected, as fpp-check
+   decides it for state machines: [a] and [b] are the same type or, once
+   aliases are followed, two string types or two numeric types where [b]
+   widens [a]. An alias is not the type that it names. *)
 let converts ~tu_env a b =
-  equal_type_name a b
-  ||
-  let a = Check_tu_env.resolve_alias tu_env a
-  and b = Check_tu_env.resolve_alias tu_env b in
   same_type ~tu_env a b
   ||
-  match (a, b) with
+  match
+    (Check_tu_env.resolve_alias tu_env a, Check_tu_env.resolve_alias tu_env b)
+  with
   | Ast.String _, Ast.String _ -> true
-  | _ -> (
+  | a, b -> (
       match (numeric a, numeric b) with
       | Some (ka, wa), Some (kb, wb) -> ka = kb && wa <= wb
       | _ -> false)
