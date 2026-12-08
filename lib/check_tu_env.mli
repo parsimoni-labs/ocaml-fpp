@@ -26,6 +26,15 @@ val string_of_symbol_kind : symbol_kind -> string
 type symbol = { kind : symbol_kind; loc : Ast.loc; full_name : string }
 (** A definition. [full_name] is its name qualified by all its modules. *)
 
+(** The type for the definitions of types. *)
+type type_def =
+  | Abstract_def
+  | Alias_def of Ast.type_name Ast.node  (** The type that it aliases. *)
+  | Array_def of Ast.def_array
+  | Enum_def of Ast.def_enum
+  | Struct_def of Ast.def_struct
+  | States_def  (** The enum of the states of a state machine. *)
+
 type tu_env = {
   symbols : symbol list Check_env.SMap.t;
       (** The definitions of each name, innermost first. Definitions of
@@ -39,7 +48,7 @@ type tu_env = {
   instances : Ast.def_component_instance Check_env.SMap.t;
   state_machines : Ast.def_state_machine Check_env.SMap.t;
   constants : Ast.def_constant Check_env.SMap.t;
-  types : (symbol_kind * Ast.loc) Check_env.SMap.t;
+  types : type_def Check_env.SMap.t;  (** The definitions of the types. *)
   alias_targets : Ast.type_name Ast.node Check_env.SMap.t;
   enums : Ast.def_enum Check_env.SMap.t;
   root : tu_env option;
@@ -195,6 +204,15 @@ val check_array_expr :
   scope:string -> tu_env -> Ast.expr Ast.node -> Check_env.diagnostic list
 (** [check_array_expr ~scope env e] validates an array/struct literal
     expression. *)
+
+val check_default :
+  scope:string ->
+  tu_env ->
+  type_def ->
+  Ast.expr Ast.node ->
+  Check_env.diagnostic list
+(** [check_default ~scope env def e] checks that the value of [e] converts to
+    the type that [def] defines in [env], as its default. *)
 
 val check_struct_expr_dupes :
   scope:string -> Ast.expr Ast.node -> Check_env.diagnostic list

@@ -34,6 +34,14 @@ let string_of_symbol_kind = function
 
 type symbol = { kind : symbol_kind; loc : Ast.loc; full_name : string }
 
+type type_def =
+  | Abstract_def
+  | Alias_def of Ast.type_name Ast.node
+  | Array_def of Ast.def_array
+  | Enum_def of Ast.def_enum
+  | Struct_def of Ast.def_struct
+  | States_def
+
 type tu_env = {
   symbols : symbol list SMap.t;
   modules : tu_env SMap.t;
@@ -44,7 +52,7 @@ type tu_env = {
   instances : Ast.def_component_instance SMap.t;
   state_machines : Ast.def_state_machine SMap.t;
   constants : Ast.def_constant SMap.t;
-  types : (symbol_kind * Ast.loc) SMap.t;
+  types : type_def SMap.t;
   alias_targets : Ast.type_name Ast.node SMap.t;
   enums : Ast.def_enum SMap.t;
   root : tu_env option;
@@ -102,9 +110,9 @@ let add_symbol ~path kind (id : Ast.ident Ast.node) env =
   let prev = Option.value ~default:[] (SMap.find_opt id.data env.symbols) in
   { env with symbols = SMap.add id.data (s :: prev) env.symbols }
 
-let add_type_symbol ~path (id : Ast.ident Ast.node) env =
+let add_type_symbol ~path def (id : Ast.ident Ast.node) env =
   let env = add_symbol ~path Type id env in
-  { env with types = SMap.add id.data (Type, id.loc) env.types }
+  { env with types = SMap.add id.data def env.types }
 
 (** [defs def members] is the definitions that [def] finds in [members]. *)
 let defs def members =
@@ -173,16 +181,16 @@ let rec build_env ~path members =
     (fun env ann ->
       let add = add_symbol ~path and add_type = add_type_symbol ~path in
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_abs_type t -> add_type t.name env
+      | Ast.Def_abs_type t -> add_type Abstract_def t.name env
       | Ast.Def_alias_type t ->
-          let env = add_type t.name env in
+          let env = add_type (Alias_def t.type_) t.name env in
           let alias_targets = SMap.add t.name.data t.type_ env.alias_targets in
           { env with alias_targets }
-      | Ast.Def_array a -> add_type a.name env
+      | Ast.Def_array a -> add_type (Array_def a) a.name env
       | Ast.Def_enum e ->
-          let env = add_type e.name env in
+          let env = add_type (Enum_def e) e.name env in
           { env with enums = SMap.add e.name.data e env.enums }
-      | Ast.Def_struct s -> add_type s.name env
+      | Ast.Def_struct s -> add_type (Struct_def s) s.name env
       | Ast.Def_constant c ->
           let env = add Constant c.name env in
           { env with constants = SMap.add c.name.data c env.constants }
@@ -218,7 +226,7 @@ and sm_scope ~path (sm : Ast.def_state_machine) =
   | Some members ->
       let path = path ^ sm.name.data ^ "." in
       build_env ~path (defs state_machine_def members)
-      |> add_type_symbol ~path { sm.name with data = "State" }
+      |> add_type_symbol ~path States_def { sm.name with data = "State" }
 
 let build_tu_env members = build_env ~path:"" (merge_modules members)
 
@@ -844,6 +852,82 @@ let check_common_types ~scope tu_env (e : Ast.expr Ast.node) =
     | Ast.Literal _ | Ast.Ident _ | Ast.Absolute_ident _ | Ast.Sizeof _ -> []
   in
   walk e
+
+(* Whether a value of type [t] converts to the type [tn] in [env]. A value
+   or a type that does not tell, such as an enum or an abstract type,
+   converts. *)
+let rec converts ~visited env t (tn : Ast.type_name) =
+  match (t, tn) with
+  | Any, _ -> true
+  | (Integer | F64), (Ast.Int _ | Ast.Float _) -> true
+  | Bool_type, Ast.Bool -> true
+  | String_type, Ast.String _ -> true
+  | _, Ast.Qual qi -> (
+      match find env (fun env -> env.types) qi.data with
+      | Some (env, def) -> converts_def ~visited env t def
+      | None -> true)
+  | _ -> false
+
+(* Whether a value of type [t] converts to the type that [def] defines in
+   [env]. A member of a struct converts to its type, whatever its size. *)
+and converts_def ~visited env t = function
+  | Alias_def target ->
+      List.memq target visited
+      || converts ~visited:(target :: visited) env t target.data
+  | Array_def a -> (
+      let size =
+        match eval_expr ~scope:"" env a.size with
+        | Int n, _ -> Some n
+        | _ -> None
+      in
+      match t with
+      | Array_type (n, t) ->
+          Option.fold ~none:true ~some:(( = ) n) size
+          && converts ~visited env t a.elt_type.data
+      | Struct_type _ -> false
+      | _ -> converts ~visited env t a.elt_type.data)
+  | Struct_def s -> (
+      let members =
+        List.map
+          (fun ann : Ast.struct_type_member -> (Ast.unannotate ann).Ast.data)
+          s.members
+      in
+      let member name =
+        List.find_opt
+          (fun (m : Ast.struct_type_member) -> m.name.data = name)
+          members
+      in
+      match t with
+      | Struct_type ms ->
+          List.for_all
+            (fun (name, t) ->
+              match member name with
+              | Some m -> converts ~visited env t m.type_.data
+              | None -> false)
+            ms
+      | Array_type _ -> false
+      | _ ->
+          List.for_all
+            (fun (m : Ast.struct_type_member) ->
+              converts ~visited env t m.type_.data)
+            members)
+  | Abstract_def | Enum_def _ | States_def -> true
+
+let check_default ~scope env def (e : Ast.expr Ast.node) =
+  let t = value_type (fst (eval_expr ~scope env e)) in
+  if converts_def ~visited:[] env t def then []
+  else
+    let what =
+      match def with
+      | Array_def a -> "array " ^ a.name.data
+      | Struct_def s -> "struct " ^ s.name.data
+      | Enum_def e -> "enum " ^ e.name.data
+      | Abstract_def | Alias_def _ | States_def -> "its type"
+    in
+    [
+      error ~sm_name:scope e.loc
+        (Fmt.str "cannot convert %a to %s" pp_value_type t what);
+    ]
 
 let check_array_expr ~scope tu_env (e : Ast.expr Ast.node) =
   let _, diags = eval_expr ~scope tu_env e in

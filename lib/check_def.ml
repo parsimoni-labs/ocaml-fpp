@@ -405,7 +405,7 @@ let check_format_against_type ~scope tu_env fmt_opt type_node desc =
 let check_array_default ~scope tu_env (a : Ast.def_array) size_val =
   match a.default with
   | None -> []
-  | Some def ->
+  | Some def -> (
       let dv, _ = eval_expr ~scope tu_env def in
       let elt_is_string =
         match a.elt_type.data with Ast.String _ -> true | _ -> false
@@ -437,7 +437,9 @@ let check_array_default ~scope tu_env (a : Ast.def_array) size_val =
             else []
         | _ -> []
       in
-      type_diags @ size_diags
+      match type_diags @ size_diags with
+      | [] -> check_default ~scope tu_env (Array_def a) def
+      | diags -> diags)
 
 let check_array_def ~scope tu_env (a : Ast.def_array) =
   let diags = ref [] in
@@ -693,7 +695,12 @@ let check_struct_def ~scope tu_env (s : Ast.def_struct) =
         | _ -> [])
     | None -> []
   in
-  member_diags @ default_diags
+  let conversion_diags =
+    match (s.default, default_diags) with
+    | Some e, [] -> check_default ~scope tu_env (Struct_def s) e
+    | _ -> []
+  in
+  member_diags @ default_diags @ conversion_diags
 
 (* ── Type alias checks ───────────────────────────────────────────── *)
 
