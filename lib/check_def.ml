@@ -527,25 +527,17 @@ let check_enum_duplicate_values ~scope tu_env (e : Ast.def_enum) =
   (values, List.rev !diags)
 
 let check_enum_mixed_values ~scope ~loc (e : Ast.def_enum) =
-  let has_explicit = ref false in
-  List.concat_map
-    (fun ann ->
-      let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-      match c.value with
-      | Some _ ->
-          has_explicit := true;
-          []
-      | None ->
-          if !has_explicit then
-            [
-              error ~sm_name:scope loc
-                (Fmt.str
-                   "enum constant '%s' must have explicit value after explicit \
-                    constant"
-                   c.name.data);
-            ]
-          else [])
-    e.constants
+  let explicit ann =
+    let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
+    Option.is_some c.value
+  in
+  if List.exists explicit e.constants && not (List.for_all explicit e.constants)
+  then
+    [
+      error ~sm_name:scope loc
+        "enum constants must be all explicit or all implied";
+    ]
+  else []
 
 (* The type of the value [v], as fpp-check spells it. *)
 let string_of_value_type = function
