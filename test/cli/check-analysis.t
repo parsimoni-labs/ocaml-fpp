@@ -22,7 +22,7 @@ Duplicate action name
   $ ofpp check dup_action.fpp
   ! dup_action.fpp:3:10: warning in SM 'M': unused action 'a'
   ✗ dup_action.fpp:3:3: error in SM 'M': redefinition of symbol 'a' (previous definition at dup_action.fpp:2:3)
-  ✗ dup_action.fpp:1:1: error in SM 'M': state machine has no initial transition
+  ✗ dup_action.fpp:1:1: error in SM 'M': state machine must have initial transition
   
   ✗ 1/1 file failed
   [1]
@@ -37,7 +37,7 @@ Missing initial transition
   > }
   > EOF
   $ ofpp check no_init.fpp
-  ✗ no_init.fpp:1:1: error in SM 'M': state machine has no initial transition
+  ✗ no_init.fpp:1:1: error in SM 'M': state machine must have initial transition
   ✗ no_init.fpp:2:3: error in SM 'M': unreachable state 'S'
   
   ✗ 1/1 file failed
@@ -56,7 +56,7 @@ Multiple initial transitions
   > }
   > EOF
   $ ofpp check multi_init.fpp
-  ✗ multi_init.fpp:1:1: error in SM 'M': state machine has multiple initial transitions
+  ✗ multi_init.fpp:1:1: error in SM 'M': state machine has 2 initial transitions; only one is allowed
   
   ✗ 1/1 file failed
   [1]
@@ -177,7 +177,7 @@ Empty state machine body requires initial
   > state machine M { }
   > EOF
   $ ofpp check empty.fpp
-  ✗ empty.fpp:1:1: error in SM 'M': state machine has no initial transition
+  ✗ empty.fpp:1:1: error in SM 'M': state machine must have initial transition
   
   ✗ 1/1 file failed
   [1]
@@ -191,7 +191,7 @@ Mix of valid and failing files
   ✗ dup_action.fpp:1:1: error in SM '<tu>': redefinition of symbol 'M' (previous definition at ok.fpp:1:1)
   ✗ external.fpp:1:1: error in SM '<tu>': redefinition of symbol 'M' (previous definition at ok.fpp:1:1)
   ✗ dup_action.fpp:3:3: error in SM 'M': redefinition of symbol 'a' (previous definition at dup_action.fpp:2:3)
-  ✗ dup_action.fpp:1:1: error in SM 'M': state machine has no initial transition
+  ✗ dup_action.fpp:1:1: error in SM 'M': state machine must have initial transition
   
   ✗ 2/3 files failed
   [1]

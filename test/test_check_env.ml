@@ -9,7 +9,7 @@ open Test_helpers
 let test_external_sm () = expect_no_errors {| state machine M |}
 
 let test_empty_body () =
-  expect_error ~substr:"no initial transition" {| state machine M { } |}
+  expect_error ~substr:"must have initial transition" {| state machine M { } |}
 
 let test_env_collects_all_kinds () =
   expect_no_errors
