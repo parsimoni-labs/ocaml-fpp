@@ -31,6 +31,8 @@ type tu_env = {
       (** The definitions of each name, innermost first. Definitions of
           different kinds can share a name. *)
   modules : tu_env Check_env.SMap.t;
+      (** The scopes of the modules and of the components, which define types
+          and constants too. *)
   components : Ast.def_component Check_env.SMap.t;
   port_defs : Ast.def_port Check_env.SMap.t;
   interfaces : Ast.def_interface Check_env.SMap.t;

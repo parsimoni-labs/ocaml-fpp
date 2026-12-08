@@ -104,6 +104,24 @@ let add_type_symbol ~path (id : Ast.ident Ast.node) env =
   let env = add_symbol ~path Type id env in
   { env with types = SMap.add id.data (Type, id.loc) env.types }
 
+(** The definitions of the component [c], as members of its scope. *)
+let component_defs (c : Ast.def_component) =
+  List.filter_map
+    (fun (pre, (n : Ast.component_member Ast.node), post) ->
+      let def : Ast.module_member option =
+        match n.data with
+        | Def_abs_type t -> Some (Def_abs_type t)
+        | Def_alias_type t -> Some (Def_alias_type t)
+        | Def_array a -> Some (Def_array a)
+        | Def_constant c -> Some (Def_constant c)
+        | Def_enum e -> Some (Def_enum e)
+        | Def_state_machine sm -> Some (Def_state_machine sm)
+        | Def_struct s -> Some (Def_struct s)
+        | _ -> None
+      in
+      Option.map (fun data -> (pre, { n with data }, post)) def)
+    c.members
+
 let rec build_env ~path members =
   List.fold_left
     (fun env ann ->
@@ -127,7 +145,13 @@ let rec build_env ~path members =
           { env with port_defs = SMap.add p.name.data p env.port_defs }
       | Ast.Def_component c ->
           let env = add Component c.name env in
-          { env with components = SMap.add c.name.data c env.components }
+          let name = c.name.data in
+          let sub = build_env ~path:(path ^ name ^ ".") (component_defs c) in
+          {
+            env with
+            components = SMap.add name c env.components;
+            modules = SMap.add name sub env.modules;
+          }
       | Ast.Def_component_instance i ->
           let env = add Instance i.name env in
           { env with instances = SMap.add i.name.data i env.instances }
