@@ -172,6 +172,19 @@ let test_displayable_members () =
     passive component C { param P: M.T }
   |}
 
+let test_param_default () =
+  expect_error ~substr:"cannot convert [2] Integer to U32x3"
+    {|
+    array U32x3 = [3] U32
+    passive component C { param P: U32x3 default [ 0, 1 ] }
+  |};
+  expect_error ~substr:"cannot convert string to U32"
+    {| passive component C { param P: U32 default "a" } |}
+
+let test_container_priority () =
+  expect_error ~substr:"container priority must be non-negative"
+    {| passive component C { product container K default priority -1 } |}
+
 (* ── Undefined type in component ─────────────────────────────────────── *)
 
 let test_undefined_type () =
@@ -406,6 +419,8 @@ let suite =
       Alcotest.test_case "telemetry_limits" `Quick test_telemetry_limits;
       Alcotest.test_case "ref_params" `Quick test_ref_params;
       Alcotest.test_case "displayable_members" `Quick test_displayable_members;
+      Alcotest.test_case "param_default" `Quick test_param_default;
+      Alcotest.test_case "container_priority" `Quick test_container_priority;
       Alcotest.test_case "undefined_type" `Quick test_undefined_type;
       Alcotest.test_case "duplicate_command_opcode" `Quick
         test_duplicate_command_opcode;
