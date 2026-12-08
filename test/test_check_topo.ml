@@ -37,6 +37,14 @@ let test_passive_cannot_have_cpu () =
       cpu 0
   |}
 
+let test_active_requires_queue_size () =
+  expect_error ~substr:"active component instance 'c' requires queue size"
+    {|
+    port P
+    active component C { async input port p: P }
+    instance c: C base id 0x100
+  |}
+
 let test_passive_no_queue_size () =
   expect_error ~substr:"cannot have queue size"
     {|
@@ -669,6 +677,8 @@ let suite =
       Alcotest.test_case "undefined_component" `Quick test_undefined_component;
       Alcotest.test_case "passive_cannot_have_cpu" `Quick
         test_passive_cannot_have_cpu;
+      Alcotest.test_case "active_requires_queue_size" `Quick
+        test_active_requires_queue_size;
       Alcotest.test_case "passive_cannot_have_queue_size" `Quick
         test_passive_no_queue_size;
       Alcotest.test_case "passive_cannot_have_stack_size" `Quick
