@@ -220,13 +220,8 @@ let liveness ~sm_name members =
         else
           let states = SSet.elements scc in
           let repr = List.hd states in
-          let loc =
-            match SMap.find_opt repr locs with
-            | Some l -> l
-            | None -> Ast.dummy_loc
-          in
           [
-            warning ~sm_name loc
+            warning ~sm_name (SMap.find repr locs)
               (Fmt.str "states {%s} form a cycle with no exit"
                  (String.concat ", " (List.map (fun s -> "'" ^ s ^ "'") states)));
           ])

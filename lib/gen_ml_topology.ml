@@ -44,15 +44,14 @@ let rec ocaml_literal_of_expr (e : Ast.expr) =
   | Paren e -> ocaml_literal_of_expr e.data
   | _ -> "()"
 
-(* The instances of [topo], each with its pre-annotations and its parameter
-   overrides [instance i(p = v)]. *)
+(* The instances of [topo], each with its parameter overrides
+   [instance i(p = v)]. *)
 let instance_annotations (topo : Ast.def_topology) =
   List.filter_map
-    (fun ((pre, node, _) : Ast.topology_member Ast.node Ast.annotated) ->
-      match node.Ast.data with
+    (fun ann ->
+      match (Ast.unannotate ann).Ast.data with
       | Ast.Comp_instance ci ->
-          let inst_name = Ast.string_of_qual_ident ci.instance.data in
-          Some (inst_name, pre, ci.params)
+          Some (Ast.string_of_qual_ident ci.instance.data, ci.params)
       | _ -> None)
     topo.members
 
@@ -61,7 +60,7 @@ let instance_annotations (topo : Ast.def_topology) =
 let instance_param_annotations inst_annots inst_name =
   let tbl = Hashtbl.create 4 in
   List.iter
-    (fun (n, _annots, ci_params) ->
+    (fun (n, ci_params) ->
       if n = inst_name then
         List.iter
           (fun ((name : Ast.ident Ast.node), (value : Ast.expr Ast.node)) ->
@@ -148,12 +147,10 @@ let init_spec_overrides (ci : Ast.def_component_instance) =
 let cmdliner_conv_of_fpp_type (tn : Ast.type_name) =
   match tn with
   | Bool -> "bool"
-  | Int (I8 | I16 | U8 | U16) -> "int"
-  | Int (I32 | U32) -> "int"
+  | Int (I8 | I16 | I32 | U8 | U16 | U32) -> "int"
   | Int (I64 | U64) -> "int64"
   | Float (F32 | F64) -> "float"
-  | String _ -> "string"
-  | Qual _ -> "string"
+  | String _ | Qual _ -> "string"
 
 (* The labelled arguments that Runtime instances give [inst_name]: the port of
    each connection from a Runtime instance to [inst_name], with whether it is
@@ -876,16 +873,14 @@ let resolve_runtime_arg_source inst_name arg connections =
 let wrap_typed_value tu (ep : effective_param) code =
   match ep.type_.data with
   | Ast.Qual qi ->
-      if String.length code > 0 && code.[0] = '"' then
+      if String.starts_with ~prefix:"\"" code then
         let type_env = build_type_env tu in
         let type_name = Ast.string_of_qual_ident qi.data in
         match List.assoc_opt type_name type_env with
         | Some ocaml_type when String.length ocaml_type > 2 ->
             let prefix =
-              if
-                String.length ocaml_type > 2
-                && String.sub ocaml_type (String.length ocaml_type - 2) 2 = ".t"
-              then String.sub ocaml_type 0 (String.length ocaml_type - 2)
+              if String.ends_with ~suffix:".t" ocaml_type then
+                String.sub ocaml_type 0 (String.length ocaml_type - 2)
               else ocaml_type
             in
             Fmt.str "(%s.of_string_exn %s)" prefix code
@@ -897,7 +892,7 @@ let wrap_typed_value tu (ep : effective_param) code =
    emitted as [~arg:(inst__arg ())], referencing the Cmdliner-registered term.
    Optional arguments are omitted entirely, letting the callee use its default
    value. *)
-let pp_runtime_labelled_args ppf _inst_annots inst_name args connections =
+let pp_runtime_labelled_args ppf inst_name args connections =
   List.iter
     (fun (arg, optional) ->
       if optional then ()
@@ -981,7 +976,7 @@ let pp_instance_expr ppf tu inst_name (ci : Ast.def_component_instance)
       config_ports
   in
   pf ppf "%s.%s" mod_name method_name;
-  pp_runtime_labelled_args ppf inst_annots inst_name rt_args connections;
+  pp_runtime_labelled_args ppf inst_name rt_args connections;
   let has_any_arg = ref (rt_args <> []) in
   let positional_params = ref [] in
   let base_id = instance_base_id ci in
@@ -1138,62 +1133,54 @@ let pp_one_external_param ppf ~base_id ~inst_name ~comp_path
 
 (* Emit [external param] registrations (must appear before module
    aliases/functor applications to avoid name shadowing). *)
-let pp_external_param_terms ppf inst_annots sorted =
+let pp_external_param_terms ppf inst_annots non_rt =
   List.iter
     (fun ( inst_name,
            (ci : Ast.def_component_instance),
            (comp : Ast.def_component) ) ->
-      if is_runtime_component comp then ()
-      else begin
-        let params = component_params comp in
-        let base_id = instance_base_id ci in
-        let comp_path = Ast.string_of_qual_ident ci.Ast.component.data in
-        List.iteri
-          (fun i ((p : Ast.spec_param), _positional, optional) ->
-            if
-              p.external_
-              && resolve_param_value inst_annots inst_name ci i p = None
-              && not optional
-            then pp_one_external_param ppf ~base_id ~inst_name ~comp_path p)
-          params
-      end)
-    sorted
+      let params = component_params comp in
+      let base_id = instance_base_id ci in
+      let comp_path = Ast.string_of_qual_ident ci.Ast.component.data in
+      List.iteri
+        (fun i ((p : Ast.spec_param), _positional, optional) ->
+          if
+            p.external_
+            && resolve_param_value inst_annots inst_name ci i p = None
+            && not optional
+          then pp_one_external_param ppf ~base_id ~inst_name ~comp_path p)
+        params)
+    non_rt
 
 (* Emit Cmdliner term registrations for non-external component params that are
    not overridden by annotations or init specs. *)
-let pp_param_cmdliner_terms ppf _tu inst_annots sorted =
+let pp_param_cmdliner_terms ppf inst_annots non_rt =
   List.iter
     (fun (inst_name, ci, (comp : Ast.def_component)) ->
-      if is_runtime_component comp then ()
-      else begin
-        let params = component_params comp in
-        let base_id = instance_base_id ci in
-        List.iteri
-          (fun i ((p : Ast.spec_param), _positional, optional) ->
-            if
-              (not p.external_)
-              && resolve_param_value inst_annots inst_name ci i p = None
-              && not optional
-            then pp_one_cmdliner_term ppf ~base_id p)
-          params
-      end)
-    sorted
+      let params = component_params comp in
+      let base_id = instance_base_id ci in
+      List.iteri
+        (fun i ((p : Ast.spec_param), _positional, optional) ->
+          if
+            (not p.external_)
+            && resolve_param_value inst_annots inst_name ci i p = None
+            && not optional
+          then pp_one_cmdliner_term ppf ~base_id p)
+        params)
+    non_rt
 
-let pp_module_aliases ppf all_conns module_break sorted =
+let pp_module_aliases ppf all_conns module_break non_rt =
   List.iter
     (fun ( inst_name,
            (ci : Ast.def_component_instance),
            (comp : Ast.def_component) ) ->
-      if is_runtime_component comp then ()
-      else
-        let targets = target_instances inst_name comp all_conns sorted in
-        if targets = [] then
-          let mod_name = constructor_name inst_name in
-          let comp_path = Ast.string_of_qual_ident ci.Ast.component.data in
-          if String.contains comp_path '.' && comp_path <> mod_name then (
-            module_break ();
-            pf ppf "module %s = %s" mod_name comp_path))
-    sorted
+      let targets = target_instances inst_name comp all_conns non_rt in
+      if targets = [] then
+        let mod_name = constructor_name inst_name in
+        let comp_path = Ast.string_of_qual_ident ci.Ast.component.data in
+        if String.contains comp_path '.' && comp_path <> mod_name then (
+          module_break ();
+          pf ppf "module %s = %s" mod_name comp_path))
+    non_rt
 
 (* Resolve the functor path for a non-leaf instance. Uses the component's
    qualified FPP path for qualified names, default [Instance_name.Make]. *)
@@ -1202,22 +1189,19 @@ let resolve_functor_path inst_name (ci : Ast.def_component_instance) =
   if String.contains comp_path '.' then comp_path
   else constructor_name inst_name ^ ".Make"
 
-let pp_functor_applications ppf all_conns module_break sorted =
+let pp_functor_applications ppf all_conns module_break non_rt =
   List.iter
     (fun (inst_name, ci, (comp : Ast.def_component)) ->
-      if is_runtime_component comp then ()
-      else
-        let targets = target_instances inst_name comp all_conns sorted in
-        if targets <> [] then (
-          let mod_name = constructor_name inst_name in
-          let path = resolve_functor_path inst_name ci in
-          module_break ();
-          pf ppf "module %s = %s" mod_name path;
-          List.iter
-            (fun (target_inst, _) ->
-              pf ppf "(%s)" (constructor_name target_inst))
-            targets))
-    sorted
+      let targets = target_instances inst_name comp all_conns non_rt in
+      if targets <> [] then (
+        let mod_name = constructor_name inst_name in
+        let path = resolve_functor_path inst_name ci in
+        module_break ();
+        pf ppf "module %s = %s" mod_name path;
+        List.iter
+          (fun (target_inst, _) -> pf ppf "(%s)" (constructor_name target_inst))
+          targets))
+    non_rt
 
 (* Emit [module type X = Sig.Path] for components with interface ports and an
    [import] declaration. The import path is used directly as the OCaml module
@@ -1227,18 +1211,16 @@ let pp_derived_module_types ppf tu module_break non_rt =
     (fun ( inst_name,
            (_ci : Ast.def_component_instance),
            (comp : Ast.def_component) ) ->
-      if is_runtime_component comp then ()
-      else
-        let ports = interface_ports tu comp in
-        match import_sig_path comp with
-        | None -> ()
-        | Some sig_path ->
-            if ports = [] then ()
-            else begin
-              let mod_type_name = constructor_name inst_name in
-              module_break ();
-              pf ppf "module type %s = %s" mod_type_name sig_path
-            end)
+      let ports = interface_ports tu comp in
+      match import_sig_path comp with
+      | None -> ()
+      | Some sig_path ->
+          if ports = [] then ()
+          else begin
+            let mod_type_name = constructor_name inst_name in
+            module_break ();
+            pf ppf "module type %s = %s" mod_type_name sig_path
+          end)
     non_rt
 
 type resolved = {
@@ -1279,7 +1261,7 @@ let pp_topology_body ppf tu r =
   pp_external_param_terms ppf inst_annots non_rt;
   pp_module_aliases ppf all_conns module_break non_rt;
   pp_functor_applications ppf all_conns module_break non_rt;
-  pp_param_cmdliner_terms ppf tu inst_annots non_rt;
+  pp_param_cmdliner_terms ppf inst_annots non_rt;
   let partitioned = partition_instances_by_group non_rt groups all_conns in
   let exports = cross_group_exports partitioned all_conns in
   let _, any_needs_lwt =
@@ -1393,10 +1375,9 @@ let pp_mli_module_decls ppf tu module_break non_rt all_conns sorted =
         | Some sp, _ ->
             module_break ();
             pf ppf "module %s : %s" mod_name sp
-        | None, [] when has_qualified_leaf ->
+        | None, [] ->
             module_break ();
             pf ppf "module %s = %s" mod_name comp_path
-        | None, [] -> ()
         | None, _ ->
             module_break ();
             pf ppf "module %s : %a" mod_name (pp_mli_derived_sig tu) comp)

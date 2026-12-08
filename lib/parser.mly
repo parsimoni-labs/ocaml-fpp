@@ -29,7 +29,7 @@ let port_instance_id startpos ~absolute (ids, port) =
 %token <string> FLOAT
 %token <string> STRING
 %token <bool> BOOL
-%token <string> PRIM_TYPE
+%token <Ast.type_name> PRIM_TYPE
 %token <string> ANNOTATION_PRE ANNOTATION_POST
 
 %token ACTIVE PASSIVE QUEUED
@@ -142,16 +142,7 @@ type_name_node:
   t = type_name { node $startpos t }
 
 type_name:
-  | p = PRIM_TYPE {
-      match p with
-      | "U8" -> Int U8 | "U16" -> Int U16
-      | "U32" -> Int U32 | "U64" -> Int U64
-      | "I8" -> Int I8 | "I16" -> Int I16
-      | "I32" -> Int I32 | "I64" -> Int I64
-      | "F32" -> Float F32 | "F64" -> Float F64
-      | "bool" -> Bool
-      | _ -> Int U32  (* fallback *)
-    }
+  | p = PRIM_TYPE { p }
   | STRING_KW { String None }
   | STRING_KW SIZE e = expr_node { String (Some e) }
   | q = qual_ident_node { Qual q }

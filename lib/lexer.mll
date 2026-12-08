@@ -18,9 +18,9 @@ let string_token rule lexbuf =
 
 (* Whether a newline separates the last two tokens. The parser wrapper in
    [Fpp] turns it into an end-of-line token. *)
-let _saw_newline = ref false
-let saw_newline () = let v = !_saw_newline in _saw_newline := false; v
-let reset () = _saw_newline := false
+let newline_seen = ref false
+let saw_newline () = let v = !newline_seen in newline_seen := false; v
+let reset () = newline_seen := false
 
 (* A newline that does not separate tokens: in a string, or escaped. *)
 let next_line lexbuf =
@@ -31,7 +31,7 @@ let next_line lexbuf =
   }
 
 let newline lexbuf =
-  _saw_newline := true;
+  newline_seen := true;
   next_line lexbuf
 
 let keywords = Hashtbl.create 64
@@ -69,11 +69,12 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "every", EVERY; "format", FORMAT; "group", GROUP; "id", ID;
   "machine", MACHINE; "omit", OMIT; "queue", QUEUE; "stack", STACK;
   "true", BOOL true; "false", BOOL false;
-  "U8", PRIM_TYPE "U8"; "U16", PRIM_TYPE "U16"; "U32", PRIM_TYPE "U32";
-  "U64", PRIM_TYPE "U64"; "I8", PRIM_TYPE "I8"; "I16", PRIM_TYPE "I16";
-  "I32", PRIM_TYPE "I32"; "I64", PRIM_TYPE "I64";
-  "F32", PRIM_TYPE "F32"; "F64", PRIM_TYPE "F64";
-  "bool", PRIM_TYPE "bool"; "string", STRING_KW;
+  "U8", PRIM_TYPE Ast.(Int U8); "U16", PRIM_TYPE Ast.(Int U16);
+  "U32", PRIM_TYPE Ast.(Int U32); "U64", PRIM_TYPE Ast.(Int U64);
+  "I8", PRIM_TYPE Ast.(Int I8); "I16", PRIM_TYPE Ast.(Int I16);
+  "I32", PRIM_TYPE Ast.(Int I32); "I64", PRIM_TYPE Ast.(Int I64);
+  "F32", PRIM_TYPE Ast.(Float F32); "F64", PRIM_TYPE Ast.(Float F64);
+  "bool", PRIM_TYPE Ast.Bool; "string", STRING_KW;
 ]
 
 let is_reserved s = Hashtbl.mem keywords s
