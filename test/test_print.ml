@@ -323,7 +323,7 @@ let test_component () =
     signal s
     initial do { a } enter A
     choice C { if g enter A else enter B }
-    state A { entry do { a, a }; on s if g do a enter B; on t do {} }
+    state A { entry do { a, a }; on s if g do { a } enter B; on t do {} }
     state B
   }
   state machine instance m: S priority 1 block

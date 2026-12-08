@@ -8,7 +8,7 @@ FPP Spec §6 — State Machine Behavior Elements
   >   signal Go
   >   action simple
   >   action typed: U32
-  >   state Idle { on Go do simple enter Idle }
+  >   state Idle { on Go do { simple } enter Idle }
   >   initial enter Idle
   > }
   > EOF
@@ -24,7 +24,7 @@ FPP Spec §6 — State Machine Behavior Elements
   >   guard ready
   >   guard valid
   >   action prepare
-  >   choice Route { if ready do prepare enter Running else enter Fallback }
+  >   choice Route { if ready do { prepare } enter Running else enter Fallback }
   >   choice Fallback { if valid enter Standby else enter Error }
   >   state Idle { on Check enter Route }
   >   state Running { on Check enter Idle }
@@ -45,7 +45,7 @@ FPP Spec §6 — State Machine Behavior Elements
   >   signal Done
   >   action count
   >   state Active {
-  >     on Tick do count
+  >     on Tick do { count }
   >     on Done enter Finished
   >   }
   >   state Finished { }
@@ -85,7 +85,7 @@ FPP Spec §6 — State Machine Behavior Elements
   >   signal Go
   >   action setup
   >   state Idle { on Go enter Idle }
-  >   initial do setup enter Idle
+  >   initial do { setup } enter Idle
   > }
   > EOF
   $ ofpp check t.fpp
@@ -156,8 +156,8 @@ FPP Spec §6 — State Machine Behavior Elements
   >   action initAction
   >   action cleanupAction
   >   state Active {
-  >     entry do initAction
-  >     exit do cleanupAction
+  >     entry do { initAction }
+  >     exit do { cleanupAction }
   >     on Go enter Active
   >   }
   >   initial enter Active
@@ -192,7 +192,7 @@ FPP Spec §6 — State Machine Behavior Elements
   >   signal Ev
   >   action act
   >   guard check
-  >   state A { on Ev if check do act enter B }
+  >   state A { on Ev if check do { act } enter B }
   >   state B { on Ev enter A }
   >   initial enter A
   > }
@@ -279,7 +279,7 @@ State machine instance in component
   > state machine Counter {
   >   signal Tick
   >   action count
-  >   state Counting { on Tick do count }
+  >   state Counting { on Tick do { count } }
   >   initial enter Counting
   > }
   > active component Timed {

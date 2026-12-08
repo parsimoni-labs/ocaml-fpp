@@ -446,15 +446,14 @@ spec_record:
 
 (* Transition expression: actions and target *)
 transition_expr:
-  acts = loption(preceded(DO, ident_list)) ENTER tgt = qual_ident_node
+  acts = loption(do_expr) ENTER tgt = qual_ident_node
   { node $startpos { actions = acts; target = tgt } }
 
-ident_list:
-  | i = ident { [i] }
-  | LBRACE is = seq(COMMA, ident) RBRACE { is }
+do_expr:
+  DO LBRACE is = seq(COMMA, ident) RBRACE { is }
 
 (* Transition or do-action.
-   Both alternatives start with DO ident_list; we factor the prefix
+   Both alternatives start with a do expression; we factor the prefix
    to avoid an LR(1) conflict:
      on S do { a } enter T   →  Transition (with actions)
      on S do { a }           →  Do (internal transition)
@@ -462,9 +461,9 @@ ident_list:
 transition_or_do:
   | ENTER tgt = qual_ident_node
     { (Transition (node $startpos { actions = []; target = tgt }) : transition_or_do) }
-  | DO acts = ident_list ENTER tgt = qual_ident_node
+  | acts = do_expr ENTER tgt = qual_ident_node
     { (Transition (node $startpos { actions = acts; target = tgt }) : transition_or_do) }
-  | DO acts = ident_list
+  | acts = do_expr
     { Do acts }
 
 (* State transition specification *)
@@ -486,8 +485,8 @@ def_choice:
 state_member:
   | c = def_choice { node $startpos (Def_choice c : state_member) }
   | s = def_state { node $startpos (Def_state s : state_member) }
-  | ENTRY DO acts = ident_list { node $startpos (Entry acts) }
-  | EXIT DO acts = ident_list { node $startpos (Exit acts) }
+  | ENTRY acts = do_expr { node $startpos (Entry acts) }
+  | EXIT acts = do_expr { node $startpos (Exit acts) }
   | INITIAL t = transition_expr { node $startpos (Initial t : state_member) }
   | t = spec_state_transition { node $startpos (Transition t) }
   | INCLUDE s = STRING { node $startpos (Include (node $startpos s) : state_member) }
