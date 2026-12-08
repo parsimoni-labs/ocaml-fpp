@@ -219,14 +219,12 @@ let pp_diagnostic = Check_env.pp_diagnostic
 let run_analysis config analysis f =
   Check_env.run_analysis (level_of config analysis) f
 
-let state_machine_in ~types config (sm : Ast.def_state_machine) =
+let state_machine_in ~scope config (sm : Ast.def_state_machine) =
   let sm_name = sm.name.data in
   match sm.members with
   | None -> []
   | Some members ->
-      let env = Check_env.build_sm_env members in
-      let types = Check_env.SMap.union (fun _ _ t -> Some t) types env.types in
-      let env = { env with types } in
+      let env = Check_env.build_sm_env ~scope members in
       let core = Check_core.run ~sm_name ~sm_loc:sm.name.loc env members in
       let coverage =
         run_analysis config Coverage (fun () ->
@@ -254,49 +252,50 @@ let state_machine_in ~types config (sm : Ast.def_state_machine) =
       in
       core @ coverage @ live @ unused @ shadow @ dead @ complete
 
-let state_machine = state_machine_in ~types:Check_env.SMap.empty
+let state_machine = state_machine_in ~scope:Check_env.empty_env
 
-(** The type defined by a module or component member, if any. *)
+(** The type defined by a module or component member, if any, and the type it
+    aliases. *)
 let type_def : Ast.module_member -> _ = function
+  | Ast.Def_alias_type { name = n; type_; _ } -> Some (n, Some type_)
   | Ast.Def_abs_type { name = n; _ }
-  | Ast.Def_alias_type { name = n; _ }
   | Ast.Def_array { name = n; _ }
   | Ast.Def_enum { name = n; _ }
   | Ast.Def_struct { name = n; _ } ->
-      Some n
+      Some (n, None)
   | _ -> None
 
 let comp_type_def : Ast.component_member -> _ = function
+  | Ast.Def_alias_type { name = n; type_; _ } -> Some (n, Some type_)
   | Ast.Def_abs_type { name = n; _ }
-  | Ast.Def_alias_type { name = n; _ }
   | Ast.Def_array { name = n; _ }
   | Ast.Def_enum { name = n; _ }
   | Ast.Def_struct { name = n; _ } ->
-      Some n
+      Some (n, None)
   | _ -> None
 
-let add_types def types members =
+let add_types def scope members =
   List.fold_left
-    (fun types (_, n, _) ->
+    (fun scope (_, n, _) ->
       match def n.Ast.data with
-      | Some (n : Ast.ident Ast.node) -> Check_env.SMap.add n.data n.loc types
-      | None -> types)
-    types members
+      | Some (n, alias) -> Check_env.add_type ?alias n scope
+      | None -> scope)
+    scope members
 
 (** State machines of modules and components, with the types in their scope. *)
-let rec collect_state_machines types members =
-  let types = add_types type_def types members in
+let rec collect_state_machines scope members =
+  let scope = add_types type_def scope members in
   List.concat_map
     (fun (_, n, _) ->
       match n.Ast.data with
-      | Ast.Def_state_machine sm -> [ (types, sm) ]
-      | Ast.Def_module m -> collect_state_machines types m.Ast.members
+      | Ast.Def_state_machine sm -> [ (scope, sm) ]
+      | Ast.Def_module m -> collect_state_machines scope m.Ast.members
       | Ast.Def_component c ->
-          let types = add_types comp_type_def types c.members in
+          let scope = add_types comp_type_def scope c.members in
           List.filter_map
             (fun (_, (n : Ast.component_member Ast.node), _) ->
               match n.Ast.data with
-              | Ast.Def_state_machine sm -> Some (types, sm)
+              | Ast.Def_state_machine sm -> Some (scope, sm)
               | _ -> None)
             c.members
       | _ -> [])
@@ -308,8 +307,8 @@ let run config (tu : Ast.translation_unit) =
     Check_tu.run ~unconnected:config.unconnected ~sync_cycle:config.sync_cycle
       tu.Ast.tu_members
   in
-  let sms = collect_state_machines Check_env.SMap.empty tu.Ast.tu_members in
+  let sms = collect_state_machines Check_env.empty_env tu.Ast.tu_members in
   let sm_diags =
-    List.concat_map (fun (types, sm) -> state_machine_in ~types config sm) sms
+    List.concat_map (fun (scope, sm) -> state_machine_in ~scope config sm) sms
   in
   tu_diags @ sm_diags

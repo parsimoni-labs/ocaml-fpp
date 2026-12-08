@@ -69,6 +69,15 @@ let add_enum_constants env (e : Ast.def_enum) =
       SMap.add c.name.data c.name.loc m)
     env.constants e.constants
 
+let add_type ?alias (name : Ast.ident Ast.node) env =
+  let env = { env with types = SMap.add name.data name.loc env.types } in
+  let type_aliases =
+    match alias with
+    | None -> SMap.remove name.data env.type_aliases
+    | Some t -> SMap.add name.data t env.type_aliases
+  in
+  { env with type_aliases }
+
 let env_add_sm_member env = function
   | Ast.Def_action a ->
       {
@@ -94,30 +103,18 @@ let env_add_sm_member env = function
       { env with choices = SMap.add c.name.data c.name.loc env.choices }
   | Ast.Def_constant c ->
       { env with constants = SMap.add c.name.data c.name.loc env.constants }
-  | Ast.Def_abs_type t ->
-      { env with types = SMap.add t.name.data t.name.loc env.types }
-  | Ast.Def_alias_type t ->
-      {
-        env with
-        types = SMap.add t.name.data t.name.loc env.types;
-        type_aliases = SMap.add t.name.data t.type_ env.type_aliases;
-      }
-  | Ast.Def_array a ->
-      { env with types = SMap.add a.name.data a.name.loc env.types }
+  | Ast.Def_abs_type t -> add_type t.name env
+  | Ast.Def_alias_type t -> add_type ~alias:t.type_ t.name env
+  | Ast.Def_array a -> add_type a.name env
   | Ast.Def_enum e ->
-      {
-        env with
-        types = SMap.add e.name.data e.name.loc env.types;
-        constants = add_enum_constants env e;
-      }
-  | Ast.Def_struct s ->
-      { env with types = SMap.add s.name.data s.name.loc env.types }
+      { (add_type e.name env) with constants = add_enum_constants env e }
+  | Ast.Def_struct s -> add_type s.name env
   | _ -> env
 
-let build_sm_env members =
+let build_sm_env ~scope members =
   List.fold_left
     (fun env ann -> env_add_sm_member env (Ast.unannotate ann).Ast.data)
-    empty_env members
+    scope members
 
 let build_state_env (st : Ast.def_state) parent_env =
   List.fold_left

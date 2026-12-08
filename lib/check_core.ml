@@ -603,18 +603,24 @@ let validate_defaults ~sm_name members =
       | _ -> [])
     members
 
+(** [resolve_type env tn] is [tn] with the type aliases of [env] followed,
+    stopping at a cycle. *)
 let resolve_type env (tn : Ast.type_name Ast.node) =
-  match tn.data with
-  | Ast.Qual qi -> (
-      let name =
-        match qi.data with
-        | Ast.Unqualified id -> id.data
-        | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
-      in
-      match SMap.find_opt name env.type_aliases with
-      | Some resolved -> resolved
-      | None -> tn)
-  | _ -> tn
+  let rec go visited (tn : Ast.type_name Ast.node) =
+    match tn.data with
+    | Ast.Qual qi -> (
+        let name =
+          match qi.data with
+          | Ast.Unqualified id -> id.data
+          | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
+        in
+        match SMap.find_opt name env.type_aliases with
+        | Some target when not (List.mem name visited) ->
+            go (name :: visited) target
+        | _ -> tn)
+    | _ -> tn
+  in
+  go [] tn
 
 let is_numeric_resolved env tn =
   let resolved = resolve_type env tn in

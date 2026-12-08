@@ -79,9 +79,18 @@ type env = {
   type_aliases : Ast.type_name Ast.node SMap.t;
 }
 
-val build_sm_env : Ast.state_machine_member Ast.node Ast.annotated list -> env
-(** [build_sm_env members] collects all top-level declarations in a state
-    machine body into a name environment. *)
+val empty_env : env
+(** [empty_env] is the environment that declares no name. *)
+
+val add_type : ?alias:Ast.type_name Ast.node -> Ast.ident Ast.node -> env -> env
+(** [add_type ?alias name env] is [env] with the type [name], an alias of
+    [alias] if it is given, which hides the type [name] of [env]. *)
+
+val build_sm_env :
+  scope:env -> Ast.state_machine_member Ast.node Ast.annotated list -> env
+(** [build_sm_env ~scope members] is [scope], the names declared around a state
+    machine, with the top-level declarations of its body [members], which shadow
+    those of [scope]. *)
 
 val build_state_env : Ast.def_state -> env -> env
 (** [build_state_env state parent_env] extends [parent_env] with the states and
