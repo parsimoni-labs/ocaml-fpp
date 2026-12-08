@@ -22,7 +22,7 @@ topology UnixStaticWebsiteTls {
   instance unikernel
 
   connections Start {
-    conduit_tls.stack -> stackv4v6.connect
+    conduit_tls.$stack -> stackv4v6.connect
     cohttp_server.conduit -> conduit_tls.start
     unikernel.data -> static_data.connect
     unikernel.keys -> tls_keys.connect

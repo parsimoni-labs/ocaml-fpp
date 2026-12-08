@@ -138,7 +138,7 @@ let run ~output ~sm_name ~target ~topologies files =
   match Common.parse_files files with
   | None -> 1
   | Some per_file ->
-      let tu = Common.merge per_file in
+      let tu = Common.model per_file in
       let output =
         if topologies <> [] && output = None then Some "main.ml" else output
       in

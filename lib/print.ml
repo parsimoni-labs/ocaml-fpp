@@ -17,10 +17,11 @@ let blank ind ppf () =
 (* {1 Lexical elements} *)
 
 let pp_ident ppf x =
-  if Hashtbl.mem Lexer.keywords x then Fmt.pf ppf "$%s" x else Fmt.string ppf x
+  if Lexer.is_reserved x then Fmt.pf ppf "$%s" x else Fmt.string ppf x
 
 let rec pp_qual_ident ppf = function
   | Unqualified x -> pp_ident ppf x.data
+  | Absolute x -> Fmt.pf ppf ".%a" pp_ident x.data
   | Qualified (q, x) -> Fmt.pf ppf "%a.%a" pp_qual_ident q.data pp_ident x.data
 
 let qi ppf q = pp_qual_ident ppf q.data
@@ -58,16 +59,29 @@ let sl ppf s = pp_string_literal ppf s.data
 
 (* {1 Expressions} *)
 
-let binop_prec = function Add | Sub -> 1 | Mul | Div -> 2
-let binop = function Add -> "+" | Sub -> "-" | Mul -> "*" | Div -> "/"
-let unary_prec = 3
-let postfix_prec = 4
+let binop_prec = function
+  | Lshift | Rshift -> 1
+  | Add | Sub -> 2
+  | Mul | Div -> 3
+
+let binop = function
+  | Add -> "+"
+  | Sub -> "-"
+  | Mul -> "*"
+  | Div -> "/"
+  | Lshift -> "<<"
+  | Rshift -> ">>"
+
+let unary_prec = 4
+let postfix_prec = 5
 
 let prec : expr -> int = function
   | Binop (_, op, _) -> binop_prec op
   | Unop _ -> unary_prec
   | Subscript _ | Dot _ -> postfix_prec
-  | Array _ | Ident _ | Literal _ | Paren _ | Sizeof _ | Struct _ -> 5
+  | Array _ | Ident _ | Absolute_ident _ | Literal _ | Paren _ | Sizeof _
+  | Struct _ ->
+      6
 
 let literal ppf : literal -> unit = function
   | Int s | Float s -> Fmt.string ppf s
@@ -105,6 +119,7 @@ and pp_expr ppf : expr -> unit = function
       Fmt.pf ppf "%a .%a" pp_expr e id x
   | Dot (e, x) -> Fmt.pf ppf "%a.%a" (expr_at postfix_prec) e.data id x
   | Ident x -> id ppf x
+  | Absolute_ident x -> Fmt.pf ppf ".%a" id x
   | Literal l -> literal ppf l
   | Paren e -> Fmt.pf ppf "(%a)" pp_expr e.data
   | Array es -> Fmt.pf ppf "[%a]" (Fmt.list ~sep:comma pp_expr_node) es
@@ -190,16 +205,10 @@ let block ?(sep = nl) pp ind ppf = function
 let members pp = block ~sep:blank (annotated pp)
 let items pp = block (annotated pp)
 
-(* Formal parameters stay on one line unless one of them is annotated. *)
-let formal_params ind ppf = function
+(* Parameters stay on one line unless one of them is annotated. *)
+let params param ind ppf = function
   | [] -> ()
   | ps ->
-      let param _ ppf (p : formal_param node) =
-        let p = p.data in
-        Fmt.pf ppf "%s%a: %a"
-          (match p.kind with Value -> "" | Ref -> "ref ")
-          id p.name ty p.type_
-      in
       if List.for_all (fun (pre, _, post) -> pre = [] && post = []) ps then
         Fmt.pf ppf "(%a)"
           (Fmt.list ~sep:comma (fun ppf (_, p, _) -> param 0 ppf p))
@@ -212,10 +221,16 @@ let formal_params ind ppf = function
         Fmt.string ppf ")"
       end
 
+let formal_params =
+  params (fun _ ppf (p : formal_param node) ->
+      let p = p.data in
+      Fmt.pf ppf "%s%a: %a"
+        (match p.kind with Value -> "" | Ref -> "ref ")
+        id p.name ty p.type_)
+
 (* {1 Type definitions} *)
 
-let abs_type ppf (d : def_abs_type) =
-  Fmt.pf ppf "%atype %a" dictionary d.dictionary id d.name
+let abs_type ppf (d : def_abs_type) = Fmt.pf ppf "type %a" id d.name
 
 let alias_type ppf (d : def_alias_type) =
   Fmt.pf ppf "%atype %a = %a" dictionary d.dictionary id d.name ty d.type_
@@ -309,17 +324,11 @@ let transition_expr ppf (t : transition_expr node) =
   | [] -> Fmt.pf ppf "enter %a" qi t.target
   | xs -> Fmt.pf ppf "do %a enter %a" actions xs qi t.target
 
-(* A choice stays on one line, as the reference grammar has a single [if] and a
-   single [else] there. *)
+(* A choice stays on one line, as the reference grammar reads no newline
+   between its [if] and its [else]. *)
 let def_choice ppf (c : def_choice) =
-  let member ppf : choice_member -> unit = function
-    | If (None, t) -> Fmt.pf ppf "if %a" transition_expr t
-    | If (Some g, t) -> Fmt.pf ppf "if %a %a" id g transition_expr t
-    | Else t -> Fmt.pf ppf "else %a" transition_expr t
-  in
-  Fmt.pf ppf "choice %a { %a }" id c.name
-    (Fmt.list ~sep:(Fmt.any " ") member)
-    c.members
+  Fmt.pf ppf "choice %a { if %a %a else %a }" id c.name id c.guard
+    transition_expr c.if_ transition_expr c.else_
 
 let rec state_member ind ppf (m : state_member node) =
   match m.data with
@@ -521,9 +530,7 @@ let tlm_packet_set_member ind ppf (m : tlm_packet_set_member node) =
 let topology_member_node ind ppf (m : topology_member node) =
   match m.data with
   | Comp_instance c ->
-      Fmt.pf ppf "%sinstance %a"
-        (match c.visibility with `Public -> "" | `Private -> "private ")
-        qi c.instance;
+      Fmt.pf ppf "instance %a" qi c.instance;
       if c.params <> [] then
         Fmt.pf ppf "(%a)"
           (Fmt.list ~sep:comma (fun ppf (x, e) ->
@@ -548,9 +555,12 @@ let topology_member_node ind ppf (m : topology_member node) =
   | Top_import q -> Fmt.pf ppf "import %a" qi q
 
 let def_topology ind ppf (t : def_topology) =
-  Fmt.pf ppf "%stopology %a %a"
+  Fmt.pf ppf "%stopology %a %a%a"
     (if t.deployment then "deployment " else "")
     id t.name
+    (fun ppf -> function
+      | [] -> () | is -> Fmt.pf ppf "implements %a " (Fmt.list ~sep:comma qi) is)
+    t.implements
     (members topology_member_node ind)
     t.members
 
@@ -563,9 +573,12 @@ let loc_kind : loc_spec_kind -> string = function
   | Interface -> "interface"
   | Port -> "port"
   | State_machine -> "state machine"
+  | System -> "system"
+  | Template -> "template"
   | Topology -> "topology"
   | Type -> "type"
   | Dictionary_type -> "dictionary type"
+  | Dictionary_constant -> "dictionary constant"
 
 let def_interface ind ppf (i : def_interface) =
   let member _ ppf (m : interface_member node) =
@@ -574,6 +587,24 @@ let def_interface ind ppf (i : def_interface) =
     | Import q -> Fmt.pf ppf "import %a" qi q
   in
   Fmt.pf ppf "interface %a %a" id i.name (members member ind) i.members
+
+let template_params =
+  params (fun _ ppf (p : template_param node) ->
+      match p.data with
+      | Constant_param p -> Fmt.pf ppf "constant %a: %a" id p.name ty p.type_
+      | Instance_param p ->
+          Fmt.pf ppf "instance %a: %a" id p.name qi p.interface
+      | Type_param n -> Fmt.pf ppf "type %a" id n)
+
+let template_arg ppf (a : template_arg node) =
+  match a.data with
+  | Constant_arg e -> Fmt.pf ppf "constant %a" pp_expr_node e
+  | Instance_arg q -> Fmt.pf ppf "instance %a" qi q
+  | Type_arg t -> Fmt.pf ppf "type %a" ty t
+
+let template_args ppf = function
+  | [] -> ()
+  | args -> Fmt.pf ppf "(%a)" (Fmt.list ~sep:comma template_arg) args
 
 let rec module_member_node ind ppf (m : module_member node) =
   match m.data with
@@ -589,6 +620,11 @@ let rec module_member_node ind ppf (m : module_member node) =
       Fmt.pf ppf "module %a %a" id d.name
         (members module_member_node ind)
         d.members
+  | Def_module_template d ->
+      Fmt.pf ppf "module template %a%a %a" id d.name (template_params ind)
+        d.params
+        (members module_member_node ind)
+        d.members
   | Def_port d -> def_port ind ppf d
   | Def_state_machine d -> def_state_machine ind ppf d
   | Def_struct d -> def_struct ind ppf d
@@ -597,6 +633,11 @@ let rec module_member_node ind ppf (m : module_member node) =
   | Spec_include s -> Fmt.pf ppf "include %a" sl s
   | Spec_loc l ->
       Fmt.pf ppf "locate %s %a at %a" (loc_kind l.kind) qi l.name sl l.path
+  | Spec_template_expand e -> (
+      Fmt.pf ppf "expand %a%a" qi e.template template_args e.args;
+      match e.members with
+      | None -> ()
+      | Some ms -> Fmt.pf ppf " %a" (members module_member_node ind) ms)
 
 (* {1 Entry points} *)
 

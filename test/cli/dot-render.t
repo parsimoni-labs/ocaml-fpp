@@ -20,7 +20,7 @@ Render to SVG via -o
   SVG created
 
 DOT output compiles for all upstream state machines
-  $ for f in "$TESTDIR"/../upstream/state_machine/*.fpp; do
+  $ for f in "$TESTDIR"/../upstream/fpp-check/state_machine/*.fpp "$TESTDIR"/../upstream/fpp-check/state_machine/*/*.fpp; do
   >   dotout=$(ofpp dot "$f" 2>/dev/null)
   >   if [ -n "$dotout" ]; then
   >     echo "$dotout" | dot -Tsvg -o /dev/null 2>/dev/null || echo "FAIL: $(basename $f)"

@@ -6,6 +6,174 @@
 
 open Test_helpers
 
+(* ── Location specifiers ─────────────────────────────────────────────── *)
+
+(* The path of a system location specifier names the file of the system, as
+   the specifier resolves it. *)
+let test_locate_system () =
+  let src locate =
+    Fmt.str "deployment topology T {}\nmodule M { system S: T }\n%s\n" locate
+  in
+  expect_no_errors (src {|locate system M.S at "<string>"|});
+  expect_no_errors (src {|module M { locate system S at "<string>" }|});
+  expect_no_errors (src {|locate system S at "other.fpp"|});
+  expect_error ~substr:"location path 'other.fpp'"
+    (src {|locate system M.S at "other.fpp"|});
+  expect_error ~substr:"location path 'other.fpp'"
+    (src {|module M { locate system S at "other.fpp" }|})
+
+(* The path of a located definition is checked at its first location
+   specifier; the others must give the same path. *)
+let test_locate_once () =
+  let lines src =
+    List.map (fun (d : Fpp.Check.diagnostic) -> d.loc.line) (errors src)
+  in
+  Alcotest.(check (list int))
+    "two specifiers" [ 1 ]
+    (lines
+       "locate constant c at \"wrong.fpp\"\n\
+        locate constant c at \"wrong.fpp\"\n\
+        constant c = 0\n");
+  Alcotest.(check (list int))
+    "a template and its expansion" [ 2 ]
+    (lines
+       "module template T {\n\
+       \  locate constant c at \"wrong.fpp\"\n\
+       \  constant c = 0\n\
+        }\n\
+        expand T\n")
+
+(* The path of a location specifier, relative to the specifier, names the file
+   of the definition, or of the expansion that the definition is in. *)
+let test_locate_file () =
+  let errors files =
+    let tus =
+      List.map (fun (filename, s) -> Fpp.parse_string ~filename s) files
+    in
+    let tu_members =
+      List.concat_map (fun (tu : Fpp.Ast.translation_unit) -> tu.tu_members) tus
+    in
+    List.filter
+      (fun (d : Fpp.Check.diagnostic) -> d.severity = `Error)
+      (Fpp.Check.run Fpp.Check.default { tu_members })
+  in
+  let check name n files =
+    Alcotest.(check int) name n (List.length (errors files))
+  in
+  let defs = ("defs.fpp", "constant c = 0\n") in
+  check "other file" 0
+    [ ("locs.fpp", {|locate constant c at "defs.fpp"|}); defs ];
+  check "parent directory" 0
+    [ ("sub/locs.fpp", {|locate constant c at "../defs.fpp"|}); defs ];
+  check "other directory" 1
+    [ ("sub/locs.fpp", {|locate constant c at "defs.fpp"|}); defs ];
+  let template path =
+    ( "t.fpp",
+      Fmt.str
+        "module template T {\n  locate constant c at %S\n  constant c = 0\n}\n"
+        path )
+  in
+  check "file of the expansion" 0 [ template "e.fpp"; ("e.fpp", "expand T\n") ];
+  check "file of the template" 1 [ template "t.fpp"; ("e.fpp", "expand T\n") ]
+
+(* A definition in an included file is in the file that includes it, and so
+   is a location specifier, whose path is relative to its own file. *)
+let test_locate_included () =
+  let dir = Filename.temp_dir "fpp" "" in
+  let path name = Filename.concat dir name in
+  let write name content =
+    Out_channel.with_open_bin (path name) (fun oc -> output_string oc content)
+  in
+  let errors locate =
+    write "m.fpp" "include \"l.fppi\"\nconstant c = 0\n";
+    write "l.fppi" locate;
+    let tu = Fpp.parse_file ~includes:true (path "m.fpp") in
+    List.filter_map
+      (fun (d : Fpp.Check.diagnostic) ->
+        if d.severity = `Error then
+          Fmt.kstr Option.some "%a" Fpp.Check.pp_diagnostic d
+        else None)
+      (Fpp.Check.run Fpp.Check.default tu)
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      List.iter (fun n -> Sys.remove (path n)) [ "m.fpp"; "l.fppi" ];
+      Sys.rmdir dir)
+    (fun () ->
+      Alcotest.(check (list string))
+        "file of the include" []
+        (errors {|locate constant c at "m.fpp"|});
+      Alcotest.(check (list string))
+        "included file"
+        [
+          Fmt.str
+            "%s:1:22, included at %s:1:9: error in SM '<tu>': location path \
+             'l.fppi' does not name the file of the definition at %s:2:10"
+            (path "l.fppi") (path "m.fpp") (path "m.fpp");
+        ]
+        (errors {|locate constant c at "l.fppi"|}))
+
+(* A location specifier names the definition of its kind with its name in its
+   module: it is not resolved in the enclosing modules. *)
+let test_locate_own_module () =
+  List.iter expect_no_errors
+    [
+      {|constant c = 0
+        module M { locate constant c at "wrong.fpp" }|};
+      {|module N { constant c = 0 }
+        module M { locate constant N.c at "wrong.fpp" }|};
+      {|module template T { }
+        module M { locate template T at "wrong.fpp" }|};
+      {|module M { }
+        locate constant M at "wrong.fpp"|};
+      {|constant c = 0
+        locate type c at "wrong.fpp"|};
+    ];
+  List.iter
+    (expect_error ~substr:"location path 'wrong.fpp'")
+    [
+      {|module M { constant c = 0
+        locate constant c at "wrong.fpp" }|};
+      {|constant c = 0
+        module M { locate constant .c at "wrong.fpp" }|};
+      {|module M { constant c = 0 }
+        module M { locate constant c at "wrong.fpp" }|};
+      {|module N { module M { constant c = 0 } }
+        module N { locate constant M.c at "wrong.fpp" }|};
+    ]
+
+(* A specifier is a dictionary one exactly when the module-level definition
+   that it names, if any, is a dictionary definition, and the specifiers of a
+   name agree on that and on their path. *)
+let test_locate_dictionary () =
+  List.iter expect_no_errors
+    [
+      {|module M { dictionary type T = U32 }
+        locate dictionary type M.T at "<string>"|};
+      {|module M { dictionary constant c = 1 }
+        module N { locate dictionary constant M.c at "<string>" }|};
+      {|locate dictionary type T at "other.fpp"|};
+      {|module M { dictionary constant c = 1 }
+        module N { locate dictionary constant c at "other.fpp" }|};
+      {|passive component C { dictionary type T = U32 }
+        locate type C.T at "<string>"|};
+    ];
+  expect_error ~substr:"is a dictionary type"
+    {|module M { dictionary type T = U32 }
+      locate type M.T at "<string>"|};
+  expect_error ~substr:"is a dictionary constant"
+    {|module M { dictionary constant c = 1 }
+      module M { locate constant c at "<string>" }|};
+  expect_error ~substr:"does not match a dictionary definition"
+    {|module M { type T = U32 }
+      locate dictionary type M.T at "<string>"|};
+  expect_error ~substr:"one specifies dictionary and one does not"
+    {|locate type T at "other.fpp"
+      locate dictionary type T at "other.fpp"|};
+  expect_error ~substr:"inconsistent location path"
+    {|locate constant c at "a.fpp"
+      locate constant c at "b.fpp"|}
+
 (* ── Array pass cases ────────────────────────────────────────────────── *)
 
 let test_array_valid () = expect_no_errors {| array A = [3] U32 |}
@@ -18,9 +186,16 @@ let test_array_with_default () =
 let test_array_negative_size () =
   expect_error ~substr:"must be positive" {| array A = [-1] U32 |}
 
-let test_array_format_non_numeric () =
-  expect_error ~substr:"format specifier on non-numeric"
-    {| array A = [3] string format "{}" |}
+let test_array_format_not_integer () =
+  expect_error ~substr:"string is not an integer type"
+    {| array A = [3] string format "{x}" |}
+
+(* [{{] and [}}] are braces, not replacement fields. *)
+let test_array_format_escapes () =
+  expect_error ~substr:"too many replacement fields"
+    {| array A = [3] U32 format "{{}} {c} {}" |};
+  expect_error ~substr:"invalid replacement field"
+    {| array A = [3] U32 format "{.3d}" |}
 
 let test_array_default_count_mismatch () =
   expect_error ~substr:"default has" {| array A = [3] U32 default [ 1, 2 ] |}
@@ -28,6 +203,57 @@ let test_array_default_count_mismatch () =
 let test_array_string_default () =
   expect_error ~substr:"must be an array expression, got string"
     {| array A = [3] U32 default "hello" |}
+
+(* ── Dictionary definitions ────────────────────────────────────────── *)
+
+let test_dictionary_in_component () =
+  expect_error ~substr:"aliases a non-displayable type"
+    {| passive component C { type T1; dictionary type T2 = T1 } |};
+  expect_error ~substr:"dictionary constant 'c' must have a numeric"
+    {| passive component C { dictionary constant c = { x = 1 } } |}
+
+(* The types that a dictionary definition names are found in its scope, and a
+   dictionary constant has a value of a numeric, Boolean, string or enum
+   type. *)
+let test_dictionary_displayable () =
+  expect_error ~substr:"dictionary array 'X' element type is not displayable"
+    {|
+    module M { type A }
+    dictionary array X = [2] M.A
+  |};
+  expect_error ~substr:"dictionary array 'X' element type is not displayable"
+    {|
+    type A
+    module N { dictionary array X = [2] A }
+  |};
+  expect_error
+    ~substr:"dictionary struct 'S' member 'x' type is not displayable"
+    {|
+    module M { type A }
+    dictionary struct S { x: M.A }
+  |};
+  expect_error ~substr:"dictionary type 'T' aliases a non-displayable type"
+    {|
+    type A
+    module N { array B = [2] A
+      dictionary type T = B }
+  |};
+  expect_error ~substr:"dictionary constant 'c' must have a numeric"
+    {| dictionary constant c = [1, 2] |};
+  expect_error ~substr:"dictionary constant 'c' must have a numeric"
+    {|
+    constant s = { x = 1 }
+    dictionary constant c = s
+  |};
+  expect_no_errors
+    {|
+    module M { array A = [2] U8 }
+    type A
+    module M { dictionary type T = A }
+    enum E { X }
+    dictionary constant c = E.X
+    dictionary constant d = "a"
+  |}
 
 (* ── Enum pass cases ─────────────────────────────────────────────────── *)
 
@@ -41,6 +267,19 @@ let test_enum_explicit_values () =
 
 (* ── Enum fail cases ─────────────────────────────────────────────────── *)
 
+(* The constants of an enum all have a value or none does, whichever comes
+   first, and fpp-check reports the enum once. *)
+let test_enum_mixed_values () =
+  let check src =
+    Alcotest.(check (list string))
+      src
+      [ "enum constants must be all explicit or all implied" ]
+      (List.map (fun (d : Fpp.Check.diagnostic) -> d.msg) (errors src))
+  in
+  check {| enum E { A, B = 1 } |};
+  check {| enum E { A = 0, B } |};
+  check {| enum E { A, B = 1, C } |}
+
 let test_enum_string_constant () =
   expect_error ~substr:"must be numeric" {| enum E { X = "abc" } |}
 
@@ -52,8 +291,53 @@ let test_enum_duplicate_value () =
     enum E { X = a, Y = b + 1 }
   |}
 
+(* In the body of an enum, the name of one of its constants refers to it,
+   wherever it is defined and whatever the enclosing scopes define. *)
+let test_enum_constant_scope () =
+  expect_no_errors {| enum E { A = B + 1, B = 1 } |};
+  expect_no_errors {| passive component C { enum E { A = B + 1, B = 1 } } |};
+  expect_error ~substr:"same value" {| enum E { b = 2, c = b } |};
+  expect_error ~substr:"same value"
+    {|
+    module M {
+      constant b = 5
+      enum E { b = 2, c = b }
+    }
+  |};
+  expect_error ~substr:"dependency cycle" {| enum E { A = B, B = A } |};
+  expect_error ~substr:"dependency cycle"
+    {|
+    constant c = E.A
+    enum E { A = c }
+  |}
+
 let test_enum_bad_default () =
   expect_error ~substr:"not a valid enumerator" {| enum E { A, B } default C |}
+
+(* An enum default is an expression of the enum type: one of its constants, or
+   a constant whose value is one, resolved from the scope of the enum. *)
+let test_enum_default_constant () =
+  expect_no_errors
+    {|
+    module M {
+      constant a = E.A
+      constant b = a
+      enum E { A, B } default b
+    }
+    enum F { X, Y } default (Y)
+    enum G { X, Y } default G.X
+  |};
+  expect_error ~substr:"cannot convert enum E to enum F"
+    {|
+    enum E { A, B }
+    enum F { X } default E.A
+  |};
+  expect_error ~substr:"cannot convert enum E to enum G"
+    {|
+    enum E { A, B }
+    constant c = E.B
+    enum G { X } default c
+  |}
 
 let test_enum_no_constants () =
   expect_error ~substr:"has no constants" {| enum E { } |}
@@ -70,9 +354,14 @@ let test_struct_with_default () =
 
 (* ── Struct fail cases ───────────────────────────────────────────────── *)
 
-let test_struct_format_non_numeric () =
-  expect_error ~substr:"format specifier on non-numeric"
-    {| struct S { x: string format "{}" } |}
+(* The default replacement field converts any argument. *)
+let test_struct_format_default () =
+  expect_no_errors
+    {|
+    constant FW_FIXED_LENGTH_STRING_SIZE = 40
+    type FwSizeStoreType = U16
+    struct S { x: string format "x = {}" }
+  |}
 
 let test_struct_unknown_default_member () =
   expect_error ~substr:"unknown member"
@@ -104,34 +393,162 @@ let test_constant_hex () = expect_no_errors {| constant a = 0xFF |}
 let test_constant_undefined_ref () =
   expect_error ~substr:"undefined" {| constant b = a |}
 
+(* In [q.x], [q] names a constant if [q.x] names none: a type or a component
+   has no members to select. *)
+let test_constant_undefined_member () =
+  expect_error ~substr:"undefined symbol 'E.X'"
+    {|
+    enum E { A }
+    constant a = E.X
+  |};
+  expect_error ~substr:"undefined symbol 'C.d'"
+    {|
+    passive component C { constant c = 1 }
+    constant a = C.d
+  |};
+  expect_no_errors
+    {|
+    module M { constant s = { b = { c = 1 } } }
+    enum E { A }
+    constant a = M.s.b.c + E.A
+  |}
+
+(* The state enum of a state machine has the constant [__FPRIME_UNINITIALIZED]
+   and one constant per leaf state, named by its path with [_]. *)
+let test_state_enum_constants () =
+  let sm use =
+    Fmt.str
+      {|
+      state machine SM {
+        signal s
+        initial enter S1
+        state S1 { initial enter S2
+          state S2 { on s enter S3 } }
+        state S3
+      }
+      constant a = %s
+    |}
+      use
+  in
+  expect_error ~substr:"undefined symbol 'SM.State.X'" (sm "SM.State.X");
+  expect_error ~substr:"undefined symbol 'SM.State.S1'" (sm "SM.State.S1");
+  expect_no_errors (sm "SM.State.S1_S2");
+  expect_no_errors (sm "SM.State.__FPRIME_UNINITIALIZED");
+  expect_no_errors (sm "SM.State.S3\n array A = [2] SM.State default a");
+  expect_error ~substr:"cannot convert Integer to array A"
+    (sm "1\n array A = [2] SM.State default a");
+  expect_error ~substr:"cannot convert enum State to array A"
+    (sm
+       "SN.State.T\n\
+       \ state machine SN { initial enter T\n\
+       \ state T }\n\
+       \ array A = [1] SM.State default a")
+
+(* The definitions of a component or a state machine are checked like those of
+   a module, in the scope that they belong to, once. *)
+let test_scoped_definitions () =
+  let sm body =
+    Fmt.str "state machine M { %s\n initial enter S\n state S }" body
+  in
+  let component body = Fmt.str "passive component C { %s }" body in
+  List.iter
+    (fun scope ->
+      expect_error ~substr:"invalid arithmetic"
+        (scope {|constant a = "x"
+                 constant b = a + 1|});
+      expect_error ~substr:"invalid arithmetic"
+        ("constant a = 0\n"
+        ^ scope {|constant a = "x"
+                  constant b = a + 1|});
+      expect_no_errors
+        ({|constant a = "x"|} ^ "\n"
+        ^ scope "constant a = 0\n constant b = a + 1");
+      List.iter
+        (fun def ->
+          Alcotest.(check int) def 1 (List.length (errors (scope def))))
+        [
+          {|array A = [2] U32 default "x"|};
+          "struct S { x: U32 } default { y = 1 }";
+          {|enum E { X } default "s"|};
+        ])
+    [ sm; component ]
+
+(* The default of an array or a struct converts to its type, as fpp-check
+   converts values. *)
+let test_default_conversions () =
+  List.iter
+    (fun (defs, msg) -> expect_error ~substr:("cannot convert " ^ msg) defs)
+    [
+      ("array A = [2] U32 default [ true, false ]", "[2] bool to array A");
+      ( "type T = bool\narray A = [2] T default [ 1, 2 ]",
+        "[2] Integer to array A" );
+      ( "constant s = { x = false }\nstruct S { x: U32 } default s",
+        "{ x: bool } to struct S" );
+      ( "struct S { x: [2] U32 } default { x = [ 1, 2 ] }",
+        "{ x: [2] Integer } to struct S" );
+      ( "constant s = { x = 1 }\nstruct S { }\narray A = [2] S default [ s, s ]",
+        "[2] { x: Integer } to array A" );
+    ];
+  List.iter expect_no_errors
+    [
+      "struct S { x: U32, y: F32 } default { x = 1 }";
+      "array A = [3] U32 default 0";
+      "struct S { x: U32 } default 0";
+      "struct S { x: [2] U32 } default { x = 1 }";
+      "struct T { a: U8 }\narray A = [2] T default [ { a = 1 }, { a = 2 } ]";
+      "constant s = { x = 1 }\n\
+       module M { struct S { x: U8 }\n\
+       array A = [1] S default [ s ] }";
+    ]
+
 let suite =
   ( "check_def",
     [
+      Alcotest.test_case "locate_once" `Quick test_locate_once;
+      Alcotest.test_case "locate_file" `Quick test_locate_file;
+      Alcotest.test_case "locate_included" `Quick test_locate_included;
+      Alcotest.test_case "locate_own_module" `Quick test_locate_own_module;
+      Alcotest.test_case "locate_dictionary" `Quick test_locate_dictionary;
       Alcotest.test_case "array_valid" `Quick test_array_valid;
       Alcotest.test_case "array_with_default" `Quick test_array_with_default;
       Alcotest.test_case "array_negative_size" `Quick test_array_negative_size;
-      Alcotest.test_case "array_format_on_non_numeric" `Quick
-        test_array_format_non_numeric;
+      Alcotest.test_case "array_format_not_integer" `Quick
+        test_array_format_not_integer;
+      Alcotest.test_case "array_format_escapes" `Quick test_array_format_escapes;
       Alcotest.test_case "array_default_count_mismatch" `Quick
         test_array_default_count_mismatch;
       Alcotest.test_case "array_string_default" `Quick test_array_string_default;
       Alcotest.test_case "enum_valid" `Quick test_enum_valid;
       Alcotest.test_case "enum_with_default" `Quick test_enum_with_default;
       Alcotest.test_case "enum_explicit_values" `Quick test_enum_explicit_values;
+      Alcotest.test_case "enum_mixed_values" `Quick test_enum_mixed_values;
       Alcotest.test_case "enum_string_constant" `Quick test_enum_string_constant;
       Alcotest.test_case "enum_duplicate_value" `Quick test_enum_duplicate_value;
+      Alcotest.test_case "enum_constant_scope" `Quick test_enum_constant_scope;
       Alcotest.test_case "enum_bad_default" `Quick test_enum_bad_default;
+      Alcotest.test_case "enum_default_constant" `Quick
+        test_enum_default_constant;
+      Alcotest.test_case "scoped_definitions" `Quick test_scoped_definitions;
+      Alcotest.test_case "default_conversions" `Quick test_default_conversions;
       Alcotest.test_case "enum_no_constants" `Quick test_enum_no_constants;
       Alcotest.test_case "struct_valid" `Quick test_struct_valid;
       Alcotest.test_case "struct_with_default" `Quick test_struct_with_default;
-      Alcotest.test_case "struct_format_on_non_numeric" `Quick
-        test_struct_format_non_numeric;
+      Alcotest.test_case "struct_format_default" `Quick
+        test_struct_format_default;
       Alcotest.test_case "struct_unknown_default_member" `Quick
         test_struct_unknown_default_member;
       Alcotest.test_case "type_alias_valid" `Quick test_type_alias_valid;
       Alcotest.test_case "string_negative_size" `Quick test_string_negative_size;
       Alcotest.test_case "constant_arithmetic" `Quick test_constant_arithmetic;
       Alcotest.test_case "constant_hex" `Quick test_constant_hex;
+      Alcotest.test_case "dictionary_in_component" `Quick
+        test_dictionary_in_component;
+      Alcotest.test_case "dictionary_displayable" `Quick
+        test_dictionary_displayable;
       Alcotest.test_case "constant_undefined_ref" `Quick
         test_constant_undefined_ref;
+      Alcotest.test_case "locate_system" `Quick test_locate_system;
+      Alcotest.test_case "constant_undefined_member" `Quick
+        test_constant_undefined_member;
+      Alcotest.test_case "state_enum_constants" `Quick test_state_enum_constants;
     ] )

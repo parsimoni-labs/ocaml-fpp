@@ -19,7 +19,7 @@ let pp_warnings_table ppf (warnings : Fpp.Check.diagnostic list) =
       (fun (d : Fpp.Check.diagnostic) ->
         [
           View.role `Warning (text "!");
-          Fmt.kstr text "%s:%d:%d" d.loc.file d.loc.line d.loc.col;
+          Fmt.kstr text "%a" Fpp.Ast.pp_loc d.loc;
           text d.sm_name;
           text d.msg;
         ])
@@ -61,8 +61,9 @@ let failed file =
   { file; status = `Fail; components = 0; state_machines = 0; topologies = 0 }
 
 let check_file config file =
-  match Fpp.parse_file file with
-  | tu ->
+  match Common.parse_file file with
+  | None -> failed file
+  | Some tu ->
       let errors, _warnings = report (Fpp.Check.run config tu) in
       if errors <> [] then failed file
       else
@@ -73,9 +74,6 @@ let check_file config file =
           state_machines = List.length (Fpp.state_machines tu);
           topologies = List.length (Fpp.topologies tu);
         }
-  | exception Fpp.Parse_error e ->
-      Fmt.epr "%a %a@." Common.pp_err () Fpp.pp_error e;
-      failed file
 
 let pp_file_result ~verbose r =
   if r.status = `Fail then ()
@@ -161,8 +159,8 @@ let warning_spec_t =
      disable. Prefix with $(b,-) to disable, $(b,+) or bare name to enable. \
      Use $(b,all) or $(b,A) for all analyses. Names: $(b,coverage) ($(b,cov)), \
      $(b,liveness) ($(b,liv)), $(b,unused) ($(b,unu)), $(b,shadowing) \
-     ($(b,sha)), $(b,deadlock) ($(b,dea)), $(b,completeness) ($(b,com)), \
-     $(b,unconnected) ($(b,unc)), $(b,sync_cycle) ($(b,syn))."
+     ($(b,sha)), $(b,deadlock) ($(b,dea)), $(b,unconnected) ($(b,unc)), \
+     $(b,sync_cycle) ($(b,syn))."
   in
   let open Arg in
   value & opt_all spec_conv [] & info [ "w"; "warning" ] ~doc ~docv:"SPEC"

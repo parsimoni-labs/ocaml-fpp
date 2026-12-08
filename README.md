@@ -47,12 +47,12 @@ state machine Thermostat {
   }
 
   choice Check {
-    if tooCold enter Heating
+    if tooCold enter Heating \
     else enter CheckHot
   }
 
   choice CheckHot {
-    if tooHot enter Cooling
+    if tooHot enter Cooling \
     else enter Idle
   }
 
@@ -79,11 +79,11 @@ $ ofpp check Thermostat.fpp
 ╭───┬─────────────────────┬────────────┬─────────────────────────────────────╮
 │   │ Location            │ SM         │ Warning                             │
 ├───┼─────────────────────┼────────────┼─────────────────────────────────────┤
-│ ! │ Thermostat.fpp:41:8 │ Thermostat │ signal 'shutdown' not handled in    │
+│ ! │ Thermostat.fpp:41:9 │ Thermostat │ signal 'shutdown' not handled in    │
 │   │                     │            │ state 'Off'                         │
-│ ! │ Thermostat.fpp:41:8 │ Thermostat │ signal 'tempReading' not handled in │
+│ ! │ Thermostat.fpp:41:9 │ Thermostat │ signal 'tempReading' not handled in │
 │   │                     │            │ state 'Off'                         │
-│ ! │ Thermostat.fpp:41:8 │ Thermostat │ state 'Off' has no outgoing         │
+│ ! │ Thermostat.fpp:41:9 │ Thermostat │ state 'Off' has no outgoing         │
 │   │                     │            │ transitions (potential deadlock)    │
 ╰───┴─────────────────────┴────────────┴─────────────────────────────────────╯
 ✓ Thermostat.fpp
@@ -101,14 +101,21 @@ deployment sequence of [doc/DeploySequence.fpp](doc/DeploySequence.fpp):
 
 ## Relation to the upstream tools
 
-The parser is written with Menhir, with no conflicts. It accepts the 668
-valid files of the 670 `.fpp` files imported from the upstream test suite
-under `test/upstream`; the other two are upstream's own syntax-error tests.
+The parser is written with Menhir, with no conflicts. The parser and the
+checker run on the `fpp-syntax` and `fpp-check` tests of the nasa/fpp
+release named in `test/upstream/VERSION`. ofpp agrees with a test when it
+reports no error on an input that upstream accepts, and an error at the line
+and column that upstream points at on one it rejects. When a test also
+compares the `fpp-check -u` report of unconnected ports, ofpp must warn about
+the same ports. The tests that ofpp gets wrong are listed with the reason in
+the `expected_failures` of `test/test_fpp.ml` and `test/test_check.ml`.
 
-The checker runs on the upstream `fpp-check` tests: every file that
-upstream accepts passes, and every file that upstream rejects is rejected
-too, except an active instance with no queue size, which ofpp only warns
-about. Dictionary checks are not implemented. The warning-level analyses of
+To move to a new release, run `dune exec -- scripts/sync_upstream.exe
+vX` (`--from CLONE` reads a local nasa/fpp clone instead of GitHub), then
+`dune test`. Its `expected_failures` test prints each test that ofpp now
+gets wrong as an entry to fix or to list with a reason. Commit the result
+as "Update the fpp tests to vX".
+Dictionary checks are not implemented. The warning-level analyses of
 `ofpp check` are additions, apart from `unconnected`, which corresponds to
 `fpp-check -u`.
 
@@ -146,8 +153,7 @@ The warnings come from these analyses:
 | Unused declarations | `unused` | `unu` | an action, a guard or a signal is never used |
 | Transition shadowing | `shadowing` | `sha` | a state handles a signal that an ancestor also handles |
 | Deadlock | `deadlock` | `dea` | a leaf state has no outgoing transition, and no ancestor handles a signal for it |
-| Guard completeness | `completeness` | `com` | a choice has no `else` branch |
-| Unconnected ports | `unconnected` | `unc` | a general input port of a topology has no connection, direct or from a pattern |
+| Unconnected ports | `unconnected` | `unc` | a port with a direction of an instance of a topology has no connection, direct or from a pattern, as `fpp-check -u` reports it |
 | Synchronous cycles | `sync_cycle` | `syn` | a cycle of connections goes only to synchronous input ports, which would recurse without bound |
 
 All of them run by default. `--warning` enables or disables them and
@@ -318,7 +324,7 @@ Node and Playwright.
 
 FPP is the work of the F Prime team at NASA's Jet Propulsion Laboratory,
 who maintain its specification, its reference compiler and its test suite
-in [nasa/fpp](https://github.com/nasa/fpp). The 670 test files under
+in [nasa/fpp](https://github.com/nasa/fpp). The test files under
 `test/upstream/` come from that repository.
 
 ## Licence

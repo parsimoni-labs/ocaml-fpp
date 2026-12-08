@@ -44,18 +44,22 @@ let topology_name_t =
     & info [ "topology" ] ~docv:"NAME"
         ~doc:"Only output the topology named $(docv).")
 
+let parse_file file =
+  match Fpp.parse_file ~includes:true file with
+  | tu -> Some tu
+  | exception Fpp.Parse_error e ->
+      Fmt.epr "%a %a@." pp_err () Fpp.pp_error e;
+      None
+
 let parse_files files =
-  let tus = ref [] in
-  let ok = ref true in
-  List.iter
-    (fun file ->
-      match Fpp.parse_file file with
-      | tu -> tus := (file, tu) :: !tus
-      | exception Fpp.Parse_error e ->
-          Fmt.epr "%a %a@." pp_err () Fpp.pp_error e;
-          ok := false)
-    files;
-  if not !ok then None else Some (List.rev !tus)
+  let parsed =
+    List.map
+      (fun file -> Option.map (fun tu -> (file, tu)) (parse_file file))
+      files
+  in
+  if List.for_all Option.is_some parsed then
+    Some (List.filter_map Fun.id parsed)
+  else None
 
 let merge per_file =
   let members =
@@ -64,6 +68,8 @@ let merge per_file =
       per_file
   in
   { Fpp.Ast.tu_members = members }
+
+let model per_file = Fpp.expand (merge per_file)
 
 let state_machines ~name tu =
   let sms = Fpp.state_machines tu in

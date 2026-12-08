@@ -312,8 +312,8 @@ let test_topology_with_import () =
     instance b1: B base id 0x200
     instance a2: A base id 0x300
     topology Sub {
-      public instance a1
-      public instance b1
+      instance a1
+      instance b1
       connections C { a1.out -> b1.inp }
     }
     topology Main {

@@ -65,20 +65,6 @@ val transition_shadowing :
     [members] for each signal that it handles and that one of its ancestors also
     handles. *)
 
-(** {1 Guard completeness}
-
-    Warns when a choice has no [else] branch. Such a choice does not transition
-    when no guard holds. UML calls a model ill-formed when no guard of a choice
-    holds, and recommends an [else] branch. Only the presence of an [else]
-    branch is checked; guards are not evaluated. *)
-
-val guard_completeness :
-  sm_name:string ->
-  Ast.state_machine_member Ast.node Ast.annotated list ->
-  Check_env.diagnostic list
-(** [guard_completeness ~sm_name members] is a warning for each choice of
-    [members], at any depth, that has no [else] branch. *)
-
 (** {1 Deadlock detection}
 
     Warns about leaf states that have no outgoing transition and no ancestor

@@ -91,6 +91,100 @@ let test_event_format_mismatch () =
     }
   |}
 
+(* Each replacement field fits the type of its argument: an event parameter,
+   or the value of a channel. *)
+let test_event_format_types () =
+  expect_error ~substr:"T is not an integer type"
+    {|
+    passive component C {
+      type T = bool
+      event E(a: U32, b: T) severity activity low format "{x} {x}"
+    }
+  |};
+  expect_error ~substr:"missing replacement field"
+    {| passive component C { telemetry T: U32 format "abc" } |};
+  let errs =
+    errors
+      {| passive component C { event E(a: U) severity activity low format "{d}" } |}
+  in
+  List.iter
+    (fun (d : Fpp.Check.diagnostic) ->
+      if msg_contains ~substr:"format string" d.msg then
+        Alcotest.failf "undefined type checked against a format: %s" d.msg)
+    errs
+
+(* A throttle count is in [1, 2^31), and a throttle period converts to
+   [{ seconds: U32, useconds: U32 }] with fewer than 10^6 microseconds. *)
+let test_event_throttle_ranges () =
+  let event throttle =
+    Fmt.str
+      {| passive component C { event E severity activity low format "" %s } |}
+      throttle
+  in
+  expect_error ~substr:"throttle count" (event "throttle 0x80000000");
+  expect_error ~substr:"cannot convert"
+    (event "throttle 10 every { seconds = 1, minutes = 10 }");
+  expect_error ~substr:"useconds"
+    (event "throttle 10 every { useconds = 1000000 }");
+  expect_error ~substr:"seconds" (event "throttle 10 every { seconds = -1 }")
+
+(* Each level of limit appears once in a specifier, and each limit converts
+   to the type of the channel. *)
+let test_telemetry_limits () =
+  let channel spec =
+    Fmt.str {| passive component C { telemetry T: %s } |} spec
+  in
+  expect_error ~substr:"duplicate red limit"
+    (channel "U32 high { red 10, red 11 }");
+  expect_error ~substr:"cannot convert Integer to bool"
+    (channel "bool low { red 0 }");
+  expect_error ~substr:"cannot convert Integer to B"
+    {|
+    passive component C {
+      type B = bool
+      telemetry T: B low { yellow 1 }
+    }
+  |}
+
+let test_ref_params () =
+  expect_error ~substr:"command 'C' cannot have ref parameters"
+    {| passive component C { sync command C(ref a: U32) } |};
+  expect_error ~substr:"event 'E' cannot have ref parameters"
+    {|
+    passive component C {
+      event E(ref a: U32) severity activity low format "{}"
+    }
+  |}
+
+(* The types of event parameters and of parameters are displayable, wherever
+   they are defined. *)
+let test_displayable_members () =
+  expect_error ~substr:"event parameter 'x' type is not displayable"
+    {|
+    type T
+    passive component C {
+      event E(x: T) severity activity low format "{}"
+    }
+  |};
+  expect_error ~substr:"parameter 'P' type is not displayable"
+    {|
+    module M { type T }
+    passive component C { param P: M.T }
+  |}
+
+let test_param_default () =
+  expect_error ~substr:"cannot convert [2] Integer to U32x3"
+    {|
+    array U32x3 = [3] U32
+    passive component C { param P: U32x3 default [ 0, 1 ] }
+  |};
+  expect_error ~substr:"cannot convert string to U32"
+    {| passive component C { param P: U32 default "a" } |}
+
+let test_container_priority () =
+  expect_error ~substr:"container priority must be non-negative"
+    {| passive component C { product container K default priority -1 } |}
+
 (* ── Undefined type in component ─────────────────────────────────────── *)
 
 let test_undefined_type () =
@@ -111,6 +205,44 @@ let test_duplicate_command_opcode () =
       async input port p: P
       async command a opcode 0
       async command b opcode 0
+    }
+  |}
+
+(* An implicit identifier is one more than the one before it. *)
+let test_duplicate_implicit_id () =
+  expect_error ~substr:"duplicate event ID 0x11"
+    {|
+    passive component C {
+      event E1 severity activity low id 0x11 format ""
+      event E2 severity activity low id 0x10 format ""
+      event E3 severity activity low format ""
+    }
+  |}
+
+(* The set and save commands of a parameter take opcodes after the commands
+   before them. *)
+let test_duplicate_param_opcode () =
+  expect_error ~substr:"duplicate command opcode 0x1"
+    {|
+    passive component C {
+      param P: U32
+      sync command A opcode 1
+    }
+  |};
+  expect_error ~substr:"duplicate command opcode 0x10"
+    {|
+    passive component C {
+      param P: U32 save opcode 0x10
+      sync command A opcode 0x10
+    }
+  |}
+
+let test_duplicate_param_command_name () =
+  expect_error ~substr:"duplicate command name 'P_PRM_SET'"
+    {|
+    passive component C {
+      param p: U32
+      sync command P_PRM_SET
     }
   |}
 
@@ -142,6 +274,124 @@ let test_product_request_needs_recv () =
     passive component C { product request port productRequestOut }
   |}
 
+(* ── Ports that dictionary specifiers need (checked against fpp-check) ── *)
+
+let fw =
+  {|
+    module Fw {
+      port Cmd; port CmdReg; port CmdResponse
+      port Log; port LogText; port Time
+      port PrmGet; port PrmSet; port Tlm
+      port DpGet; port DpSend
+    }
+  |}
+
+let test_event_ports () =
+  expect_error ~substr:"has events but no text event port"
+    (fw
+   ^ {|
+    passive component C {
+      event port eventOut
+      time get port timeGetOut
+      event E severity activity low format "e"
+    }
+  |}
+    );
+  expect_error ~substr:"has events but no time get port"
+    (fw
+   ^ {|
+    passive component C {
+      event port eventOut
+      text event port textEventOut
+      event E severity activity low format "e"
+    }
+  |}
+    )
+
+let test_param_ports () =
+  expect_error ~substr:"has parameters but no command recv port"
+    (fw
+   ^ {|
+    passive component C {
+      param get port prmGetOut
+      param set port prmSetOut
+      param P: U32
+    }
+  |}
+    )
+
+let test_telemetry_ports () =
+  expect_error ~substr:"has telemetry but no time get port"
+    (fw
+   ^ {|
+    passive component C {
+      telemetry port tlmOut
+      telemetry T: U32
+    }
+  |}
+    )
+
+let test_product_time_port () =
+  expect_error ~substr:"has data products but no time get port"
+    (fw
+   ^ {|
+    passive component C {
+      product get port productGetOut
+      product send port productSendOut
+      product record R: U32
+      product container K
+    }
+  |}
+    )
+
+let test_all_ports () =
+  expect_no_errors
+    (fw
+   ^ {|
+    passive component C {
+      command recv port cmdIn
+      command reg port cmdRegOut
+      command resp port cmdResponseOut
+      event port eventOut
+      text event port textEventOut
+      time get port timeGetOut
+      param get port prmGetOut
+      param set port prmSetOut
+      telemetry port tlmOut
+      sync command C
+      event E severity activity low format "e"
+      param P: U32
+      telemetry T: U32
+    }
+  |}
+    )
+
+(* ── Interface imports ─────────────────────────────────────────────── *)
+
+let test_import_undefined_interface () =
+  expect_error ~substr:"undefined interface 'Fw.Nope'"
+    {| passive component C { import Fw.Nope } |}
+
+let test_interface_import_undefined () =
+  expect_error ~substr:"undefined interface 'Nope'"
+    {| interface I { import Nope } |}
+
+let test_import_port_as_interface () =
+  expect_error ~substr:"'P' is a port, not an interface"
+    {|
+    port P
+    passive component C { import P }
+  |}
+
+let test_import_interface_ok () =
+  expect_no_errors
+    {|
+    port P
+    module Fw { interface I { sync input port p: P } }
+    interface J { import Fw.I }
+    passive component C { import J }
+  |}
+
 let suite =
   ( "check_comp",
     [
@@ -163,11 +413,37 @@ let suite =
         test_command_negative_opcode;
       Alcotest.test_case "event_format_mismatch" `Quick
         test_event_format_mismatch;
+      Alcotest.test_case "event_format_types" `Quick test_event_format_types;
+      Alcotest.test_case "event_throttle_ranges" `Quick
+        test_event_throttle_ranges;
+      Alcotest.test_case "telemetry_limits" `Quick test_telemetry_limits;
+      Alcotest.test_case "ref_params" `Quick test_ref_params;
+      Alcotest.test_case "displayable_members" `Quick test_displayable_members;
+      Alcotest.test_case "param_default" `Quick test_param_default;
+      Alcotest.test_case "container_priority" `Quick test_container_priority;
       Alcotest.test_case "undefined_type" `Quick test_undefined_type;
       Alcotest.test_case "duplicate_command_opcode" `Quick
         test_duplicate_command_opcode;
+      Alcotest.test_case "duplicate_implicit_id" `Quick
+        test_duplicate_implicit_id;
+      Alcotest.test_case "duplicate_param_opcode" `Quick
+        test_duplicate_param_opcode;
+      Alcotest.test_case "duplicate_param_command_name" `Quick
+        test_duplicate_param_command_name;
       Alcotest.test_case "product_get_no_request" `Quick
         test_product_get_no_request;
       Alcotest.test_case "product_request_needs_recv" `Quick
         test_product_request_needs_recv;
+      Alcotest.test_case "event_ports" `Quick test_event_ports;
+      Alcotest.test_case "param_ports" `Quick test_param_ports;
+      Alcotest.test_case "telemetry_ports" `Quick test_telemetry_ports;
+      Alcotest.test_case "product_time_port" `Quick test_product_time_port;
+      Alcotest.test_case "all_ports" `Quick test_all_ports;
+      Alcotest.test_case "import_undefined_interface" `Quick
+        test_import_undefined_interface;
+      Alcotest.test_case "interface_import_undefined" `Quick
+        test_interface_import_undefined;
+      Alcotest.test_case "import_port_as_interface" `Quick
+        test_import_port_as_interface;
+      Alcotest.test_case "import_interface_ok" `Quick test_import_interface_ok;
     ] )

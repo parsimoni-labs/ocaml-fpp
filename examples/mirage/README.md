@@ -106,7 +106,7 @@ Typed ports on interfaces model the module type contract:
 
 ```fpp
 port BlockRead(offset: U64, _0: Buffer) -> BlockError
-port NetWrite(size: U32, _0: Buffer) -> NetError
+port NetWrite($size: U32, _0: Buffer) -> NetError
 port IpInput(src: IpAddr, dst: IpAddr, _0: Buffer)
 ```
 
@@ -133,7 +133,8 @@ callback program.
 
 ## Instance param overrides
 
-Per-topology build-time values use native FPP syntax:
+Per-topology build-time values use an ofpp extension of the instance
+specifier syntax, which fpp-check rejects:
 
 ```fpp
 topology TcpipStack {
@@ -196,10 +197,10 @@ topology UnixNetwork {
 
 ## Configuration and runtime parameters
 
-FPP provides three mechanisms for configuration:
+The example uses three mechanisms for configuration:
 
-1. **Instance param overrides.** `instance name(param = value)` gives
-   a build-time value that does not depend on the target.
+1. **Instance param overrides.** `instance name(param = value)`, an ofpp
+   extension, gives a build-time value that does not depend on the target.
 2. **Init specs.** `phase N "code"` gives a target-specific code string.
 3. **`external param`.** A value set at run time, through a Cmdliner term.
 

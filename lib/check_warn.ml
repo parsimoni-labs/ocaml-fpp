@@ -42,11 +42,11 @@ let transition_signals (st : Ast.def_state) =
       | _ -> None)
     st.members
 
-(** Leaf states that a transition to [name], written inside state [scope], can
+(** Leaf states that a transition to [target], written inside state [scope], can
     enter. Choices and initial transitions are followed. *)
-let resolve_target names ~scope name =
-  let rec go visited ~scope name =
-    match resolve_name names ~scope name with
+let resolve_target names ~scope target =
+  let rec go visited ~scope target =
+    match target_node names ~scope target with
     | None -> SSet.empty
     | Some (q, _) when SSet.mem q visited -> SSet.empty
     | Some (q, node) -> (
@@ -54,12 +54,11 @@ let resolve_target names ~scope name =
           let visited = SSet.add q visited in
           List.fold_left
             (fun acc (te : Ast.transition_expr Ast.node) ->
-              let name = target_name te.data.target in
-              SSet.union acc (go visited ~scope name))
+              SSet.union acc (go visited ~scope te.data.target))
             SSet.empty tes
         in
         match node with
-        | State st when state_has_substates st ->
+        | State { data = st; _ } when state_has_substates st ->
             follow ~scope:q
               (List.filter_map
                  (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
@@ -68,9 +67,9 @@ let resolve_target names ~scope name =
                    | _ -> None)
                  st.members)
         | State _ -> SSet.singleton q
-        | Choice (scope, c) -> follow ~scope (choice_transitions c))
+        | Choice (scope, c) -> follow ~scope (choice_transitions c.data))
   in
-  go SSet.empty ~scope name
+  go SSet.empty ~scope target
 
 (** Build the transition graph of the leaf states, with qualified names. A state
     has an edge for each of its transitions and of those that it inherits.
@@ -89,8 +88,7 @@ let build_state_graph members =
           let next =
             match action with
             | Ast.Transition te ->
-                let target = target_name te.data.target in
-                resolve_target names ~scope:name target
+                resolve_target names ~scope:name te.data.target
             | Ast.Do _ -> SSet.empty
           in
           SMap.add signal next acc)
@@ -264,14 +262,9 @@ let use_trans_expr used (te : Ast.transition_expr) =
   List.iter (mark used.actions) te.actions
 
 let use_choice used (c : Ast.def_choice) =
-  List.iter
-    (fun cm ->
-      match cm with
-      | Ast.If (guard_opt, te) ->
-          Option.iter (mark used.guards) guard_opt;
-          use_trans_expr used te.data
-      | Ast.Else te -> use_trans_expr used te.data)
-    c.members
+  mark used.guards c.guard;
+  use_trans_expr used c.if_.data;
+  use_trans_expr used c.else_.data
 
 let use_transition used (tr : Ast.spec_state_transition) =
   mark used.signals tr.signal;
@@ -358,44 +351,6 @@ let transition_shadowing ~sm_name members =
   List.concat_map
     (walk_state ~parent_signals:SSet.empty)
     (collect_sm_states members)
-
-(* ── Guard completeness ────────────────────────────────────────────── *)
-
-(** Check whether a choice definition has an else branch. *)
-let choice_has_else (c : Ast.def_choice) =
-  List.exists
-    (fun cm -> match cm with Ast.Else _ -> true | _ -> false)
-    c.members
-
-(** Warn about choices that lack an else branch. A choice without else may
-    silently fail to transition if no guard evaluates to true. The UML
-    specification considers such models "ill-formed". *)
-let guard_completeness ~sm_name members =
-  let check_choice (c : Ast.def_choice) =
-    if choice_has_else c then []
-    else
-      [
-        warning ~sm_name c.name.loc
-          (Fmt.str "choice '%s' has no else branch (may fail to transition)"
-             c.name.data);
-      ]
-  in
-  let rec from_state (st : Ast.def_state) =
-    List.concat_map
-      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Def_choice c -> check_choice c
-        | Ast.Def_state sub -> from_state sub
-        | _ -> [])
-      st.members
-  in
-  List.concat_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_choice c -> check_choice c
-      | Ast.Def_state st -> from_state st
-      | _ -> [])
-    members
 
 (* ── Sink state / deadlock detection ────────────────────────────────── *)
 

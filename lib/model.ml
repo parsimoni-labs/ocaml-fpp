@@ -169,8 +169,7 @@ let int_exn ~what env (e : Ast.expr Ast.node) =
   match eval_int env e with
   | Some n -> n
   | None ->
-      fail_invalid "%s:%d:%d: %s is not an integer constant" e.loc.file
-        e.loc.line e.loc.col what
+      fail_invalid "%a: %s is not an integer constant" Ast.pp_loc e.loc what
 
 (* ── Types ─────────────────────────────────────────────────────────── *)
 
@@ -182,9 +181,7 @@ let type_name t ~scope (qi : Ast.qual_ident Ast.node) =
   let name = Ast.string_of_qual_ident qi.data in
   let rec find = function
     | [] when Hashtbl.mem t.defs name -> name
-    | [] ->
-        fail_invalid "%s:%d:%d: type %s not found" qi.loc.file qi.loc.line
-          qi.loc.col name
+    | [] -> fail_invalid "%a: type %s not found" Ast.pp_loc qi.loc name
     | _ :: outer as scope ->
         let full = String.concat "." (List.rev_append scope [ name ]) in
         if Hashtbl.mem t.defs full then full else find outer
@@ -315,7 +312,7 @@ let resolve_def t { env; scope; def } =
             let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
             let v =
               match c.value with
-              | Some e -> int_exn ~what:"enumerated constant" env e
+              | Some x -> int_exn ~what:"enumerated constant" env (in_enum e x)
               | None -> next
             in
             (v + 1, (c.name.data, v) :: acc))
@@ -436,72 +433,43 @@ let ports env (comp : Ast.def_component) =
       | _ -> None)
     comp.members
 
-(* The identifiers of a kind of member: the one given, or one more than the
-   one before. *)
-let numbered ~base env pick members =
-  let _, items =
-    List.fold_left
-      (fun (next, acc) ann ->
-        match pick (Ast.unannotate ann).Ast.data with
-        | None -> (next, acc)
-        | Some (id, x) ->
-            let id =
-              match id with
-              | Some e -> int_exn ~what:"identifier" env e
-              | None -> next
-            in
-            (id + 1, x (base + id) :: acc))
-      (0, []) members
-  in
-  List.rev items
+(* The dictionary specifiers of [members], with their identifiers. *)
+let dictionary env members =
+  Check_comp.dictionary
+    (fun e -> Some (int_exn ~what:"identifier" env e))
+    members
 
-(* Commands and parameter opcodes share one sequence. *)
-let opcodes ~base t ~scope env members =
-  let _, cmds, prms =
-    List.fold_left
-      (fun (next, cmds, prms) ann ->
-        let opcode e next =
-          match e with Some e -> int_exn ~what:"opcode" env e | None -> next
-        in
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Spec_command c ->
-            let op = opcode c.opcode next in
-            let cmd =
-              {
-                name = c.name.data;
-                opcode = base + op;
-                kind = c.kind;
-                params = params t ~scope env c.params;
-              }
-            in
-            (op + 1, cmd :: cmds, prms)
-        | Ast.Spec_param p ->
-            let set = opcode p.set_opcode next in
-            let save = opcode p.save_opcode (set + 1) in
-            (save + 1, cmds, (p, base + set, base + save) :: prms)
-        | _ -> (next, cmds, prms))
-      (0, [], []) members
-  in
-  (List.rev cmds, List.rev prms)
+(* An identifier of [dictionary] is known: [int_exn] fails on one that is not. *)
+let known = function Some n -> n | None -> fail_invalid "unknown identifier"
 
-let parameters ~base t ~scope env members prms =
-  let ids =
-    numbered ~base env
-      (function
-        | Ast.Spec_param p -> Some (p.id, fun id -> (p.name.data, id))
-        | _ -> None)
-      members
-  in
-  List.map2
-    (fun ((p : Ast.spec_param), set_opcode, save_opcode) (_, id) ->
-      {
-        name = p.name.data;
-        id;
-        type_ = ty t ~scope env p.type_.data;
-        set_opcode;
-        save_opcode;
-      })
-    prms ids
+let commands ~base t ~scope env dict =
+  List.filter_map
+    (function
+      | Ast.Spec_command c, Check_comp.Opcode op ->
+          Some
+            {
+              name = c.name.data;
+              opcode = base + known op;
+              kind = c.kind;
+              params = params t ~scope env c.params;
+            }
+      | _ -> None)
+    dict
+
+let parameters ~base t ~scope env dict =
+  List.filter_map
+    (function
+      | Ast.Spec_param p, Check_comp.Param ids ->
+          Some
+            {
+              name = p.name.data;
+              id = base + known ids.id;
+              type_ = ty t ~scope env p.type_.data;
+              set_opcode = base + known ids.set;
+              save_opcode = base + known ids.save;
+            }
+      | _ -> None)
+    dict
 
 (* The full name of the state machine [qi] used in the component [comp], whose
    full name is [component], defined in [cenv]; and its definition with the
@@ -523,7 +491,7 @@ let sm_definition ~component cenv (comp : Ast.def_component)
         Option.map
           (fun d -> (component ^ "." ^ id.data, cenv, d))
           (in_component id.data)
-    | Ast.Qualified _ -> None
+    | Ast.Qualified _ | Ast.Absolute _ -> None
   in
   match here with
   | Some r -> r
@@ -536,8 +504,7 @@ let sm_definition ~component cenv (comp : Ast.def_component)
       match find cenv (fun env -> env.state_machines) qi.data with
       | Some (env, d) -> (full, env, d)
       | None ->
-          fail_invalid "%s:%d:%d: state machine %s not found" qi.loc.file
-            qi.loc.line qi.loc.col
+          fail_invalid "%a: state machine %s not found" Ast.pp_loc qi.loc
             (Ast.string_of_qual_ident qi.data))
 
 (* The signals of the state machine [d], whose full name is [full]. *)
@@ -584,30 +551,31 @@ let phase_name (e : Ast.expr Ast.node) =
   match e.data with
   | Ast.Dot (_, id) -> id.data
   | Ast.Ident id -> id.data
-  | _ ->
-      fail_invalid "%s:%d:%d: a phase is a constant" e.loc.file e.loc.line
-        e.loc.col
+  | _ -> fail_invalid "%a: a phase is a constant" Ast.pp_loc e.loc
 
-let events ~base t ~scope env members =
-  numbered ~base env
+let events ~base t ~scope env dict =
+  List.filter_map
     (function
-      | Ast.Spec_event e ->
+      | Ast.Spec_event e, Check_comp.Id i ->
           let params = params t ~scope env e.params in
           Some
-            ( e.id,
-              fun id ->
-                { name = e.name.data; id; severity = e.severity; params } )
+            {
+              name = e.name.data;
+              id = base + known i;
+              severity = e.severity;
+              params;
+            }
       | _ -> None)
-    members
+    dict
 
-let channels ~base t ~scope env members =
-  numbered ~base env
+let channels ~base t ~scope env dict =
+  List.filter_map
     (function
-      | Ast.Spec_tlm_channel c ->
+      | Ast.Spec_tlm_channel c, Check_comp.Id i ->
           let type_ = ty t ~scope env c.type_.data in
-          Some (c.id, fun id -> { name = c.name.data; id; type_ })
+          Some { name = c.name.data; id = base + known i; type_ }
       | _ -> None)
-    members
+    dict
 
 let resolve_instance t full =
   match lookup t.root (fun env -> env.instances) full with
@@ -627,7 +595,9 @@ let resolve_instance t full =
           let scope = scope_of component in
           let opt e = Option.map (int_exn ~what:"instance constant" ienv) e in
           let base = int_exn ~what:"base id" ienv i.base_id in
-          let commands, prms = opcodes ~base t ~scope cenv comp.members in
+          let dict =
+            dictionary (enter_module cenv comp.name.data) comp.members
+          in
           let rel_file f =
             if Filename.is_relative f then
               Filename.concat (Filename.dirname i.name.loc.file) f
@@ -655,10 +625,10 @@ let resolve_instance t full =
                   (phase_name s.Ast.phase, s.code.data))
                 i.init;
             ports = ports cenv comp;
-            commands;
-            events = events ~base t ~scope cenv comp.members;
-            channels = channels ~base t ~scope cenv comp.members;
-            params = parameters ~base t ~scope cenv comp.members prms;
+            commands = commands ~base t ~scope cenv dict;
+            events = events ~base t ~scope cenv dict;
+            channels = channels ~base t ~scope cenv dict;
+            params = parameters ~base t ~scope cenv dict;
             state_machines = state_machines t ~component cenv comp;
           })
 
@@ -689,7 +659,7 @@ let v (tu : Ast.translation_unit) name =
       in
       match errors with
       | { loc; msg; _ } :: _ ->
-          Fmt.kstr Result.error "%s:%d:%d: %s" loc.file loc.line loc.col msg
+          Fmt.kstr Result.error "%a: %s" Ast.pp_loc loc msg
       | [] -> (
           let expanded = Topology.expand ctx name env topo in
           let defs = index_defs root tu in

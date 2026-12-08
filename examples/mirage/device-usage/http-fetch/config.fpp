@@ -17,8 +17,8 @@ topology UnixHttpFetch {
   instance unikernel
 
   connections Start {
-    resolver_unix.stack -> stackv4v6.connect
-    conduit_tcp.stack -> stackv4v6.connect
+    resolver_unix.$stack -> stackv4v6.connect
+    conduit_tcp.$stack -> stackv4v6.connect
     cohttp_client.resolver -> resolver_unix.connect
     cohttp_client.conduit -> conduit_tcp.start
     unikernel.http -> cohttp_client.ctx

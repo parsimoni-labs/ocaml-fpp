@@ -37,6 +37,14 @@ let test_passive_cannot_have_cpu () =
       cpu 0
   |}
 
+let test_active_requires_queue_size () =
+  expect_error ~substr:"active component instance 'c' requires queue size"
+    {|
+    port P
+    active component C { async input port p: P }
+    instance c: C base id 0x100
+  |}
+
 let test_passive_no_queue_size () =
   expect_error ~substr:"cannot have queue size"
     {|
@@ -69,6 +77,27 @@ let test_negative_base_id () =
     passive component C { }
     instance c: C base id -1
   |}
+
+(* The ID range of an instance ends at its largest identifier, whatever its
+   kind, not at its number of identifiers. *)
+let test_id_range_largest_id () =
+  let instances base =
+    Fmt.str
+      {|
+    module Fw { port Cmd; port CmdReg; port CmdResponse }
+    passive component C {
+      command recv port cmdIn
+      command reg port cmdRegOut
+      command resp port cmdResponseOut
+      sync command A opcode 0x10
+    }
+    instance c1: C base id 0x100
+    instance c2: C base id %d
+  |}
+      base
+  in
+  expect_error ~substr:"conflicts with 'c1'" (instances 0x110);
+  expect_no_errors (instances 0x111)
 
 (* ── Topology duplicate detection ────────────────────────────────────── *)
 
@@ -222,8 +251,12 @@ let test_pattern_inputs_connected () =
   |}
 
 let test_command_source_inputs_connected () =
-  expect_no_warnings
-    {|
+  Alcotest.(check (list string))
+    "only the output port is not connected"
+    [ "port 'd.seqRespOut' is not connected" ]
+  @@ List.map (fun (d : Fpp.Check.diagnostic) -> d.msg)
+  @@ warnings
+       {|
     module Fw {
       port Cmd
       port CmdReg
@@ -295,6 +328,76 @@ let subtopology =
 
 let test_topology_instance () = expect_no_errors subtopology
 
+(* A topology implements an interface when each port of the interface is a
+   port of the topology, of the same kind, type and size. *)
+let test_implements () =
+  let src ?(implements = "I") ?(ports = "port r = c.q") iface =
+    component
+    ^ Fmt.str
+        {|
+        constant N = 1
+        interface I { %s }
+        instance c: C base id 0x100
+        topology Sub { instance c
+          port s = c.q }
+        topology A implements %s { instance Sub
+          %s }
+        |}
+        iface implements ports
+  in
+  expect_no_errors (src "output port r: P");
+  expect_no_errors (src "output port r: [N] P");
+  expect_no_errors (src ~ports:"port r = Sub.s" "output port r: P");
+  expect_no_errors (src ~implements:"I, I" "");
+  List.iter
+    (fun (substr, implements, iface) ->
+      expect_error ~substr (src ~implements iface))
+    [
+      ("port 'r' does not match", "I", "output port r: [2] P");
+      ("port 'r' does not match", "I", "sync input port r: P");
+      ("port 'r' does not match", "I", "output port r: serial");
+      ("port 'x' is missing", "I", "output port r: P\n output port x: P");
+      ("undefined interface 'J'", "J", "");
+      ("'P' is a port, not an interface", "I, P", "");
+    ]
+
+(* An instance argument of a template implements the interface of its
+   parameter with the same comparison of ports, sizes evaluated. *)
+let test_template_instance_args () =
+  let src ~n ~arg =
+    Fmt.str
+      {|
+      port P
+      constant N = %d
+      interface I { output port pOut: [N] P }
+      passive component C { output port pOut: [2] P }
+      instance c: C base id 0x100
+      topology Sub { instance c
+        port pOut = c.pOut }
+      module template T(instance i: I) { constant k = 0 }
+      expand T(instance %s)
+      |}
+      n arg
+  in
+  expect_no_errors (src ~n:2 ~arg:"c");
+  expect_no_errors (src ~n:2 ~arg:"Sub");
+  expect_error ~substr:"port 'pOut' does not match" (src ~n:3 ~arg:"c");
+  expect_error ~substr:"port 'pOut' does not match" (src ~n:3 ~arg:"Sub")
+
+(* A model has at most one system, in any module. *)
+let test_one_system () =
+  let src systems = "deployment topology T {}\n" ^ systems in
+  expect_no_errors (src "system S: T");
+  expect_no_errors (src "module M { system S: T }");
+  List.iter
+    (fun systems ->
+      expect_error ~substr:"duplicate system definition 'S2'" (src systems))
+    [
+      "system S1: T\nsystem S2: T";
+      "system S1: T\nmodule M { system S2: T }";
+      "module M { system S1: T }\nmodule M { system S2: T }";
+    ]
+
 let test_flatten_topology_instance () =
   let conns =
     List.assoc "T" (Fpp.flatten (parse subtopology))
@@ -303,6 +406,101 @@ let test_flatten_topology_instance () =
           c.to_.instance c.to_.port)
   in
   Alcotest.(check (list string)) "connections" [ "X S.a.q -> b.p" ] conns
+
+(* The instance of a topology port is a member of the topology, even when no
+   other topology uses the port. *)
+let test_port_instance_not_member () =
+  expect_error ~substr:"instance 'b' not in topology"
+    {|
+    port P
+    passive component C { sync input port p: P }
+    instance a: C base id 0x100
+    instance b: C base id 0x200
+    topology T {
+      instance a
+      port q = b.p
+    }
+  |}
+
+(* An internal port is not a port instance, so no topology port names it. *)
+let test_port_internal () =
+  expect_error ~substr:"topology port 'q' cannot point to internal port"
+    {|
+    active component C { internal port i }
+    instance a: C base id 0x100 queue size 10
+    topology T {
+      instance a
+      port q = a.i
+    }
+  |}
+
+(* An undefined instance in a topology is reported once, as undefined. *)
+let undefined_once members () =
+  let src =
+    Fmt.str
+      {|
+    port P
+    passive component C {
+      sync input port pIn: P
+      output port pOut: P
+    }
+    instance a: C base id 0x100
+    topology T {
+      instance a
+      %s
+    }
+  |}
+      members
+  in
+  let about_u =
+    List.filter
+      (fun (d : Fpp.Check.diagnostic) -> msg_contains ~substr:"'u'" d.msg)
+      (errors src)
+  in
+  Alcotest.(check (list string))
+    "errors about u"
+    [ "undefined component instance 'u'" ]
+    (List.map (fun (d : Fpp.Check.diagnostic) -> d.msg) about_u)
+
+(* An undefined instance in a telemetry packet set is reported once, as
+   undefined. *)
+let undefined_in_packets ~channel ~omit () =
+  let src =
+    Fmt.str
+      {|
+    module Fw {
+      port Tlm
+      port Time
+    }
+    passive component C {
+      telemetry port tlmOut
+      time get port timeGetOut
+      telemetry T: U32
+    }
+    instance a: C base id 0x100
+    deployment topology T {
+      instance a
+      telemetry packets P {
+        packet K group 0 {
+          a.T
+          %s
+        }
+      } omit {
+        %s
+      }
+    }
+  |}
+      channel omit
+  in
+  let about_u =
+    List.filter
+      (fun (d : Fpp.Check.diagnostic) -> msg_contains ~substr:"'u'" d.msg)
+      (errors src)
+  in
+  Alcotest.(check (list string))
+    "errors about u"
+    [ "undefined component instance 'u'" ]
+    (List.map (fun (d : Fpp.Check.diagnostic) -> d.msg) about_u)
 
 (* ── Port numbering (expected numbers from fpp-to-layout) ─────────────── *)
 
@@ -540,6 +738,35 @@ let test_queues () =
     [ "M.Sub M.r Q 4 " ^ inputs; "T M.r Q 4 " ^ inputs; "T M.q Q 10 " ^ inputs ]
     got
 
+(* An unmatched connection goes from or to a matched port, at either end. *)
+let test_unmatched_either_end () =
+  let src connections =
+    Fmt.str
+      {|
+      port P
+      passive component CMatch {
+        sync input port pIn: [2] P
+        output port pOut: [2] P
+        match pIn with pOut
+      }
+      passive component C {
+        sync input port pIn: P
+        output port pOut: P
+      }
+      instance cm: CMatch base id 0x100
+      instance c: C base id 0x200
+      topology Top {
+        instance cm
+        instance c
+        connections P { %s }
+      }
+      |}
+      connections
+  in
+  expect_no_errors
+    (src "unmatched cm.pOut[1] -> c.pIn\n unmatched c.pOut -> cm.pIn[1]");
+  expect_error ~substr:"'unmatched'" (src "unmatched c.pOut -> c.pIn")
+
 let suite =
   ( "check_topo",
     [
@@ -549,6 +776,8 @@ let suite =
       Alcotest.test_case "undefined_component" `Quick test_undefined_component;
       Alcotest.test_case "passive_cannot_have_cpu" `Quick
         test_passive_cannot_have_cpu;
+      Alcotest.test_case "active_requires_queue_size" `Quick
+        test_active_requires_queue_size;
       Alcotest.test_case "passive_cannot_have_queue_size" `Quick
         test_passive_no_queue_size;
       Alcotest.test_case "passive_cannot_have_stack_size" `Quick
@@ -556,6 +785,7 @@ let suite =
       Alcotest.test_case "passive_cannot_have_priority" `Quick
         test_passive_cannot_have_priority;
       Alcotest.test_case "negative_base_id" `Quick test_negative_base_id;
+      Alcotest.test_case "id_range_largest_id" `Quick test_id_range_largest_id;
       Alcotest.test_case "duplicate_instance_in_topology" `Quick
         test_duplicate_instance_in_topology;
       Alcotest.test_case "duplicate_topology_import" `Quick
@@ -574,10 +804,30 @@ let suite =
         test_command_source_inputs_connected;
       Alcotest.test_case "instance_full_names" `Quick test_instance_full_names;
       Alcotest.test_case "topology_instance" `Quick test_topology_instance;
+      Alcotest.test_case "port_instance_not_member" `Quick
+        test_port_instance_not_member;
+      Alcotest.test_case "port_internal" `Quick test_port_internal;
+      Alcotest.test_case "undefined_port_instance" `Quick
+        (undefined_once "port q = u.pIn");
+      Alcotest.test_case "undefined_connection_instance" `Quick
+        (undefined_once "connections X { a.pOut -> u.pIn }");
+      Alcotest.test_case "undefined_pattern_source" `Quick
+        (undefined_once "time connections instance u");
+      Alcotest.test_case "undefined_pattern_target" `Quick
+        (undefined_once "command connections instance a { u }");
+      Alcotest.test_case "undefined_packet_instance" `Quick
+        (undefined_in_packets ~channel:"u.T" ~omit:"");
+      Alcotest.test_case "undefined_omitted_instance" `Quick
+        (undefined_in_packets ~channel:"" ~omit:"u.T");
       Alcotest.test_case "flatten_topology_instance" `Quick
         test_flatten_topology_instance;
       Alcotest.test_case "numbering_general" `Quick test_numbering_general;
       Alcotest.test_case "numbering_import" `Quick test_numbering_import;
       Alcotest.test_case "numbering_matched" `Quick test_numbering_matched;
       Alcotest.test_case "queues" `Quick test_queues;
+      Alcotest.test_case "implements" `Quick test_implements;
+      Alcotest.test_case "one_system" `Quick test_one_system;
+      Alcotest.test_case "template_instance_args" `Quick
+        test_template_instance_args;
+      Alcotest.test_case "unmatched_either_end" `Quick test_unmatched_either_end;
     ] )

@@ -16,7 +16,7 @@ let node_id prefix name = match prefix with "" -> name | p -> p ^ "." ^ name
 let raw_target (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
+  | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident qi.data
 
 let collect_ids members =
   let ids = ref SSet.empty in
@@ -228,23 +228,12 @@ let emit_choice_node ppf ids ~ind ~prefix (c : Ast.def_choice) =
   Fmt.pf ppf
     {|"%s" [shape=diamond style=filled fillcolor="#fff8e1" color="#f9ab00" fontcolor="#1a1a2e" label="%s"];@.|}
     (escape_dot id) (escape_dot c.name.data);
-  List.iter
-    (fun cm ->
-      match cm with
-      | Ast.If (guard_opt, te) ->
-          let guard_str =
-            match guard_opt with
-            | Some (g : Ast.ident Ast.node) -> Some g.data
-            | None -> Some "true"
-          in
-          let target = resolve_target ids ~prefix te.data.target in
-          let acts = actions_of_trans_expr te.data in
-          add_edge id target (edge_label "" guard_str acts)
-      | Ast.Else te ->
-          let target = resolve_target ids ~prefix te.data.target in
-          let acts = actions_of_trans_expr te.data in
-          add_edge id target (edge_label "else" None acts))
-    c.members
+  let edge event guard (te : Ast.transition_expr Ast.node) =
+    let target = resolve_target ids ~prefix te.data.target in
+    add_edge id target (edge_label event guard (actions_of_trans_expr te.data))
+  in
+  edge "" (Some c.guard.data) c.if_;
+  edge "else" None c.else_
 
 (* ── State nodes ──────────────────────────────────────────────────── *)
 
@@ -352,7 +341,8 @@ let import_names (topo : Ast.def_topology) =
       | Ast.Top_import qi -> (
           match qi.data with
           | Ast.Unqualified id -> Some id.data
-          | Ast.Qualified _ -> Some (Ast.string_of_qual_ident qi.data))
+          | Ast.Qualified _ | Ast.Absolute _ ->
+              Some (Ast.string_of_qual_ident qi.data))
       | _ -> None)
     topo.Ast.members
 
@@ -371,7 +361,7 @@ let sub_topology_instances tu name =
           | Ast.Comp_instance ci -> (
               match ci.instance.data with
               | Ast.Unqualified id -> SSet.add id.data acc
-              | Ast.Qualified _ ->
+              | Ast.Qualified _ | Ast.Absolute _ ->
                   SSet.add (Ast.string_of_qual_ident ci.instance.data) acc)
           | _ -> acc)
         SSet.empty flat.Ast.members

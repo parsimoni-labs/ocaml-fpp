@@ -6,9 +6,27 @@
 
 (** {1 Location Tracking} *)
 
-type loc = { file : string; line : int; col : int }
+type loc = {
+  file : string;
+  line : int;
+  col : int;
+  included_at : loc option;
+  expanded_at : loc option;
+}
 
-let dummy_loc = { file = "<none>"; line = 0; col = 0 }
+let dummy_loc =
+  { file = "<none>"; line = 0; col = 0; included_at = None; expanded_at = None }
+
+let rec pp_loc ppf l =
+  Fmt.pf ppf "%s:%d:%d" l.file l.line l.col;
+  Option.iter (Fmt.pf ppf ", included at %a" pp_loc) l.included_at;
+  Option.iter (Fmt.pf ppf ", expanded at %a" pp_loc) l.expanded_at
+
+let rec tu_loc l =
+  match (l.expanded_at, l.included_at) with
+  | Some e, _ -> tu_loc e
+  | None, Some i -> tu_loc i
+  | None, None -> l
 
 type 'a node = { loc : loc; data : 'a }
 
@@ -27,6 +45,7 @@ type ident = string
 (** Qualified identifier for module paths. *)
 type qual_ident =
   | Unqualified of ident node
+  | Absolute of ident node
   | Qualified of qual_ident node * ident node
 
 (** {1 Literals and Expressions} *)
@@ -37,7 +56,7 @@ type literal =
   | String of string
   | Bool of bool
 
-type binop = Add | Sub | Mul | Div
+type binop = Add | Sub | Mul | Div | Lshift | Rshift
 type unop = Minus
 type type_int = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
 type type_float = F32 | F64
@@ -47,6 +66,7 @@ type expr =
   | Binop of expr node * binop * expr node
   | Dot of expr node * ident node
   | Ident of ident node
+  | Absolute_ident of ident node
   | Literal of literal
   | Paren of expr node
   | Sizeof of type_name node
@@ -77,7 +97,7 @@ type formal_param_list = formal_param node annotated list
 
 (** {1 Definitions} *)
 
-type def_abs_type = { name : ident node; dictionary : bool }
+type def_abs_type = { name : ident node }
 (** Abstract type definition (opaque type). *)
 
 type def_alias_type = {
@@ -302,11 +322,12 @@ and spec_state_transition = {
   action : transition_or_do;
 }
 
-and def_choice = { name : ident node; members : choice_member list }
-
-and choice_member =
-  | If of ident node option * transition_expr node (* guard * transition *)
-  | Else of transition_expr node
+and def_choice = {
+  name : ident node;
+  guard : ident node;
+  if_ : transition_expr node;
+  else_ : transition_expr node;
+}
 
 and def_state = {
   name : ident node;
@@ -443,7 +464,6 @@ type spec_connection_graph =
 
 type spec_comp_instance = {
   instance : qual_ident node;
-  visibility : [ `Public | `Private ];
   params : (ident node * expr node) list;
 }
 (** Component instance reference in topology. *)
@@ -481,6 +501,7 @@ type topology_member =
 type def_topology = {
   deployment : bool;
   name : ident node;
+  implements : qual_ident node list;
   members : topology_member node annotated list;
 }
 (** Topology definition. *)
@@ -497,9 +518,12 @@ type loc_spec_kind =
   | Interface
   | Port
   | State_machine
+  | System
+  | Template
   | Topology
   | Type
   | Dictionary_type
+  | Dictionary_constant
 
 type spec_loc = {
   kind : loc_spec_kind;
@@ -520,6 +544,20 @@ type def_interface = {
 }
 (** Interface definition. *)
 
+(** {1 Module Templates} *)
+
+(** Template parameter. *)
+type template_param =
+  | Constant_param of { name : ident node; type_ : type_name node }
+  | Instance_param of { name : ident node; interface : qual_ident node }
+  | Type_param of ident node
+
+(** Template argument. *)
+type template_arg =
+  | Constant_arg of expr node
+  | Instance_arg of qual_ident node
+  | Type_arg of type_name node
+
 (** {1 Module Definitions} *)
 
 (** Module member (top-level or nested in modules). *)
@@ -533,6 +571,7 @@ type module_member =
   | Def_enum of def_enum
   | Def_interface of def_interface
   | Def_module of def_module
+  | Def_module_template of def_module_template
   | Def_port of def_port
   | Def_state_machine of def_state_machine
   | Def_struct of def_struct
@@ -540,6 +579,21 @@ type module_member =
   | Def_topology of def_topology
   | Spec_include of string node
   | Spec_loc of spec_loc
+  | Spec_template_expand of spec_template_expand
+
+and def_module_template = {
+  name : ident node;
+  params : template_param node annotated list;
+  members : module_member node annotated list;
+}
+(** Module template definition. *)
+
+and spec_template_expand = {
+  template : qual_ident node;
+  args : template_arg node list;
+  members : module_member node annotated list option;
+}
+(** Template expansion specifier. *)
 
 and def_module = {
   name : ident node;
@@ -556,13 +610,28 @@ type translation_unit = { tu_members : module_member node annotated list }
 
 let list_of_qual_ident qi =
   let rec go acc = function
-    | Unqualified id -> id :: acc
+    | Unqualified id | Absolute id -> id :: acc
     | Qualified (q, id) -> go (id :: acc) q.data
   in
   go [] qi
 
+let rec is_absolute = function
+  | Unqualified _ -> false
+  | Absolute _ -> true
+  | Qualified (q, _) -> is_absolute q.data
+
 let string_of_qual_ident qi =
   String.concat "." (List.map unnode (list_of_qual_ident qi))
+
+let rec qual_ident_of_expr e =
+  match e.data with
+  | Ident id -> Some (Unqualified id)
+  | Absolute_ident id -> Some (Absolute id)
+  | Dot (inner, id) ->
+      Option.map
+        (fun q -> Qualified ({ inner with data = q }, id))
+        (qual_ident_of_expr inner)
+  | _ -> None
 
 let qual_ident_of_list = function
   | [] -> invalid_arg "qual_ident_of_list: empty list"

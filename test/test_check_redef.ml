@@ -9,7 +9,7 @@ open Test_helpers
 (* ── Pass cases ──────────────────────────────────────────────────────── *)
 
 let test_distinct_constants () =
-  expect_no_errors {| constant a = 1  constant b = 2 |}
+  expect_no_errors {| constant a = 1; constant b = 2 |}
 
 let test_same_name_different_modules () =
   expect_no_errors
@@ -21,7 +21,7 @@ let test_same_name_different_modules () =
 let test_reopened_module () =
   expect_no_errors
     {|
-    module M { port P  module N { constant x = 0 } }
+    module M { port P; module N { constant x = 0 } }
     module M { passive component C { sync input port p: P } }
     module M { module N { constant y = x } }
   |}
@@ -39,42 +39,42 @@ let test_kinds_share_name () =
 (* ── Fail cases: top-level redefinitions ─────────────────────────────── *)
 
 let test_duplicate_in_reopened_module () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     module M { constant x = 0 }
     module M { constant x = 1 }
   |}
 
 let test_duplicate_constant () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     constant x = 0
     constant x = 1
   |}
 
 let test_duplicate_enum () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     enum E { X }
     enum E { Y }
   |}
 
 let test_duplicate_struct () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     struct S { x: U32 }
     struct S { y: F64 }
   |}
 
 let test_duplicate_component () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     passive component C { }
     passive component C { }
   |}
 
 let test_duplicate_array () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     array A = [3] U32
     array A = [4] F64
@@ -83,7 +83,7 @@ let test_duplicate_array () =
 (* ── Fail cases: cross-kind collisions ──────────────────────────────── *)
 
 let test_constant_module_collision () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     constant c = 0
     module c { }
@@ -98,14 +98,32 @@ let test_duplicate_struct_member () =
   |}
 
 let test_duplicate_enum_constant () =
-  expect_error ~substr:"duplicate enum constant" {|
+  expect_error ~substr:"redefinition of symbol" {|
     enum E { X, X }
   |}
+
+(* The definitions of an expansion come after those of its module, so the
+   redefinition is the one of the expansion, as in fpp-check. *)
+let test_redefinition_in_expansion () =
+  let src =
+    "module template T {\n  constant c = 1\n}\nexpand T\nconstant c = 0\n"
+  in
+  let lines =
+    List.filter_map
+      (fun (d : Fpp.Check.diagnostic) ->
+        if msg_contains ~substr:"redefinition of symbol" d.msg then
+          Some d.loc.line
+        else None)
+      (errors src)
+  in
+  Alcotest.(check (list int)) "lines of redefinitions" [ 2 ] lines
 
 let suite =
   ( "check_redef",
     [
       Alcotest.test_case "distinct_constants" `Quick test_distinct_constants;
+      Alcotest.test_case "redefinition_in_expansion" `Quick
+        test_redefinition_in_expansion;
       Alcotest.test_case "same_name_different_modules" `Quick
         test_same_name_different_modules;
       Alcotest.test_case "reopened_module" `Quick test_reopened_module;

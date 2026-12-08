@@ -103,7 +103,7 @@ let state_choices (st : Ast.def_state) =
 let target_name (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
+  | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident qi.data
 
 (* ── Leaf state collection ────────────────────────────────────────── *)
 
@@ -347,14 +347,9 @@ let choices_need_rec all_choices =
   List.exists
     (fun (c : Ast.def_choice) ->
       List.exists
-        (fun cm ->
-          let tgt =
-            match cm with
-            | Ast.If (_, te) -> target_name te.data.target
-            | Ast.Else te -> target_name te.data.target
-          in
-          is_choice all_choices tgt)
-        c.members)
+        (fun (te : Ast.transition_expr Ast.node) ->
+          is_choice all_choices (target_name te.data.target))
+        [ c.if_; c.else_ ])
     all_choices
 
 (** [is_typed types name] is [true] when [types] marks the action or guard
@@ -365,25 +360,10 @@ let is_typed types name =
 (** Whether a choice references any typed action or guard (needs a value
     parameter so the signal payload can be forwarded). *)
 let choice_needs_value ~action_types ~guard_types (c : Ast.def_choice) =
-  List.exists
-    (fun cm ->
-      let guard_typed =
-        match cm with
-        | Ast.If (Some g, _) -> is_typed guard_types g.data
-        | _ -> false
-      in
-      let acts =
-        match cm with
-        | Ast.If (_, te) -> te.data.actions
-        | Ast.Else te -> te.data.actions
-      in
-      let act_typed =
-        List.exists
-          (fun (act : Ast.ident Ast.node) -> is_typed action_types act.data)
-          acts
-      in
-      guard_typed || act_typed)
-    c.members
+  is_typed guard_types c.guard.data
+  || List.exists
+       (fun (act : Ast.ident Ast.node) -> is_typed action_types act.data)
+       (c.if_.data.actions @ c.else_.data.actions)
 
 let pp_action_list ppf ~action_types ~sig_var ~indent acts =
   List.iter
@@ -443,29 +423,19 @@ let pp_choice_fn ppf all_states all_choices ~action_types ~guard_types ~has_ctx
   if needs_val then pf ppf "@,@,  %s enter_%s t v =" keyword name
   else pf ppf "@,@,  %s enter_%s t =" keyword name;
   let sig_var = if needs_val then Some "v" else None in
-  List.iter
-    (fun cm ->
-      match cm with
-      | Ast.If (guard_opt, te) ->
-          let tgt = target_name te.data.target in
-          let acts = te.data.actions in
-          (match guard_opt with
-          | Some g ->
-              if is_typed guard_types g.data then
-                pf ppf "@,    if G.%s t.ctx v then (" (snake_of_camel g.data)
-              else pf ppf "@,    if G.%s t.ctx then (" (snake_of_camel g.data)
-          | None -> pf ppf "@,    (");
-          pp_choice_body ppf all_states all_choices ~action_types ~guard_types
-            ~has_ctx ~sig_var acts tgt;
-          pf ppf ")"
-      | Ast.Else te ->
-          let tgt = target_name te.data.target in
-          let acts = te.data.actions in
-          pf ppf "@,    else (";
-          pp_choice_body ppf all_states all_choices ~action_types ~guard_types
-            ~has_ctx ~sig_var acts tgt;
-          pf ppf ")")
-    c.members
+  let body (te : Ast.transition_expr Ast.node) =
+    pp_choice_body ppf all_states all_choices ~action_types ~guard_types
+      ~has_ctx ~sig_var te.data.actions
+      (target_name te.data.target);
+    pf ppf ")"
+  in
+  let g = c.guard.data in
+  if is_typed guard_types g then
+    pf ppf "@,    if G.%s t.ctx v then (" (snake_of_camel g)
+  else pf ppf "@,    if G.%s t.ctx then (" (snake_of_camel g);
+  body c.if_;
+  pf ppf "@,    else (";
+  body c.else_
 
 (* ── Step function ────────────────────────────────────────────────── *)
 
@@ -530,7 +500,9 @@ let pp_signal_case ppf all_states all_choices ~action_types ~guard_types
   pf ppf "@,    | State %s, %s ->" leaf_ctor sig_pat;
   pp_action_list ppf ~action_types ~sig_var ~indent:"        " exit_acts;
   let guarded, unguarded =
-    List.partition (fun tr -> Option.is_some tr.Ast.guard) matching
+    List.partition
+      (fun (tr : Ast.spec_state_transition) -> Option.is_some tr.guard)
+      matching
   in
   if guarded <> [] then
     pp_guarded ppf all_states all_choices ~action_types ~guard_types ~has_ctx

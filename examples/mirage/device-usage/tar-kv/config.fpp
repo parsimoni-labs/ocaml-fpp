@@ -13,7 +13,7 @@ topology UnixTarKv {
   instance unikernel
 
   connections Start {
-    tar_kv.block -> ramdisk.connect
+    tar_kv.$block -> ramdisk.connect
     unikernel.kv -> tar_kv.connect
   }
 }

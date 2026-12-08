@@ -108,7 +108,7 @@ let test_deployment () =
       {|deployment topology Ref {
   import CdhCore.Subtopology
 
-  private instance a
+  instance a
 
   instance b(x = 1, y = -2)
 
@@ -128,8 +128,8 @@ system S: Ref
 |}
     {|deployment topology Ref {
   import CdhCore.Subtopology
-  private instance a
-  public instance b(x = 1, y = -2)
+  instance a
+  instance b(x = 1, y = -2)
   command connections instance a
   event connections instance a { b, c.d }
   connections C {
@@ -229,9 +229,33 @@ let test_binops () =
   let u = Ast.Unop (Ast.Minus, n (Ast.Binop (int "1", Ast.Add, int "2"))) in
   Alcotest.(check string) "unary" "-(1 + 2)" (Fmt.str "%a" Print.pp_expr u)
 
+(* Shifts bind less tightly than the other binary operators. *)
+let test_shifts () =
+  check_print
+    ~expected:
+      "constant a = 1 + 2 << 3 * 4\n\n\
+       constant b = (1 << 2) + 3\n\n\
+       constant c = 1 << (2 >> 3)\n\n\
+       constant d = 1 << 2 >> -3\n"
+    "constant a = 1 + 2 << 3 * 4\n\
+     constant b = (1 << 2) + 3\n\
+     constant c = 1 << (2 >> 3)\n\
+     constant d = 1<<2>>-3"
+
+let test_implements () =
+  check_print
+    ~expected:
+      "topology A implements I { }\n\n\
+       deployment topology B implements I, .M.J {\n\
+      \  instance c\n\
+       }\n"
+    "topology A implements I {}\n\
+     deployment topology B implements I\n\
+    \  .M.J { instance c }"
+
 let test_negative () =
   check_print ~expected:"constant n = -1\n\ndictionary constant m = -0x10\n"
-    "constant n = -1 dictionary constant m = -0x10"
+    "constant n = -1; dictionary constant m = -0x10"
 
 let test_component () =
   check_print
@@ -249,7 +273,7 @@ let test_component () =
 
   sync command PING
 
-  event Ev(x: I32) severity warning high id 1 format "x = {}" throttle 10 every { $seconds = 1, useconds = 0 }
+  event Ev(x: I32) severity warning high id 1 format "x = {}" throttle 10 every { seconds = 1, useconds = 0 }
 
   telemetry T: F32 id 2 update on change format "{.2f}" low { red -1.5, yellow 0 } high { orange 10 }
 
@@ -323,7 +347,7 @@ let test_component () =
     signal s
     initial do { a } enter A
     choice C { if g enter A else enter B }
-    state A { entry do { a, a } on s if g do a enter B on t do {} }
+    state A { entry do { a, a }; on s if g do { a } enter B; on t do {} }
     state B
   }
   state machine instance m: S priority 1 block
@@ -340,7 +364,9 @@ let test_misc () =
     ~expected:
       {|locate dictionary type M.T at "T.fpp"
 
-dictionary type T
+locate system S at "S.fpp"
+
+dictionary type T = U32
 
 interface I {
   sync input port p: P
@@ -355,12 +381,64 @@ state machine Empty
 state machine E { }
 |}
     {|locate dictionary type M.T at "T.fpp"
-dictionary type T
+locate system S at "S.fpp"
+dictionary type T = U32
 interface I { sync input port p: P
 import J }
 instance i: M.C base id 0x100 type "Impl" at "C.hpp" queue size 10 stack size 1024 priority 5 cpu 0
 state machine Empty
 state machine E {}|}
+
+let test_templates () =
+  check_print
+    ~expected:
+      {|module template T(constant n: U32, type P, instance i: M.I) {
+  constant c = n
+
+  topology Top {
+    instance i
+  }
+}
+
+module template U {
+  constant d = 0
+}
+
+module template V(
+  @ The size
+  constant n: U32
+  type P @< The element type
+) {
+  array A = [n] P
+}
+
+expand T(constant 3, type string size 8, instance .M.c)
+
+expand U
+
+expand U {
+  constant d = 0
+}
+
+expand U { }
+
+locate template T at "T.fpp"
+|}
+    {|module template T(constant n: U32, type P, instance i: M.I) {
+  constant c = n
+  topology Top { instance i }
+}
+module template U() { constant d = 0 }
+module template V(
+  @ The size
+  constant n: U32,
+  type P @< The element type
+) { array A = [n] P }
+expand T(constant 3, type string size 8, instance .M.c)
+expand U()
+expand U { constant d = 0 }
+expand U {}
+locate template T at "T.fpp"|}
 
 let test_empty () =
   Alcotest.(check string) "empty" "" (roundtrip "");
@@ -432,9 +510,12 @@ let suite =
       Alcotest.test_case "includes" `Quick test_includes;
       Alcotest.test_case "packets" `Quick test_packets;
       Alcotest.test_case "binops" `Quick test_binops;
+      Alcotest.test_case "shifts" `Quick test_shifts;
+      Alcotest.test_case "implements" `Quick test_implements;
       Alcotest.test_case "negative" `Quick test_negative;
       Alcotest.test_case "component" `Quick test_component;
       Alcotest.test_case "misc" `Quick test_misc;
+      Alcotest.test_case "templates" `Quick test_templates;
       Alcotest.test_case "empty" `Quick test_empty;
       Alcotest.test_case "upstream_roundtrip" `Quick test_upstream_roundtrip;
       Alcotest.test_case "upstream_idempotent" `Quick test_upstream_idempotent;

@@ -23,13 +23,10 @@ type analysis =
   | Deadlock
       (** Deadlock detection: warns when a leaf state has no outgoing transition
           and no ancestor provides a handler. *)
-  | Completeness
-      (** Guard completeness: warns when a choice has no [else] branch, so that
-          it may fail to transition when no guard holds. *)
   | Unconnected
-      (** Unconnected ports: warns when a sync or async input port of an
-          instance has no incoming connection, direct or from a pattern, in a
-          topology. *)
+      (** Unconnected ports: warns when a port with a direction of an instance
+          of a topology has no connection, direct or from a pattern, as
+          {!unconnected} reports it. *)
   | Sync_cycle
       (** Synchronous cycles: warns when the connections of a topology form a
           cycle in which every connection targets a synchronous input port,
@@ -103,14 +100,25 @@ type diagnostic = {
 
 val pp_diagnostic : diagnostic Fmt.t
 (** [pp_diagnostic] formats a diagnostic as
-    [file:line:col: severity in SM 'sm_name': msg]. *)
+    [location: severity in SM 'sm_name': msg], the location as {!Ast.pp_loc}
+    formats it. *)
 
 (** {1:running Running checks} *)
 
-val state_machine : config -> Ast.def_state_machine -> diagnostic list
+val state_machine : config -> Ast.def_state_machine Ast.node -> diagnostic list
 (** [state_machine config sm] is the diagnostics of [sm]: its errors, then those
-    of each enabled state machine analysis. It is [[]] if [sm] has no body. *)
+    of each enabled state machine analysis. It is [[]] if [sm] has no body. The
+    errors about the whole of [sm] are at [sm.loc], the location of its
+    definition. *)
+
+val unconnected : Ast.translation_unit -> (string * string list) list
+(** [unconnected tu] is, for each topology of [tu] once its templates are
+    expanded, its full name and its unconnected ports, as [fpp-check -u] writes
+    them: the qualified name of each port with a direction, of an instance of
+    the topology, that no connection, direct or from a pattern, goes from or to.
+    The ports are in alphabetical order. *)
 
 val run : config -> Ast.translation_unit -> diagnostic list
-(** [run config tu] is the diagnostics of [tu]: those of its definitions, then
-    those of each state machine in [tu], its modules and its components. *)
+(** [run config tu] is the diagnostics of [tu] once its templates are expanded
+    (see {!Fpp.expand}): those of its expansions, of its definitions, then of
+    each state machine in [tu], its modules and its components. *)

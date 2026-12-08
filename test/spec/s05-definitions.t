@@ -20,6 +20,8 @@ FPP Spec §5 — Definitions
   > type Voltage = F64
   > type Name = string
   > type Flag = bool
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -29,6 +31,7 @@ FPP Spec §5 — Definitions
   $ cat > t.fpp <<EOF
   > type ShortName = string size 32
   > type LongName = string size 256
+  > type FwSizeStoreType = U16
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -63,7 +66,7 @@ FPP Spec §5 — Definitions
 
   $ cat > t.fpp <<EOF
   > module Fw {
-  >   port Cmd port CmdResponse port CmdReg
+  >   port Cmd; port CmdResponse; port CmdReg
   > }
   > active component DeviceMgr {
   >   state machine Device {
@@ -86,9 +89,9 @@ FPP Spec §5 — Definitions
   +---+-------------+--------+-------------------------------------------------+
   |   | Location    | SM     | Warning                                         |
   +---+-------------+--------+-------------------------------------------------+
-  | ! | t.fpp:9:10  | Device | signal 'Stop' not handled in state 'IDLE'       |
-  | ! | t.fpp:10:10 | Device | signal 'Start' not handled in state 'RUNNING'   |
-  | ! | t.fpp:9:10  | Device | states {'IDLE', 'RUNNING'} form a cycle with no |
+  | ! | t.fpp:9:11  | Device | signal 'Stop' not handled in state 'IDLE'       |
+  | ! | t.fpp:10:11 | Device | signal 'Start' not handled in state 'RUNNING'   |
+  | ! | t.fpp:9:11  | Device | states {'IDLE', 'RUNNING'} form a cycle with no |
   |   |             |        | exit                                            |
   +---+-------------+--------+-------------------------------------------------+
   ✓ t.fpp
@@ -404,12 +407,13 @@ FPP Spec §5 — Definitions
 §5.16 Dictionary definitions
 
   $ cat > t.fpp <<EOF
-  > dictionary type Status
   > dictionary type Counter = U32
   > dictionary constant DefaultTimeout = 1000
   > dictionary enum OpState { Init, Ready, Active }
   > dictionary struct Info { name: string, version: U32 }
   > dictionary array Samples = [10] F64
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp

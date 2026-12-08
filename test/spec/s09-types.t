@@ -23,7 +23,7 @@ FPP Spec §9 — Type Names
 §9.3 Bool type
 
   $ cat > t.fpp <<EOF
-  > struct Flags { enabled: bool, on: bool }
+  > struct Flags { enabled: bool, \$on: bool }
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -36,6 +36,8 @@ FPP Spec §9 — Type Names
   >   short: string size 32,
   >   long: string size 1024
   > }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp

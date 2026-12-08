@@ -4,6 +4,7 @@
  (libraries fmt jsont menhirLib)
  (private_modules
   check_env
+  expand
   check_core
   check_warn
   check_tu
@@ -11,9 +12,12 @@
   check_redef
   check_sym
   check_def
+  check_framework
+  check_implied
   check_comp
   check_topo
-  topology))
+  topology
+  path))
 
 (mdx
  (package fpp)

@@ -12,8 +12,8 @@ type t = {
   own : Ast.topology_member Ast.node Ast.annotated list;
       (** The members written in the topology itself, without its parts. *)
   members : Ast.topology_member Ast.node Ast.annotated list;
-      (** The members of the topology and of its parts, without what is private
-          in a part. Each instance occurs once. *)
+      (** The members of the topology and of its parts. Each instance occurs
+          once. *)
   parts : t list;  (** The topologies that it contains directly. *)
   env : Check_tu_env.tu_env;
       (** An environment where each instance of {!field-members} is found by its

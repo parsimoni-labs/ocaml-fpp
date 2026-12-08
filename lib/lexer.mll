@@ -8,19 +8,32 @@ let error lexbuf msg = raise (Error (msg, lexbuf.Lexing.lex_start_p))
 
 let string_buf = Buffer.create 256
 
-(* Track whether a newline was crossed between tokens.
-   Used by the parser wrapper to insert virtual commas in array literals. *)
+(* The string that [rule] reads after its opening quote, located at that
+   quote. *)
+let string_token rule lexbuf =
+  let start = lexbuf.Lexing.lex_start_p in
+  Buffer.clear string_buf;
+  rule lexbuf;
+  lexbuf.Lexing.lex_start_p <- start;
+  STRING (Buffer.contents string_buf)
+
+(* Track whether a newline was crossed between tokens. The parser wrapper
+   turns it into an end-of-line token. *)
 let _saw_newline = ref false
 let saw_newline () = let v = !_saw_newline in _saw_newline := false; v
 let reset () = _saw_newline := false
 
-let newline lexbuf =
-  _saw_newline := true;
+(* A newline that does not separate tokens: in a string, or escaped. *)
+let next_line lexbuf =
   let pos = lexbuf.Lexing.lex_curr_p in
   lexbuf.Lexing.lex_curr_p <- { pos with
     Lexing.pos_lnum = pos.Lexing.pos_lnum + 1;
     Lexing.pos_bol = pos.Lexing.pos_cnum;
   }
+
+let newline lexbuf =
+  _saw_newline := true;
+  next_line lexbuf
 
 let keywords = Hashtbl.create 64
 let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
@@ -29,20 +42,23 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "choice", CHOICE; "command", COMMAND; "component", COMPONENT;
   "connections", CONNECTIONS; "constant", CONSTANT; "container", CONTAINER;
   "default", DEFAULT; "deployment", DEPLOYMENT; "dictionary", DICTIONARY; "do", DO; "else", ELSE; "enter", ENTER; "entry", ENTRY;
-  "enum", ENUM; "event", EVENT; "exit", EXIT; "external", EXTERNAL;
+  "enum", ENUM; "event", EVENT; "exit", EXIT; "expand", EXPAND;
+  "external", EXTERNAL;
   "guard", GUARD; "health", HEALTH; "hook", HOOK;
-  "if", IF; "import", IMPORT; "include", INCLUDE; "initial", INITIAL;
+  "if", IF; "implements", IMPLEMENTS; "import", IMPORT; "include", INCLUDE;
+  "initial", INITIAL;
   "input", INPUT; "instance", INSTANCE; "interface", INTERFACE;
   "internal", INTERNAL; "locate", LOCATE; "match", MATCH; "module", MODULE;
   "opcode", OPCODE; "output", OUTPUT; "packet", PACKET; "packets", PACKETS;
   "param", PARAM; "phase", PHASE; "port", PORT; "priority", PRIORITY;
-  "private", PRIVATE; "product", PRODUCT; "public", PUBLIC;
+  "product", PRODUCT;
   "record", RECORD; "recv", RECV; "ref", REF; "reg", REG;
   "request", REQUEST; "resp", RESP; "save", SAVE; "send", SEND;
   "serial", SERIAL;
   "set", SET; "get", GET; "severity", SEVERITY; "signal", SIGNAL;
   "size", SIZE; "sizeof", SIZEOF; "state", STATE; "struct", STRUCT; "system", SYSTEM;
-  "telemetry", TELEMETRY; "text", TEXT; "throttle", THROTTLE;
+  "telemetry", TELEMETRY; "template", TEMPLATE; "text", TEXT;
+  "throttle", THROTTLE;
   "time", TIME; "topology", TOPOLOGY;
   "type", TYPE; "unmatched", UNMATCHED; "update", UPDATE; "with", WITH;
   "async", ASYNC; "sync", SYNC; "guarded", GUARDED;
@@ -52,8 +68,7 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "red", RED; "orange", ORANGE; "yellow", YELLOW;
   "assert", ASSERT; "at", AT; "base", BASE; "cpu", CPU; "drop", DROP;
   "every", EVERY; "format", FORMAT; "group", GROUP; "id", ID;
-  "machine", MACHINE; "omit", OMIT; "queue", QUEUE; "seconds", SECONDS;
-  "stack", STACK;
+  "machine", MACHINE; "omit", OMIT; "queue", QUEUE; "stack", STACK;
   "true", BOOL true; "false", BOOL false;
   "U8", PRIM_TYPE "U8"; "U16", PRIM_TYPE "U16"; "U32", PRIM_TYPE "U32";
   "U64", PRIM_TYPE "U64"; "I8", PRIM_TYPE "I8"; "I16", PRIM_TYPE "I16";
@@ -61,6 +76,8 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "F32", PRIM_TYPE "F32"; "F64", PRIM_TYPE "F64";
   "bool", PRIM_TYPE "bool"; "string", STRING_KW;
 ]
+
+let is_reserved s = Hashtbl.mem keywords s
 
 let lookup_ident s =
   (* $identifier escapes keywords: $port is the identifier "port" *)
@@ -82,11 +99,12 @@ let white = [' ' '\t']+
 let newline = '\r'? '\n'
 
 rule token = parse
-  | white       { token lexbuf }
+  | ' '+        { token lexbuf }
+  | '\t'        { error lexbuf "embedded tab character: tabs are not allowed outside a string, comment or annotation" }
   | newline     { newline lexbuf; token lexbuf }
-  | '\\' ' '* newline { let saved = !_saw_newline in newline lexbuf; _saw_newline := saved; token lexbuf }
+  | '\\' ' '* newline { next_line lexbuf; token lexbuf }
   | '#' [^ '\n']* { token lexbuf }
-  | ';'         { token lexbuf } (* FPP allows optional semicolons *)
+  | ';'         { SEMI }
   | '@' white? '<' { annotation_post lexbuf }
   | '@'         { annotation_pre lexbuf }
   | '{'         { LBRACE }
@@ -100,12 +118,14 @@ rule token = parse
   | '.'         { DOT }
   | '='         { EQUALS }
   | "->"        { ARROW }
+  | "<<"        { LSHIFT }
+  | ">>"        { RSHIFT }
   | '+'         { PLUS }
   | '-'         { MINUS }
   | '*'         { STAR }
   | '/'         { SLASH }
-  | "\"\"\""    { Buffer.clear string_buf; multiline_string lexbuf; STRING (Buffer.contents string_buf) }
-  | '"'         { Buffer.clear string_buf; string_literal lexbuf; STRING (Buffer.contents string_buf) }
+  | "\"\"\""    { string_token multiline_string lexbuf }
+  | '"'         { string_token string_literal lexbuf }
   | float_lit as f { FLOAT f }
   | int_lit as i   { INT i }
   | ident as id    { lookup_ident id }
@@ -125,7 +145,7 @@ and string_literal = parse
 
 and multiline_string = parse
   | "\"\"\""    { () }
-  | newline     { newline lexbuf; Buffer.add_char string_buf '\n'; multiline_string lexbuf }
+  | newline     { next_line lexbuf; Buffer.add_char string_buf '\n'; multiline_string lexbuf }
   | eof         { error lexbuf "unterminated multiline string" }
   | _ as c      { Buffer.add_char string_buf c; multiline_string lexbuf }
 

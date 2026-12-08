@@ -44,6 +44,8 @@ FPP Spec §13 — Comments and Annotations
   >   @ The value field
   >   value: U32 @< defaults to zero
   > }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp

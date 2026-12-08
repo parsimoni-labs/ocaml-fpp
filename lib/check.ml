@@ -11,21 +11,11 @@ type analysis =
   | Unused
   | Shadowing
   | Deadlock
-  | Completeness
   | Unconnected
   | Sync_cycle
 
 let all_analyses =
-  [
-    Coverage;
-    Liveness;
-    Unused;
-    Shadowing;
-    Deadlock;
-    Completeness;
-    Unconnected;
-    Sync_cycle;
-  ]
+  [ Coverage; Liveness; Unused; Shadowing; Deadlock; Unconnected; Sync_cycle ]
 
 let string_of_analysis = function
   | Coverage -> "coverage"
@@ -33,7 +23,6 @@ let string_of_analysis = function
   | Unused -> "unused"
   | Shadowing -> "shadowing"
   | Deadlock -> "deadlock"
-  | Completeness -> "completeness"
   | Unconnected -> "unconnected"
   | Sync_cycle -> "sync_cycle"
 
@@ -43,7 +32,6 @@ let analysis_of_string = function
   | "unused" | "unu" -> Some Unused
   | "shadowing" | "sha" -> Some Shadowing
   | "deadlock" | "dea" -> Some Deadlock
-  | "completeness" | "com" -> Some Completeness
   | "unconnected" | "unc" -> Some Unconnected
   | "sync_cycle" | "syn" -> Some Sync_cycle
   | _ -> None
@@ -55,7 +43,6 @@ let analyses =
     "unused";
     "shadowing";
     "deadlock";
-    "completeness";
     "unconnected";
     "sync_cycle";
   ]
@@ -119,7 +106,6 @@ type config = {
   unused : level;
   shadowing : level;
   deadlock : level;
-  completeness : level;
   unconnected : level;
   sync_cycle : level;
 }
@@ -131,7 +117,6 @@ let default =
     unused = Warning;
     shadowing = Warning;
     deadlock = Warning;
-    completeness = Warning;
     unconnected = Warning;
     sync_cycle = Warning;
   }
@@ -143,7 +128,6 @@ let set_level config analysis level =
   | Unused -> { config with unused = level }
   | Shadowing -> { config with shadowing = level }
   | Deadlock -> { config with deadlock = level }
-  | Completeness -> { config with completeness = level }
   | Unconnected -> { config with unconnected = level }
   | Sync_cycle -> { config with sync_cycle = level }
 
@@ -153,7 +137,6 @@ let level_of config = function
   | Unused -> config.unused
   | Shadowing -> config.shadowing
   | Deadlock -> config.deadlock
-  | Completeness -> config.completeness
   | Unconnected -> config.unconnected
   | Sync_cycle -> config.sync_cycle
 
@@ -219,15 +202,14 @@ let pp_diagnostic = Check_env.pp_diagnostic
 let run_analysis config analysis f =
   Check_env.run_analysis (level_of config analysis) f
 
-let state_machine_in ~types config (sm : Ast.def_state_machine) =
+(* The errors about the whole of [sm] are at [loc]. *)
+let state_machine_in ~tu_env ~scope ~loc config (sm : Ast.def_state_machine) =
   let sm_name = sm.name.data in
   match sm.members with
   | None -> []
   | Some members ->
-      let env = Check_env.build_sm_env members in
-      let types = Check_env.SMap.union (fun _ _ t -> Some t) types env.types in
-      let env = { env with types } in
-      let core = Check_core.run ~sm_name ~sm_loc:sm.name.loc env members in
+      let env = Check_env.build_sm_env ~scope members in
+      let core = Check_core.run ~sm_name ~sm_loc:loc ~tu_env env members in
       let coverage =
         run_analysis config Coverage (fun () ->
             Check_warn.signal_coverage ~sm_name env members)
@@ -248,68 +230,126 @@ let state_machine_in ~types config (sm : Ast.def_state_machine) =
         run_analysis config Deadlock (fun () ->
             Check_warn.deadlock_states ~sm_name env members)
       in
-      let complete =
-        run_analysis config Completeness (fun () ->
-            Check_warn.guard_completeness ~sm_name members)
-      in
-      core @ coverage @ live @ unused @ shadow @ dead @ complete
+      core @ coverage @ live @ unused @ shadow @ dead
 
-let state_machine = state_machine_in ~types:Check_env.SMap.empty
+let state_machine config (sm : Ast.def_state_machine Ast.node) =
+  state_machine_in ~tu_env:Check_tu_env.empty_tu_env ~scope:Check_env.empty_env
+    ~loc:sm.loc config sm.data
 
-(** The type defined by a module or component member, if any. *)
+(** The type defined by a module or component member, if any, and the type it
+    aliases. *)
 let type_def : Ast.module_member -> _ = function
+  | Ast.Def_alias_type { name = n; type_; _ } -> Some (n, Some type_)
   | Ast.Def_abs_type { name = n; _ }
-  | Ast.Def_alias_type { name = n; _ }
   | Ast.Def_array { name = n; _ }
   | Ast.Def_enum { name = n; _ }
   | Ast.Def_struct { name = n; _ } ->
-      Some n
+      Some (n, None)
   | _ -> None
 
 let comp_type_def : Ast.component_member -> _ = function
+  | Ast.Def_alias_type { name = n; type_; _ } -> Some (n, Some type_)
   | Ast.Def_abs_type { name = n; _ }
-  | Ast.Def_alias_type { name = n; _ }
   | Ast.Def_array { name = n; _ }
   | Ast.Def_enum { name = n; _ }
   | Ast.Def_struct { name = n; _ } ->
-      Some n
+      Some (n, None)
   | _ -> None
 
-let add_types def types members =
+let add_types def scope members =
   List.fold_left
-    (fun types (_, n, _) ->
+    (fun scope (_, n, _) ->
       match def n.Ast.data with
-      | Some (n : Ast.ident Ast.node) -> Check_env.SMap.add n.data n.loc types
-      | None -> types)
-    types members
+      | Some (n, alias) -> Check_env.add_type ?alias n scope
+      | None -> scope)
+    scope members
 
-(** State machines of modules and components, with the types in their scope. *)
-let rec collect_state_machines types members =
-  let types = add_types type_def types members in
+(** State machines of modules and components, with the translation unit scope
+    [tu_env] inside them and the types of their enclosing scopes. *)
+let rec collect_state_machines tu_env scope members =
+  let scope = add_types type_def scope members in
+  let inside tu_env scope loc (sm : Ast.def_state_machine) =
+    (Check_tu_env.enter_module tu_env sm.name.data, scope, loc, sm)
+  in
   List.concat_map
     (fun (_, n, _) ->
       match n.Ast.data with
-      | Ast.Def_state_machine sm -> [ (types, sm) ]
-      | Ast.Def_module m -> collect_state_machines types m.Ast.members
+      | Ast.Def_state_machine sm -> [ inside tu_env scope n.Ast.loc sm ]
+      | Ast.Def_module m ->
+          let tu_env = Check_tu_env.enter_module tu_env m.name.data in
+          collect_state_machines tu_env scope m.Ast.members
       | Ast.Def_component c ->
-          let types = add_types comp_type_def types c.members in
+          let scope = add_types comp_type_def scope c.members in
+          let tu_env = Check_tu_env.enter_module tu_env c.name.data in
           List.filter_map
             (fun (_, (n : Ast.component_member Ast.node), _) ->
               match n.Ast.data with
-              | Ast.Def_state_machine sm -> Some (types, sm)
+              | Ast.Def_state_machine sm -> Some (inside tu_env scope n.loc sm)
               | _ -> None)
             c.members
       | _ -> [])
     members
 
-let run config (tu : Ast.translation_unit) =
+(* Each constant argument converts to the type of its parameter, and each
+   instance argument implements the interface of its parameter. *)
+let argument_errors tu_env arguments =
+  let ctx = Topology.ctx tu_env in
+  List.concat_map
+    (function
+      | Expand.Constant { scope; name; type_; value } ->
+          let env, def =
+            match type_.data with
+            | Qual q -> (
+                match Check_tu_env.find tu_env (fun e -> e.types) q.data with
+                | Some found -> found
+                | None -> (tu_env, Alias_def type_))
+            | _ -> (tu_env, Alias_def type_)
+          in
+          Check_tu_env.check_default ~scope env def value
+          |> List.map (fun (d : diagnostic) ->
+              {
+                d with
+                msg =
+                  Fmt.str "invalid argument for template parameter '%s': %s"
+                    name d.msg;
+              })
+      | Expand.Instance { scope; name; interface; instance } ->
+          Check_topo.check_instance_arg ctx tu_env ~scope ~name ~interface
+            instance
+      | Expand.Type _ -> [])
+    arguments
+
+(* [tu] expanded, with its modules merged, and its environment. *)
+let model tu =
+  let tu, expansions, arguments = Expand.run tu in
   let tu = { Ast.tu_members = Check_tu_env.merge_modules tu.tu_members } in
+  (tu, expansions, arguments, Check_tu_env.build_tu_env tu.Ast.tu_members)
+
+let unconnected tu =
+  let tu, _, _, tu_env = model tu in
+  Check_topo.unconnected tu_env tu.tu_members
+
+let run config (tu : Ast.translation_unit) =
+  let tu, expansions, arguments, tu_env = model tu in
+  let type_args =
+    List.filter_map
+      (function
+        | Expand.Type t -> Some t
+        | Expand.Constant _ | Expand.Instance _ -> None)
+      arguments
+  in
+  let implied =
+    Check_implied.run ~scope:"<tu>" tu_env ~type_args tu.Ast.tu_members
+  in
   let tu_diags =
     Check_tu.run ~unconnected:config.unconnected ~sync_cycle:config.sync_cycle
-      tu.Ast.tu_members
+      tu_env tu.Ast.tu_members
   in
-  let sms = collect_state_machines Check_env.SMap.empty tu.Ast.tu_members in
+  let sms = collect_state_machines tu_env Check_env.empty_env tu.tu_members in
   let sm_diags =
-    List.concat_map (fun (types, sm) -> state_machine_in ~types config sm) sms
+    List.concat_map
+      (fun (tu_env, scope, loc, sm) ->
+        state_machine_in ~tu_env ~scope ~loc config sm)
+      sms
   in
-  tu_diags @ sm_diags
+  expansions @ argument_errors tu_env arguments @ implied @ tu_diags @ sm_diags

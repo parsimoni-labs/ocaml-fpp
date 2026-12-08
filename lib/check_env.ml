@@ -12,8 +12,7 @@ type diagnostic = {
 
 let pp_diagnostic ppf d =
   let sev = match d.severity with `Error -> "error" | `Warning -> "warning" in
-  Fmt.pf ppf "%s:%d:%d: %s in SM '%s': %s" d.loc.file d.loc.line d.loc.col sev
-    d.sm_name d.msg
+  Fmt.pf ppf "%a: %s in SM '%s': %s" Ast.pp_loc d.loc sev d.sm_name d.msg
 
 let error ~sm_name loc msg = { severity = `Error; loc; sm_name; msg }
 let errorf ~sm_name loc fmt = Fmt.kstr (error ~sm_name loc) fmt
@@ -69,6 +68,15 @@ let add_enum_constants env (e : Ast.def_enum) =
       SMap.add c.name.data c.name.loc m)
     env.constants e.constants
 
+let add_type ?alias (name : Ast.ident Ast.node) env =
+  let env = { env with types = SMap.add name.data name.loc env.types } in
+  let type_aliases =
+    match alias with
+    | None -> SMap.remove name.data env.type_aliases
+    | Some t -> SMap.add name.data t env.type_aliases
+  in
+  { env with type_aliases }
+
 let env_add_sm_member env = function
   | Ast.Def_action a ->
       {
@@ -94,30 +102,18 @@ let env_add_sm_member env = function
       { env with choices = SMap.add c.name.data c.name.loc env.choices }
   | Ast.Def_constant c ->
       { env with constants = SMap.add c.name.data c.name.loc env.constants }
-  | Ast.Def_abs_type t ->
-      { env with types = SMap.add t.name.data t.name.loc env.types }
-  | Ast.Def_alias_type t ->
-      {
-        env with
-        types = SMap.add t.name.data t.name.loc env.types;
-        type_aliases = SMap.add t.name.data t.type_ env.type_aliases;
-      }
-  | Ast.Def_array a ->
-      { env with types = SMap.add a.name.data a.name.loc env.types }
+  | Ast.Def_abs_type t -> add_type t.name env
+  | Ast.Def_alias_type t -> add_type ~alias:t.type_ t.name env
+  | Ast.Def_array a -> add_type a.name env
   | Ast.Def_enum e ->
-      {
-        env with
-        types = SMap.add e.name.data e.name.loc env.types;
-        constants = add_enum_constants env e;
-      }
-  | Ast.Def_struct s ->
-      { env with types = SMap.add s.name.data s.name.loc env.types }
+      { (add_type e.name env) with constants = add_enum_constants env e }
+  | Ast.Def_struct s -> add_type s.name env
   | _ -> env
 
-let build_sm_env members =
+let build_sm_env ~scope members =
   List.fold_left
     (fun env ann -> env_add_sm_member env (Ast.unannotate ann).Ast.data)
-    empty_env members
+    scope members
 
 let build_state_env (st : Ast.def_state) parent_env =
   List.fold_left
@@ -175,39 +171,46 @@ let general_of_special (s : Ast.port_instance_special) :
 
 let target_name (qi : Ast.qual_ident Ast.node) =
   match qi.data with
-  | Ast.Unqualified id -> id.data
+  | Ast.Unqualified id | Ast.Absolute id -> id.data
   | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
 
 let is_qualified_target (qi : Ast.qual_ident Ast.node) =
-  match qi.data with Ast.Qualified _ -> true | Ast.Unqualified _ -> false
+  match qi.data with
+  | Ast.Qualified _ -> true
+  | Ast.Unqualified _ | Ast.Absolute _ -> false
 
-type sm_node = State of Ast.def_state | Choice of string * Ast.def_choice
+type sm_node =
+  | State of Ast.def_state Ast.node
+  | Choice of string * Ast.def_choice Ast.node
+
 type sm_names = (string, sm_node) Hashtbl.t
 
 let qualify_name scope name = if scope = "" then name else scope ^ "." ^ name
 
 let sm_names members =
   let names = Hashtbl.create 16 in
-  let choice scope (c : Ast.def_choice) =
-    let name = qualify_name scope c.name.data in
+  let choice scope (c : Ast.def_choice Ast.node) =
+    let name = qualify_name scope c.data.name.data in
     Hashtbl.replace names name (Choice (scope, c))
   in
-  let rec state scope (st : Ast.def_state) =
-    let name = qualify_name scope st.name.data in
+  let rec state scope (st : Ast.def_state Ast.node) =
+    let name = qualify_name scope st.data.name.data in
     Hashtbl.replace names name (State st);
     List.iter
       (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Def_state sub -> state name sub
-        | Ast.Def_choice c -> choice name c
+        let n = Ast.unannotate ann in
+        match n.Ast.data with
+        | Ast.Def_state sub -> state name { n with data = sub }
+        | Ast.Def_choice c -> choice name { n with data = c }
         | _ -> ())
-      st.members
+      st.data.members
   in
   List.iter
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_state st -> state "" st
-      | Ast.Def_choice c -> choice "" c
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
+      | Ast.Def_state st -> state "" { n with data = st }
+      | Ast.Def_choice c -> choice "" { n with data = c }
       | _ -> ())
     members;
   names
@@ -225,8 +228,11 @@ let rec resolve_name names ~scope name =
       in
       resolve_name names ~scope name
 
-let choice_transitions (c : Ast.def_choice) =
-  List.map (fun (Ast.If (_, te) | Ast.Else te) -> te) c.members
+let target_node names ~scope (qi : Ast.qual_ident Ast.node) =
+  let scope = if Ast.is_absolute qi.data then "" else scope in
+  resolve_name names ~scope (target_name qi)
+
+let choice_transitions (c : Ast.def_choice) = [ c.if_; c.else_ ]
 
 (* ── State introspection ────────────────────────────────────────────── *)
 

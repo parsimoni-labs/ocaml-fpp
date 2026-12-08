@@ -7,11 +7,30 @@
 
 (** {1:loc Locations} *)
 
-type loc = { file : string; line : int; col : int }
-(** The type for source locations. *)
+type loc = {
+  file : string;
+  line : int;
+  col : int;
+  included_at : loc option;
+  expanded_at : loc option;
+}
+(** The type for source locations, with lines and columns counted from 1, as
+    fpp-check counts them. A node of an included file is at its place in that
+    file, [included_at] the location of the file name of the include specifier.
+    A node copied from a module template into an expansion is at its place in
+    the template, [expanded_at] the location of the expansion. *)
 
 val dummy_loc : loc
 (** [dummy_loc] is the location of synthesised nodes. *)
+
+val pp_loc : loc Fmt.t
+(** [pp_loc] formats a location as [file:line:col], followed by
+    [, included at file:line:col] for each include and
+    [, expanded at file:line:col] for each expansion that it is in. *)
+
+val tu_loc : loc -> loc
+(** [tu_loc l] is the location in a translation unit that [l] is in: that of the
+    expansion or of the include of [l], if any, and [l] otherwise. *)
 
 type 'a node = { loc : loc; data : 'a }
 (** The type for nodes: [data] at [loc]. *)
@@ -38,9 +57,12 @@ val unannotate : 'a annotated -> 'a
 type ident = string
 (** The type for identifiers. *)
 
-(** The type for qualified identifiers: [A.b] is [Qualified (A, b)]. *)
+(** The type for qualified identifiers: [A.b] is [Qualified (A, b)]. An absolute
+    identifier [.a] names [a] at the top level, past the definitions that shadow
+    it. *)
 type qual_ident =
   | Unqualified of ident node
+  | Absolute of ident node
   | Qualified of qual_ident node * ident node
 
 (** {1:expr Literals and expressions} *)
@@ -52,8 +74,8 @@ type literal =
   | String of string
   | Bool of bool
 
-(** The type for binary operators. *)
-type binop = Add | Sub | Mul | Div
+(** The type for binary operators. [Rshift] is the signed right shift. *)
+type binop = Add | Sub | Mul | Div | Lshift | Rshift
 
 (** The type for unary operators. *)
 type unop = Minus
@@ -70,6 +92,7 @@ type expr =
   | Binop of expr node * binop * expr node
   | Dot of expr node * ident node
   | Ident of ident node
+  | Absolute_ident of ident node
   | Literal of literal
   | Paren of expr node
   | Sizeof of type_name node
@@ -106,7 +129,7 @@ type formal_param_list = formal_param node annotated list
 
 (** {1:defs Definitions} *)
 
-type def_abs_type = { name : ident node; dictionary : bool }
+type def_abs_type = { name : ident node }
 (** The type for abstract type definitions, [type T]. *)
 
 type def_alias_type = {
@@ -346,13 +369,14 @@ and spec_state_transition = {
 }
 (** The type for state transitions, [on signal if guard ...]. *)
 
-and def_choice = { name : ident node; members : choice_member list }
-(** The type for choice definitions. *)
-
-(** The type for branches of a choice. *)
-and choice_member =
-  | If of ident node option * transition_expr node
-  | Else of transition_expr node
+and def_choice = {
+  name : ident node;
+  guard : ident node;
+  if_ : transition_expr node;
+  else_ : transition_expr node;
+}
+(** The type for choice definitions. A choice takes [if_] when [guard] holds and
+    [else_] otherwise. *)
 
 and def_state = {
   name : ident node;
@@ -496,7 +520,6 @@ type spec_connection_graph =
 
 type spec_comp_instance = {
   instance : qual_ident node;
-  visibility : [ `Public | `Private ];
   params : (ident node * expr node) list;
 }
 (** The type for instances of a topology, with their parameter overrides. *)
@@ -534,9 +557,11 @@ type topology_member =
 type def_topology = {
   deployment : bool;
   name : ident node;
+  implements : qual_ident node list;
   members : topology_member node annotated list;
 }
-(** The type for topology definitions. *)
+(** The type for topology definitions. [implements] is the interfaces that the
+    topology implements. *)
 
 type def_system = { name : ident node; topology : qual_ident node }
 (** The type for system definitions, [system S: T]. *)
@@ -551,9 +576,12 @@ type loc_spec_kind =
   | Interface
   | Port
   | State_machine
+  | System
+  | Template
   | Topology
   | Type
   | Dictionary_type
+  | Dictionary_constant
 
 type spec_loc = {
   kind : loc_spec_kind;
@@ -575,6 +603,21 @@ type def_interface = {
 }
 (** The type for port interface definitions. *)
 
+(** {1:templates Module templates} *)
+
+(** The type for template parameters: [constant n: T], [instance i: I] and
+    [type T]. *)
+type template_param =
+  | Constant_param of { name : ident node; type_ : type_name node }
+  | Instance_param of { name : ident node; interface : qual_ident node }
+  | Type_param of ident node
+
+(** The type for template arguments: [constant e], [instance q] and [type T]. *)
+type template_arg =
+  | Constant_arg of expr node
+  | Instance_arg of qual_ident node
+  | Type_arg of type_name node
+
 (** {1:mod Modules} *)
 
 (** The type for members of a module. *)
@@ -588,6 +631,7 @@ type module_member =
   | Def_enum of def_enum
   | Def_interface of def_interface
   | Def_module of def_module
+  | Def_module_template of def_module_template
   | Def_port of def_port
   | Def_state_machine of def_state_machine
   | Def_struct of def_struct
@@ -595,6 +639,22 @@ type module_member =
   | Def_topology of def_topology
   | Spec_include of string node
   | Spec_loc of spec_loc
+  | Spec_template_expand of spec_template_expand
+
+and def_module_template = {
+  name : ident node;
+  params : template_param node annotated list;
+  members : module_member node annotated list;
+}
+(** The type for module template definitions. *)
+
+and spec_template_expand = {
+  template : qual_ident node;
+  args : template_arg node list;
+  members : module_member node annotated list option;
+}
+(** The type for template expansion specifiers. [members] is the expanded member
+    list, [None] for an unexpanded template. *)
 
 and def_module = {
   name : ident node;
@@ -612,8 +672,16 @@ type translation_unit = { tu_members : module_member node annotated list }
 val list_of_qual_ident : qual_ident -> ident node list
 (** [list_of_qual_ident qi] is the identifiers of [qi], outermost first. *)
 
+val is_absolute : qual_ident -> bool
+(** [is_absolute qi] is [true] iff [qi] starts with a dot. *)
+
 val string_of_qual_ident : qual_ident -> string
-(** [string_of_qual_ident qi] is the identifiers of [qi] joined by ["."]. *)
+(** [string_of_qual_ident qi] is the identifiers of [qi] joined by ["."]. The
+    name of an absolute identifier is its full name. *)
+
+val qual_ident_of_expr : expr node -> qual_ident option
+(** [qual_ident_of_expr e] is the qualified identifier that [e] spells, if [e]
+    is a name or a chain of member selections on one. *)
 
 val qual_ident_of_list : ident node list -> qual_ident
 (** [qual_ident_of_list ids] is the qualified identifier whose identifiers are

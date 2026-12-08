@@ -161,43 +161,6 @@ let connected_instances members =
       | _ -> [])
     members
 
-(** What another topology gets from this one: no private instance, and nothing
-    that is connected to one. *)
-let public_members members =
-  let hidden =
-    List.filter_map
-      (fun (name, (ci : Ast.spec_comp_instance)) ->
-        if ci.visibility = `Private then Some name else None)
-      (instance_names members)
-  in
-  if hidden = [] then members
-  else
-    let visible (qi : Ast.qual_ident Ast.node) =
-      not (List.mem (Ast.string_of_qual_ident qi.data) hidden)
-    in
-    let port_visible (p : Ast.port_instance_id Ast.node) =
-      visible p.data.component
-    in
-    List.filter_map
-      (fun ((pre, n, post) as member) ->
-        match n.Ast.data with
-        | Ast.Comp_instance ci ->
-            if visible ci.instance then Some member else None
-        | Ast.Connection_graph (Direct g) ->
-            let graph_connections =
-              List.filter
-                (fun ann ->
-                  let c : Ast.connection = (Ast.unannotate ann).Ast.data in
-                  port_visible c.from_port && port_visible c.to_port)
-                g.graph_connections
-            in
-            let data =
-              Ast.Connection_graph (Direct { g with graph_connections })
-            in
-            Some (pre, { n with data }, post)
-        | _ -> Some member)
-      members
-
 (** Keep the last occurrence of each instance, so that a topology can redeclare
     an instance of its parts. *)
 let dedup_instances members =
@@ -224,7 +187,8 @@ let interface_instance env (qi : Ast.qual_ident Ast.node) =
   symbol ~want:[ Instance; Topology ] env qi.data
 
 (** [port_of_topology ctx error ~inner loc name port] is the instance port that
-    the port [port] of the topology [name] stands for. [inner] is the names of
+    the port [port] of the topology [name] stands for, if its instance is in
+    that topology: the topology reports it otherwise. [inner] is the names of
     the topologies and instances in scope. *)
 let port_of_topology ctx error ~inner loc name port =
   match Hashtbl.find_opt ctx.expanded name with
@@ -241,14 +205,30 @@ let port_of_topology ctx error ~inner loc name port =
             | _ -> None)
           t.own
       in
+      let member (p : Ast.port_instance_id) =
+        List.mem_assoc
+          (Ast.string_of_qual_ident p.component.data)
+          (instance_names t.members)
+      in
       match alias with
-      | Some _ -> alias
+      | Some p when member p -> alias
+      | Some _ -> None
       | None ->
           errorf error loc "'%s' is not a port of topology '%s'" port name;
           None)
 
+(** [defined env error qi] is [true] iff [qi] names an instance or a topology.
+    It reports to [error] what [qi] names otherwise. *)
+let defined env error (qi : Ast.qual_ident Ast.node) =
+  match check_symbol_as_instance ~scope:"" env qi with
+  | [] -> true
+  | ds ->
+      List.iter (fun (d : diagnostic) -> error d.loc d.msg) ds;
+      false
+
 (** [resolve_port_id ctx env error ~inner p] is [p], [instance.port] or
-    [topology.port], as a port of an instance named by its full name. *)
+    [topology.port], as a port of an instance named by its full name, or [None]
+    when it names no instance or topology. *)
 let resolve_port_id ctx env error ~inner (p : Ast.port_instance_id Ast.node) =
   let qi = p.data.component in
   match interface_instance env qi with
@@ -269,7 +249,7 @@ let resolve_port_id ctx env error ~inner (p : Ast.port_instance_id Ast.node) =
           in
           { p with data })
         (port_of_topology ctx error ~inner p.loc full_name p.data.port.data)
-  | _ -> Some p
+  | _ -> if defined env error qi then Some p else None
 
 let resolve_connection env ~port
     ((pre, n, post) : Ast.connection Ast.node Ast.annotated) =
@@ -288,28 +268,35 @@ let resolve_connection env ~port
       Some (pre, { n with data }, post)
   | _ -> None
 
-let channel env (qi : Ast.qual_ident Ast.node) =
+(* The channel [qi] with the full name of its instance, or [None] when its
+   instance is not defined. *)
+let channel env error (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Qualified (inst, name) ->
-      { qi with data = Ast.Qualified (qualify env Instance inst, name) }
-  | Ast.Unqualified _ -> qi
+      if defined env error inst then
+        Some { qi with data = Ast.Qualified (qualify env Instance inst, name) }
+      else None
+  | Ast.Unqualified _ | Ast.Absolute _ -> Some qi
 
-let qualify_packet_set env (ps : Ast.spec_tlm_packet_set) =
+let qualify_packet_set env error (ps : Ast.spec_tlm_packet_set) =
+  let channel = channel env error in
   let packet_member ((pre, n, post) as member) =
     match n.Ast.data with
     | Ast.Packet p ->
-        let packet_channels = List.map (channel env) p.channels in
+        let packet_channels = List.filter_map channel p.channels in
         let data = Ast.Packet { p with channels = packet_channels } in
         (pre, { n with data }, post)
     | Ast.Include _ -> member
   in
   let packet_set_members = List.map packet_member ps.members in
-  let packet_set_omit = List.map (channel env) ps.omit in
+  let packet_set_omit = List.filter_map channel ps.omit in
   { ps with members = packet_set_members; omit = packet_set_omit }
 
 (** [own_member env error ~port seen_ports member] is [member] with full names
     for its instances and ports, or [None] when it is an import, names no
-    instance, or is a duplicate of a port in [seen_ports]. *)
+    instance, or is a duplicate of a port in [seen_ports]. It reports to [error]
+    the instances of connections, ports and packet channels that are not
+    defined. *)
 let own_member env error ~port seen_ports
     ((pre, (n : Ast.topology_member Ast.node), post) as member) =
   let some (data : Ast.topology_member) =
@@ -330,13 +317,18 @@ let own_member env error ~port seen_ports
       in
       some (Ast.Connection_graph (Direct { g with graph_connections }))
   | Ast.Connection_graph (Pattern p) ->
-      let pattern_source = qualify_instance p.pattern_source in
-      let pattern_targets = List.map qualify_instance p.pattern_targets in
-      some
-        (Ast.Connection_graph
-           (Pattern { p with pattern_source; pattern_targets }))
+      if not (defined env error p.pattern_source) then None
+      else
+        let pattern_source = qualify_instance p.pattern_source in
+        let pattern_targets =
+          List.filter (defined env error) p.pattern_targets
+          |> List.map qualify_instance
+        in
+        some
+          (Ast.Connection_graph
+             (Pattern { p with pattern_source; pattern_targets }))
   | Ast.Tlm_packet_set ps ->
-      some (Ast.Tlm_packet_set (qualify_packet_set env ps))
+      some (Ast.Tlm_packet_set (qualify_packet_set env error ps))
   | Ast.Port p ->
       let name = p.name.data in
       if Hashtbl.mem seen_ports name then (
@@ -392,8 +384,7 @@ and expand_members ctx full env topo =
     List.filter_map (own_member env error ~port seen_ports) topo.Ast.members
   in
   let members =
-    dedup_instances
-      (List.concat_map (fun p -> public_members p.members) parts @ own)
+    dedup_instances (List.concat_map (fun p -> p.members) parts @ own)
   in
   let env = instance_env ctx members own in
   let errors = List.rev !errors in
@@ -405,25 +396,26 @@ and expand_parts ctx env error topo =
   let part (qi : Ast.qual_ident Ast.node) =
     match interface_instance env qi with
     | Some { kind = Topology; full_name; _ } ->
-        if List.mem full_name ctx.expanding then (
-          errorf error qi.loc "topology '%s' contains itself" full_name;
-          None)
+        (* A cycle, which {!Check_sym} reports. *)
+        if List.mem full_name ctx.expanding then None
         else
           Option.map
-            (fun (env, t) -> (qi.loc, expand ctx full_name env t))
+            (fun (env, t) -> expand ctx full_name env t)
             (definition ctx.root (fun env -> env.topologies) full_name)
     | _ -> None
   in
   let seen = Hashtbl.create 8 in
   List.filter_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Comp_instance { instance = qi; _ } | Ast.Top_import qi -> (
           match part qi with
-          | Some (loc, t) when Hashtbl.mem seen t.full_name ->
-              errorf error loc "duplicate instance '%s' in topology" t.full_name;
+          | Some t when Hashtbl.mem seen t.full_name ->
+              errorf error n.loc "duplicate instance '%s' in topology"
+                t.full_name;
               None
-          | Some (_, t) ->
+          | Some t ->
               Hashtbl.replace seen t.full_name ();
               Some t
           | None -> None)
@@ -505,10 +497,12 @@ type item = {
   mutable num_from : int option;
   mutable num_to : int option;
   loc : Ast.loc;
+  ends : Ast.loc * Ast.loc;
   unmatched : bool;
 }
 (** A connection being numbered. [src] are the numbers written in the source,
-    which order the connections; [num] are those assigned so far. *)
+    which order the connections; [num] are those assigned so far. [ends] are the
+    locations of its two ends. *)
 
 let int_of_index (e : Ast.expr Ast.node option) =
   match e with
@@ -537,6 +531,7 @@ let direct_items members =
                 num_from = f;
                 num_to = t;
                 loc = n.loc;
+                ends = (c.from_port.loc, c.to_port.loc);
                 unmatched = c.unmatched;
               })
             g.graph_connections
@@ -557,6 +552,7 @@ let pattern_items env members loc kind source targets =
       num_from = None;
       num_to = None;
       loc;
+      ends = (loc, loc);
       unmatched = false;
     }
   in
@@ -677,6 +673,9 @@ let at_end at i =
 
 let other_instance at i = if i.from_ = at then fst i.to_ else fst i.from_
 
+(* The location of the end of [i] at the port [at]. *)
+let end_loc at i = if i.from_ = at then fst i.ends else snd i.ends
+
 let used items at =
   List.filter_map
     (fun i -> match at_end at i with Some (n, _) -> n | None -> None)
@@ -738,7 +737,7 @@ let copy_numbers error items p1 p2 pairs =
       match (at_end p1 c1, at_end p2 c2) with
       | Some (Some n1, _), Some (Some n2, _) ->
           if n1 <> n2 then
-            errorf error c1.loc
+            errorf error (end_loc p1 c1)
               "port numbers %d at %s.%s and %d at %s.%s do not match" n1 inst
               (snd p1) n2 inst (snd p2);
           false

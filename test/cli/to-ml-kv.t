@@ -20,11 +20,11 @@ convention (Tar -> Tar.Make, Fat -> Fat.Make), so no annotations are needed.
   >   sync input port provide: Dep
   > }
   > active component Tar {
-  >   output port block: Dep
+  >   output port $block: Dep
   >   sync input port provide: Dep
   > }
   > active component Fat {
-  >   output port block: Dep
+  >   output port $block: Dep
   >   sync input port provide: Dep
   > }
   > module Mem {
@@ -34,7 +34,7 @@ convention (Tar -> Tar.Make, Fat -> Fat.Make), so no annotations are needed.
   > }
   > instance service: Service base id 0x100
   > instance data: Kv base id 0x200
-  > instance block: Block base id 0x300
+  > instance $block: Block base id 0x300
   > instance tar_data: Tar base id 0x400
   > instance fat_data: Fat base id 0x500
   > instance mem_data: Mem.Store base id 0x600
@@ -50,20 +50,20 @@ convention (Tar -> Tar.Make, Fat -> Fat.Make), so no annotations are needed.
   > }
   > topology TarKv {
   >   instance service
-  >   instance block
+  >   instance $block
   >   instance tar_data
   >   connections C {
   >     service.data -> tar_data.provide
-  >     tar_data.block -> block.provide
+  >     tar_data.$block -> $block.provide
   >   }
   > }
   > topology FatKv {
   >   instance service
-  >   instance block
+  >   instance $block
   >   instance fat_data
   >   connections C {
   >     service.data -> fat_data.provide
-  >     fat_data.block -> block.provide
+  >     fat_data.$block -> $block.provide
   >   }
   > }
   > EOF

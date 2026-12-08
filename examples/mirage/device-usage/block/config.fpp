@@ -1,7 +1,7 @@
 module Unikernel {
   passive component Main {
     async input port start: serial
-    output port block: serial
+    output port $block: serial
   }
 }
 
@@ -12,6 +12,6 @@ topology UnixBlock {
   instance unikernel
 
   connections Start {
-    unikernel.block -> ramdisk.connect
+    unikernel.$block -> ramdisk.connect
   }
 }

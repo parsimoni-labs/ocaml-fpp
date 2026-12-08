@@ -46,6 +46,120 @@ let test_self_referencing_constant () =
     constant a = a
   |}
 
+(* A name in a scope is the definition of that scope that shadows the one
+   outside, and a cycle through it is a cycle. *)
+let test_scoped_cycles () =
+  List.iter
+    (expect_error ~substr:"cycle")
+    [
+      "module M { constant a = b\n constant b = a }";
+      "constant a = 0\n module M { constant a = a }";
+      "struct S { x: U32 }\n module M { struct S { x: S } }";
+      "passive component C { struct S { x: S } }";
+      "state machine M { struct S { x: S }\n initial enter S1\n state S1 }";
+    ]
+
+(* The definition outside a scope that a name of it does not shadow. *)
+let test_scoped_no_cycle () =
+  expect_no_errors
+    {|
+    constant a = 0
+    module M { constant b = a }
+    struct S { x: U32 }
+    passive component C { struct T { x: S } }
+  |}
+
+(* ── Undefined type names ──────────────────────────────────────────── *)
+
+(* [expect_undefined names s] checks that the errors of [s] report each type
+   of [names] as undefined, once. *)
+let expect_undefined names s =
+  let msgs = List.map (fun (d : Fpp.Check.diagnostic) -> d.msg) (errors s) in
+  let expected = List.map (Fmt.str "undefined type '%s'") names in
+  Alcotest.(check (list string)) "errors" expected msgs
+
+let test_undefined_type () =
+  expect_undefined [ "X" ] {| struct S { x: X } |};
+  expect_undefined [ "M.X" ] {| struct S { x: M.X } |};
+  expect_undefined [ "M.X" ] {| module M { }; struct S { x: M.X } |};
+  expect_undefined [ "M.X" ] {| module M { }; array A = [2] M.X |};
+  expect_undefined [ "M.X" ] {| module M { }; type T = M.X |};
+  expect_undefined [ "M.X" ]
+    {| module M { }; module N { struct S { x: M.X } } |};
+  expect_undefined [ "M.X"; "M.Y" ] {| module M { }; port P(a: M.X) -> M.Y |}
+
+let test_undefined_sm_type () =
+  let sm =
+    {|
+    state machine Sm {
+      action a: M.X
+      signal s: M.X
+      initial enter A
+      state A { on s do { a } }
+    }
+  |}
+  in
+  expect_undefined [ "M.X"; "M.X" ] ("module M { }\n" ^ sm);
+  expect_undefined [ "M.X"; "M.X" ]
+    (Fmt.str "module M { }\npassive component C { %s }" sm)
+
+let fw =
+  {|
+  module Fw {
+    port Cmd; port CmdReg; port CmdResponse; port Log; port LogText
+    port Time; port PrmGet; port PrmSet; port Tlm; port DpGet; port DpSend
+  }
+  module M { }
+|}
+
+let component member =
+  Fmt.str
+    {|%s
+    passive component C {
+      command recv port cmdIn; command reg port cmdRegOut
+      command resp port cmdResponseOut; event port eventOut
+      text event port textEventOut; time get port timeGetOut
+      param get port prmGetOut; param set port prmSetOut
+      telemetry port tlmOut; product get port productGetOut
+      product send port productSendOut
+      %s
+    }
+  |}
+    fw member
+
+let test_sm_state_type () =
+  let sm = "state machine Sm {\n initial enter A\n state A\n}\n" in
+  expect_undefined [] (sm ^ "struct S { x: Sm.State }");
+  expect_undefined [] (Fmt.str "module M { %s }\narray A = [2] M.Sm.State" sm);
+  expect_undefined [] (component (sm ^ "telemetry T: Sm.State"));
+  expect_undefined [ "Sm.Signal" ] (sm ^ "struct S { x: Sm.Signal }");
+  expect_undefined [ "E.State" ] "state machine E\nstruct S { x: E.State }"
+
+let test_undefined_component_type () =
+  List.iter
+    (fun member -> expect_undefined [ "M.X" ] (component member))
+    [
+      "sync command K(a: M.X)";
+      {|event E(a: M.X) severity diagnostic format "{}"|};
+      "telemetry T: M.X";
+      "param P: M.X";
+      "product container Cn; product record R: M.X";
+      "struct S { x: M.X }";
+      "array A = [2] M.X";
+      "type T = M.X";
+    ]
+
+(* A cycle is reported once, at the definition in source order that leads to
+   it, as fpp-check does. *)
+let cycle_at line src () =
+  let lines =
+    List.filter_map
+      (fun (d : Fpp.Check.diagnostic) ->
+        if msg_contains ~substr:"cycle" d.msg then Some d.loc.line else None)
+      (errors src)
+  in
+  Alcotest.(check (list int)) "lines of cycle errors" [ line ] lines
+
 let suite =
   ( "check_sym",
     [
@@ -55,6 +169,19 @@ let suite =
         test_module_qualified_constant;
       Alcotest.test_case "two_constant_cycle" `Quick test_two_constant_cycle;
       Alcotest.test_case "three_constant_cycle" `Quick test_three_constant_cycle;
+      Alcotest.test_case "undefined_type" `Quick test_undefined_type;
+      Alcotest.test_case "undefined_sm_type" `Quick test_undefined_sm_type;
+      Alcotest.test_case "undefined_component_type" `Quick
+        test_undefined_component_type;
+      Alcotest.test_case "sm_state_type" `Quick test_sm_state_type;
       Alcotest.test_case "self_referencing_constant" `Quick
         test_self_referencing_constant;
+      Alcotest.test_case "scoped_cycles" `Quick test_scoped_cycles;
+      Alcotest.test_case "scoped_no_cycle" `Quick test_scoped_no_cycle;
+      Alcotest.test_case "array_cycle_at_first" `Quick
+        (cycle_at 1 "array A = [3] B\narray B = [3] C\narray C = [3] A");
+      Alcotest.test_case "interface_cycle" `Quick
+        (cycle_at 1 "interface I {\n  import J\n}\ninterface J {\n  import I\n}");
+      Alcotest.test_case "topology_cycle" `Quick
+        (cycle_at 1 "topology A {\n  import B\n}\ntopology B {\n  import A\n}");
     ] )

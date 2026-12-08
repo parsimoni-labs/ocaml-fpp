@@ -59,7 +59,8 @@ let instance_annotations (topo : Ast.def_topology) =
           let inst_name =
             match ci.instance.data with
             | Ast.Unqualified id -> id.data
-            | Ast.Qualified _ -> Ast.string_of_qual_ident ci.instance.data
+            | Ast.Qualified _ | Ast.Absolute _ ->
+                Ast.string_of_qual_ident ci.instance.data
           in
           Some (inst_name, pre, ci.params)
       | _ -> None)
@@ -85,7 +86,8 @@ let instance_param_annotations inst_annots inst_name =
 let pid_inst_name (pid : Ast.port_instance_id) =
   match pid.component.data with
   | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ -> Ast.string_of_qual_ident pid.component.data
+  | Ast.Qualified _ | Ast.Absolute _ ->
+      Ast.string_of_qual_ident pid.component.data
 
 (* ── Runtime component convention ─────────────────────────────────── *)
 
@@ -210,7 +212,7 @@ let resolve_comp_instance tu inst_qi =
   let inst_name =
     match inst_qi with
     | Ast.Unqualified id -> id.data
-    | Ast.Qualified _ -> Ast.string_of_qual_ident inst_qi
+    | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident inst_qi
   in
   let instances =
     List.filter_map
@@ -236,7 +238,7 @@ let resolve_comp_instance tu inst_qi =
     unqualified names, searches top-level components first, then nested ones. *)
 let resolve_component tu comp_qi =
   match comp_qi with
-  | Ast.Qualified _ ->
+  | Ast.Qualified _ | Ast.Absolute _ ->
       let parts = Ast.list_of_qual_ident comp_qi in
       let comp_name = (List.nth parts (List.length parts - 1)).data in
       let mod_parts =
@@ -329,12 +331,13 @@ let topo_member_inst_name ann =
   | Ast.Comp_instance ci -> (
       match ci.instance.data with
       | Ast.Unqualified id -> Some id.data
-      | Ast.Qualified _ -> Some (Ast.string_of_qual_ident ci.instance.data))
+      | Ast.Qualified _ | Ast.Absolute _ ->
+          Some (Ast.string_of_qual_ident ci.instance.data))
   | _ -> None
 
-(** Flatten a topology by resolving [import] directives recursively. Public
-    instances and connections from imported topologies are merged into the
-    result. When a parent redeclares an imported instance (e.g. to override
+(** Flatten a topology by resolving [import] directives recursively. The
+    instances and connections of imported topologies are merged into the result.
+    When a parent redeclares an imported instance (e.g. to override
     annotations), the imported entry is dropped. *)
 let rec flatten_topology tu (topo : Ast.def_topology) : Ast.def_topology =
   let members =
@@ -345,7 +348,8 @@ let rec flatten_topology tu (topo : Ast.def_topology) : Ast.def_topology =
             let name =
               match qi.data with
               | Ast.Unqualified id -> id.data
-              | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
+              | Ast.Qualified _ | Ast.Absolute _ ->
+                  Ast.string_of_qual_ident qi.data
             in
             let topos = collect_topologies tu in
             match
@@ -353,14 +357,7 @@ let rec flatten_topology tu (topo : Ast.def_topology) : Ast.def_topology =
                 (fun (t : Ast.def_topology) -> t.Ast.name.data = name)
                 topos
             with
-            | Some imported ->
-                let flat = flatten_topology tu imported in
-                List.filter
-                  (fun ann2 ->
-                    match (Ast.unannotate ann2).Ast.data with
-                    | Ast.Comp_instance ci -> ci.visibility = `Public
-                    | _ -> true)
-                  flat.Ast.members
+            | Some imported -> (flatten_topology tu imported).Ast.members
             | None -> [])
         | _ -> [ ann ])
       topo.Ast.members
@@ -394,7 +391,8 @@ let resolve_topology_instances tu (topo : Ast.def_topology) =
           let inst_name =
             match ci.instance.data with
             | Ast.Unqualified id -> id.data
-            | Ast.Qualified _ -> Ast.string_of_qual_ident ci.instance.data
+            | Ast.Qualified _ | Ast.Absolute _ ->
+                Ast.string_of_qual_ident ci.instance.data
           in
           match resolve_comp_instance tu ci.instance.data with
           | None -> None
@@ -677,7 +675,7 @@ let resolve_port_def tu port_qi =
   let port_name =
     match port_qi with
     | Ast.Unqualified id -> id.data
-    | Ast.Qualified _ -> Ast.string_of_qual_ident port_qi
+    | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident port_qi
   in
   List.find_map
     (fun ann ->
@@ -747,7 +745,7 @@ let resolve_interface tu intf_qi =
   in
   match intf_qi with
   | Ast.Unqualified id -> find_in_members tu.Ast.tu_members id.data
-  | Ast.Qualified _ ->
+  | Ast.Qualified _ | Ast.Absolute _ ->
       let ids = Ast.list_of_qual_ident intf_qi in
       let rec walk members = function
         | [] -> None
@@ -852,7 +850,7 @@ let resolve_struct_def tu struct_qi =
   let struct_name =
     match struct_qi with
     | Ast.Unqualified id -> id.data
-    | Ast.Qualified _ -> Ast.string_of_qual_ident struct_qi
+    | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident struct_qi
   in
   List.find_map
     (fun ann ->

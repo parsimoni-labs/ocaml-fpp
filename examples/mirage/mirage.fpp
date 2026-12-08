@@ -199,7 +199,7 @@ port BlockWrite(offset: U64, _0: Buffer) -> BlockWriteError
 
 @ ── Network ───────────────────────────────────────────
 
-port NetWrite(size: U32, _0: Buffer) -> NetError
+port NetWrite($size: U32, _0: Buffer) -> NetError
 port NetMac -> Macaddr
 port NetMtu -> U32
 port NetGetStats -> NetStats
@@ -406,7 +406,7 @@ passive component Ccm_block {
   external param key: string
   param get port prmGetOut
   param set port prmSetOut
-  output port block: serial
+  output port $block: serial
 }
 
 @ ══════════════════════════════════════════════════════
@@ -450,20 +450,20 @@ passive component Kv {
 
 passive component Block_kv {
   import Mirage_kv.RO
-  output port block: serial
+  output port $block: serial
 }
 
 module Tar_mirage {
   passive component Make_KV_RO {
     import Mirage_kv.RO
-    output port block: serial
+    output port $block: serial
   }
 }
 
 module Fat {
   passive component KV_RO {
     import Mirage_kv.RO
-    output port block: serial
+    output port $block: serial
   }
 }
 
@@ -480,13 +480,13 @@ module Kv {
   passive component Make {
     import Mirage_kv.RW
     async input port connect: ChamelonConnect
-    output port block: serial
+    output port $block: serial
   }
 }
 
 passive component Tar_kv_rw {
   import Mirage_kv.RW
-  output port block: serial
+  output port $block: serial
 }
 
 @ ══════════════════════════════════════════════════════
@@ -566,7 +566,7 @@ module Arp {
     sync input port query: ArpQuery
     sync input port addIp: ArpAddIp
     sync input port removeIp: ArpRemoveIp
-    sync input port recv: ArpRecv
+    sync input port $recv: ArpRecv
   }
 
   passive component Make {
@@ -584,7 +584,7 @@ module Icmpv4 {
     sync input port connect: serial
     sync input port disconnect: Disconnect
     sync input port write: IcmpWrite
-    sync input port recv: IcmpRecv
+    sync input port $recv: IcmpRecv
   }
 
   passive component Make {
@@ -726,7 +726,7 @@ module Conduit_tcp {
   passive component Make {
     import Conduit_mirage.S
     async input port start: serial
-    output port stack: serial
+    output port $stack: serial
   }
 }
 
@@ -734,7 +734,7 @@ module Conduit_tls {
   passive component Make {
     import Conduit_mirage.S
     async input port start: serial
-    output port stack: serial
+    output port $stack: serial
   }
 }
 
@@ -753,7 +753,7 @@ module Happy_eyeballs_mirage {
   passive component Make {
     import Happy_eyeballs_mirage.S
     async input port connect_device: HappyEyeballsConnect
-    output port stack: serial
+    output port $stack: serial
   }
 }
 
@@ -771,7 +771,7 @@ module Dns_resolver {
   passive component Make {
     import Dns_client_mirage.S
     async input port start: DnsClientConnect
-    output port stack: serial
+    output port $stack: serial
     output port happy_eyeballs: serial
   }
 }
@@ -872,22 +872,22 @@ module Syslog {
   interface S {
     sync input port connect: serial
     sync input port disconnect: Disconnect
-    sync input port send: SyslogSend
+    sync input port $send: SyslogSend
   }
 
   passive component Udp {
     import Syslog.S
-    output port stack: serial
+    output port $stack: serial
   }
 
   passive component Tcp {
     import Syslog.S
-    output port stack: serial
+    output port $stack: serial
   }
 
   passive component Tls {
     import Syslog.S
-    output port stack: serial
+    output port $stack: serial
     output port certs: serial
   }
 }
@@ -944,14 +944,14 @@ module Resolver_mirage {
 
   passive component Make {
     import Resolver_mirage.S
-    output port stack: serial
+    output port $stack: serial
   }
 }
 
 module Resolver_unix {
   passive component Make {
     import Resolver_mirage.S
-    output port stack: serial
+    output port $stack: serial
   }
 }
 
@@ -981,7 +981,7 @@ module Monitoring {
 
   passive component Make {
     import Monitoring.S
-    output port stack: serial
+    output port $stack: serial
   }
 }
 
@@ -1003,8 +1003,8 @@ instance ip: Tcpip_stack_direct.IPV4V6 base id 0
 instance icmp: Icmpv4.Make base id 0
 instance udp: Udp.Make base id 0
 instance tcp: Tcp.Flow.Make base id 0
-instance stack: Tcpip_stack_direct.MakeV4V6 base id 0
-instance block: Block base id 0
+instance $stack: Tcpip_stack_direct.MakeV4V6 base id 0
+instance $block: Block base id 0
 instance ramdisk: Ramdisk base id 0
 instance chamelon: Kv.Make base id 0
 instance tar_kv: Tar_mirage.Make_KV_RO base id 0
@@ -1034,7 +1034,7 @@ topology TcpipStack {
   instance icmp
   instance udp
   instance tcp
-  instance stack
+  instance $stack
 
   connections Connect {
     net.backend -> backend.connect
@@ -1049,18 +1049,18 @@ topology TcpipStack {
     icmp.ip -> ipv4.connect
     udp.ip -> ip.connect
     tcp.ip -> ip.connect
-    stack.netif -> net.connect
-    stack.ethernet -> ethernet.connect
-    stack.arpv4 -> arp.connect
-    stack.ipv4v6 -> ip.connect
-    stack.icmpv4 -> icmp.connect
-    stack.udpv4v6 -> udp.connect
-    stack.tcpv4v6 -> tcp.connect
+    $stack.netif -> net.connect
+    $stack.ethernet -> ethernet.connect
+    $stack.arpv4 -> arp.connect
+    $stack.ipv4v6 -> ip.connect
+    $stack.icmpv4 -> icmp.connect
+    $stack.udpv4v6 -> udp.connect
+    $stack.tcpv4v6 -> tcp.connect
   }
 
   connections Dataflow {
     net.on_frame -> ethernet.$input
-    ethernet.on_arp -> arp.recv
+    ethernet.on_arp -> arp.$recv
     ethernet.on_ipv4 -> ipv4.$input
     ethernet.on_ipv6 -> ipv6.$input
   }

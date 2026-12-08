@@ -86,8 +86,8 @@ let test_liveness_cycle_with_exit () =
       signal s1
       signal s2
       initial enter A
-      state A { on s1 enter B on s2 enter C }
-      state B { on s1 enter A on s2 enter C }
+      state A { on s1 enter B; on s2 enter C }
+      state B { on s1 enter A; on s2 enter C }
       state C
     }
   |}
@@ -291,67 +291,10 @@ let test_deadlock_no_signals () =
     }
   |}
 
-(* ── Guard completeness ────────────────────────────────────────────── *)
-
-let test_guard_completeness_no_else () =
-  expect_warning ~substr:"no else branch"
-    {|
-    state machine M {
-      guard g
-      initial enter C
-      state S
-      choice C { if g enter S }
-    }
-  |}
-
-let test_guard_completeness_with_else () =
-  expect_no_warnings
-    {|
-    state machine M {
-      guard g
-      initial enter C
-      state S
-      choice C { if g enter S else enter S }
-    }
-  |}
-
-let test_guard_nested_no_else () =
-  expect_warning ~substr:"no else branch"
-    {|
-    state machine M {
-      guard g
-      signal s
-      initial enter S
-      state S {
-        on s enter C
-        initial enter T
-        state T
-        choice C { if g enter T }
-      }
-    }
-  |}
-
-let test_guard_nested_with_else () =
-  expect_no_warnings
-    {|
-    state machine M {
-      guard g
-      signal s
-      initial enter S
-      state S {
-        on s enter C
-        initial enter T
-        state T
-        choice C { if g enter T else enter T }
-      }
-    }
-  |}
-
 (* ── Unconnected ports: rate group scheduling ─────────────────────── *)
 
 let test_unconnected_unscheduled_active () =
-  expect_warning
-    ~substr:"input port 'sensor.schedIn' has no incoming connection"
+  expect_warning ~substr:"port 'sensor.schedIn' is not connected"
     {|
     port Sched
     active component Sensor {
@@ -397,6 +340,33 @@ let test_unconnected_scheduled_active () =
       }
     }
   |}
+
+(* As fpp-check -u: each port with a direction, output ports included, that no
+   connection goes from or to. An internal port has no direction, and naming a
+   port as a port of the topology does not connect it. *)
+let test_unconnected_ports () =
+  Alcotest.(check (list (pair string (list string))))
+    "ports"
+    [ ("T", [ "c.extra"; "c.out2"; "c.pOut" ]) ]
+    (Fpp.Check.unconnected
+       (parse
+          {|
+    port P
+    active component C {
+      output port out: P
+      output port out2: P
+      output port pOut: P
+      sync input port in: P
+      async input port extra: P
+      internal port tick
+    }
+    instance c: C base id 0x100 queue size 10 stack size 1024 priority 1
+    topology T {
+      instance c
+      port p = c.pOut
+      connections G { c.out -> c.in }
+    }
+  |}))
 
 (* ── Warning spec ──────────────────────────────────────────────────── *)
 
@@ -554,17 +524,11 @@ let suite =
       Alcotest.test_case "deadlock_inherited_handler" `Quick
         test_deadlock_inherited_handler;
       Alcotest.test_case "deadlock_no_signals" `Quick test_deadlock_no_signals;
-      Alcotest.test_case "guard_completeness_no_else" `Quick
-        test_guard_completeness_no_else;
-      Alcotest.test_case "guard_completeness_with_else" `Quick
-        test_guard_completeness_with_else;
-      Alcotest.test_case "guard_nested_no_else" `Quick test_guard_nested_no_else;
-      Alcotest.test_case "guard_nested_with_else" `Quick
-        test_guard_nested_with_else;
       Alcotest.test_case "unconnected_unscheduled_active" `Quick
         test_unconnected_unscheduled_active;
       Alcotest.test_case "unconnected_scheduled_active" `Quick
         test_unconnected_scheduled_active;
+      Alcotest.test_case "unconnected_ports" `Quick test_unconnected_ports;
       Alcotest.test_case "parse_spec_all" `Quick test_parse_spec_all;
       Alcotest.test_case "parse_spec_A" `Quick test_parse_spec_A;
       Alcotest.test_case "parse_spec_disable_all" `Quick

@@ -8,12 +8,12 @@ module Unikernel {
 instance unikernel: Unikernel.Make base id 0
 
 topology UnixLittlefs {
-  instance block(_0 = "littlefs")
+  instance $block(_0 = "littlefs")
   instance chamelon(programBlockSize = 16)
   instance unikernel
 
   connections Start {
-    chamelon.block -> block.connect
+    chamelon.$block -> $block.connect
     unikernel.kv -> chamelon.connect
   }
 }

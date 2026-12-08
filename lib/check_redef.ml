@@ -25,29 +25,52 @@ let definition = function
   | Ast.Def_module m ->
       Some (m.name, [ `Type; `Value; `Port; `Interface; `Instance ])
   | Ast.Def_system s -> Some (s.name, [ `System ])
-  | Ast.Spec_loc _ | Ast.Spec_include _ -> None
+  | Ast.Def_module_template _ | Ast.Spec_loc _ | Ast.Spec_include _
+  | Ast.Spec_template_expand _ ->
+      None
 
-(** Names that [definition] puts twice in the same space. *)
-let duplicates ~scope definition members =
+(* As fpp-check words it: a name of a dictionary or a port instance of a
+   component is a duplicate, and another name a redefinition. *)
+let redefinition id = function
+  | `Command -> Fmt.str "duplicate command name '%s'" id
+  | `Event -> Fmt.str "duplicate event name '%s'" id
+  | `Param -> Fmt.str "duplicate parameter name '%s'" id
+  | `Telemetry -> Fmt.str "duplicate telemetry channel name '%s'" id
+  | `Container -> Fmt.str "duplicate container name '%s'" id
+  | `Record -> Fmt.str "duplicate record name '%s'" id
+  | `Port_instance -> Fmt.str "duplicate port instance '%s'" id
+  | `State_machine_instance ->
+      Fmt.str "duplicate state machine instance name '%s'" id
+  | `Type | `Value | `Port | `Interface | `Instance | `System ->
+      Fmt.str "redefinition of symbol '%s'" id
+
+(** Names that [definitions] puts twice in the same space, at the members that
+    define them. *)
+let duplicates ~scope definitions members =
   let seen = Hashtbl.create 16 in
-  List.filter_map
+  List.concat_map
     (fun ann ->
-      match definition (Ast.unannotate ann).Ast.data with
-      | None -> None
-      | Some ((id : Ast.ident Ast.node), spaces) -> (
+      let n = Ast.unannotate ann in
+      List.filter_map
+        (fun ((id : Ast.ident Ast.node), spaces) ->
           let key space = (id.data, space) in
           let previous =
-            List.find_map (fun s -> Hashtbl.find_opt seen (key s)) spaces
+            List.find_map
+              (fun s ->
+                Option.map (fun l -> (s, l)) (Hashtbl.find_opt seen (key s)))
+              spaces
           in
           match previous with
-          | Some (prev : Ast.loc) ->
+          | Some (space, (prev : Ast.loc)) ->
               Some
-                (errorf ~sm_name:scope id.loc
-                   "duplicate definition '%s' (first defined at %s:%d:%d)"
-                   id.data prev.file prev.line prev.col)
+                (errorf ~sm_name:scope n.Ast.loc
+                   "%s (previous definition at %a)"
+                   (redefinition id.data space)
+                   Ast.pp_loc prev)
           | None ->
-              List.iter (fun s -> Hashtbl.replace seen (key s) id.loc) spaces;
-              None))
+              List.iter (fun s -> Hashtbl.replace seen (key s) n.loc) spaces;
+              None)
+        (definitions n.data))
     members
 
 let check_enum_constant_redefs ~scope (e : Ast.def_enum) =
@@ -62,9 +85,8 @@ let check_enum_constant_redefs ~scope (e : Ast.def_enum) =
       | Some (prev_loc : Ast.loc) ->
           diags :=
             error ~sm_name:scope loc
-              (Fmt.str
-                 "duplicate enum constant '%s' (first defined at %s:%d:%d)" name
-                 prev_loc.Ast.file prev_loc.line prev_loc.col)
+              (Fmt.str "redefinition of symbol '%s' (previous definition at %a)"
+                 name Ast.pp_loc prev_loc)
             :: !diags
       | None -> Hashtbl.replace seen name loc)
     e.constants;
@@ -82,9 +104,8 @@ let check_struct_member_redefs ~scope (s : Ast.def_struct) =
       | Some (prev_loc : Ast.loc) ->
           diags :=
             error ~sm_name:scope loc
-              (Fmt.str
-                 "duplicate struct member '%s' (first defined at %s:%d:%d)" name
-                 prev_loc.Ast.file prev_loc.line prev_loc.col)
+              (Fmt.str "duplicate struct member '%s' (first defined at %a)" name
+                 Ast.pp_loc prev_loc)
             :: !diags
       | None -> Hashtbl.replace seen name loc)
     s.members;
@@ -104,21 +125,41 @@ let component_definition : Ast.component_member -> _ = function
   | Ast.Spec_tlm_channel t -> Some (t.name, [ `Telemetry ])
   | Ast.Spec_container c -> Some (c.name, [ `Container ])
   | Ast.Spec_record r -> Some (r.name, [ `Record ])
-  | Ast.Spec_port_instance (General g) -> Some (g.name, [ `Port ])
-  | Ast.Spec_port_instance (Special s) -> Some (s.name, [ `Port ])
-  | Ast.Spec_internal_port p -> Some (p.name, [ `Port ])
-  | Ast.Spec_sm_instance i -> Some (i.name, [ `State_machine ])
+  | Ast.Spec_port_instance (General g) -> Some (g.name, [ `Port_instance ])
+  | Ast.Spec_port_instance (Special s) -> Some (s.name, [ `Port_instance ])
+  | Ast.Spec_internal_port p -> Some (p.name, [ `Port_instance ])
+  | Ast.Spec_sm_instance i -> Some (i.name, [ `State_machine_instance ])
   | Ast.Spec_port_matching _ | Ast.Spec_include _ | Ast.Spec_import_interface _
     ->
       None
 
+(* A parameter [p] also defines the commands [P_PRM_SET] and [P_PRM_SAVE]. *)
+let component_definitions : Ast.component_member -> _ = function
+  | Ast.Spec_param p ->
+      let name = String.uppercase_ascii p.name.data in
+      (p.name, [ `Param ])
+      :: List.map
+           (fun suffix -> ({ p.name with data = name ^ suffix }, [ `Command ]))
+           [ "_PRM_SET"; "_PRM_SAVE" ]
+  | m -> Option.to_list (component_definition m)
+
 let check_component_member_redefs ~scope (comp : Ast.def_component) =
-  duplicates ~scope component_definition comp.members
+  duplicates ~scope component_definitions comp.members
 
 (* ── Recursive TU traversal ───────────────────────────────────────── *)
 
+(* As in fpp-check, the definitions of a scope come before those of its
+   expansions, so a name that both define is redefined by the expansion. *)
 let rec check_redefinitions ~scope members =
-  let self = duplicates ~scope definition members in
+  let from_expansion ann =
+    match definition (Ast.unannotate ann).Ast.data with
+    | Some (id, _) -> Option.is_some id.loc.expanded_at
+    | None -> false
+  in
+  let expansion, own = List.partition from_expansion members in
+  let self =
+    duplicates ~scope (fun m -> Option.to_list (definition m)) (own @ expansion)
+  in
   let nested =
     List.concat_map
       (fun ann ->

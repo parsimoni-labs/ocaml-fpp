@@ -38,7 +38,7 @@ let test_nested_modules () =
 (* ── Cross-phase interactions ────────────────────────────────────────── *)
 
 let test_redef_and_usage () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     constant a = 1
     constant a = 2
@@ -54,8 +54,8 @@ let test_type_used_in_array () =
 let test_constant_used_in_enum () =
   expect_no_errors
     {|
-    constant base = 10
-    enum E { X = base, Y = base + 1 }
+    constant $base = 10
+    enum E { X = $base, Y = $base + 1 }
   |}
 
 (* ── Full translation unit ───────────────────────────────────────────── *)

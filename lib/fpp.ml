@@ -21,113 +21,119 @@ exception Lexer_error = Lexer.Error
 
 let pp_error ppf e = Fmt.pf ppf "%s:%d:%d: %s" e.file e.line e.col e.msg
 
+let expand tu =
+  let tu, _, _ = Expand.run tu in
+  tu
+
 (** {1 Parsing} *)
 
-let is_contextual_keyword = function
-  | Parser.ENTRY | Parser.EXIT | Parser.STATE | Parser.ACTION | Parser.GUARD
-  | Parser.SIGNAL | Parser.MACHINE | Parser.PHASE | Parser.FORMAT | Parser.ID
-  | Parser.SIZE | Parser.TIME | Parser.ON | Parser.CHANGE | Parser.HIGH
-  | Parser.LOW | Parser.RED | Parser.ORANGE | Parser.YELLOW | Parser.ALWAYS
-  | Parser.BLOCK | Parser.DROP | Parser.HOOK | Parser.BASE | Parser.CPU
-  | Parser.STACK | Parser.QUEUE | Parser.GROUP | Parser.TEXT | Parser.GET
-  | Parser.SET | Parser.SEND | Parser.RECV | Parser.RESP | Parser.REG
-  | Parser.SAVE | Parser.SECONDS ->
+(* Newlines after these tokens make no end-of-line token. *)
+let consumes_newlines_after = function
+  | Parser.LPAREN | Parser.STAR | Parser.PLUS | Parser.COMMA | Parser.MINUS
+  | Parser.ARROW | Parser.SLASH | Parser.COLON | Parser.SEMI | Parser.EQUALS
+  | Parser.LBRACKET | Parser.LBRACE | Parser.ANNOTATION_PRE _ ->
       true
   | _ -> false
 
-let is_value_end tok =
-  match tok with
-  | Parser.INT _ | Parser.FLOAT _ | Parser.STRING _ | Parser.BOOL _
-  | Parser.IDENT _ | Parser.PRIM_TYPE _ | Parser.RPAREN | Parser.RBRACKET
-  | Parser.RBRACE ->
+(* Newlines before these tokens make no end-of-line token either: a closing
+   bracket ends its sequence, and a post-annotation belongs to the element
+   before it. *)
+let consumes_newlines_before = function
+  | Parser.RPAREN | Parser.RBRACKET | Parser.RBRACE | Parser.ANNOTATION_POST _
+  | Parser.EOF ->
       true
-  | tok -> is_contextual_keyword tok
+  | _ -> false
 
-let is_value_start tok =
-  match tok with
-  | Parser.INT _ | Parser.FLOAT _ | Parser.STRING _ | Parser.BOOL _
-  | Parser.IDENT _ | Parser.PRIM_TYPE _ | Parser.LPAREN | Parser.LBRACKET
-  | Parser.LBRACE | Parser.MINUS ->
-      true
-  | tok -> is_contextual_keyword tok
-
-(* Wrap the lexer to insert virtual commas for newline-separated elements
-   inside array literals, action lists ([do { ... }]), telemetry limits
-   ([low { ... }]) and the targets of a connection pattern. When a newline is
-   crossed between a value-ending and a value-starting token there, emit a
-   COMMA. *)
+(* Wrap the lexer to emit an end-of-line token, which ends an element of a
+   sequence, where newlines separate two tokens. *)
 let newline_aware_lexer base_lexer =
-  (* For each open bracket or brace, whether a newline separates elements. *)
-  let enclosing = ref [] in
-  let separates () = match !enclosing with b :: _ -> b | [] -> false in
-  let last_token = ref Parser.EOF in
-  (* Between [connections instance] and the next brace. *)
-  let in_pattern = ref false in
-  let pending = Queue.create () in
+  let last_token = ref Parser.LBRACE in
+  let pending = ref None in
   Lexer.reset ();
   fun lexbuf ->
-    if not (Queue.is_empty pending) then begin
-      let tok = Queue.pop pending in
-      last_token := tok;
-      tok
-    end
-    else begin
-      let tok = base_lexer lexbuf in
-      let nl = Lexer.saw_newline () in
-      if separates () && nl && is_value_end !last_token && is_value_start tok
-      then begin
-        Queue.push tok pending;
-        last_token := Parser.COMMA;
-        Parser.COMMA
-      end
-      else begin
-        (match tok with
-        | Parser.LBRACKET -> enclosing := true :: !enclosing
-        | Parser.LBRACE ->
-            let list =
-              match !last_token with
-              | Parser.DO | Parser.LOW | Parser.HIGH -> true
-              | _ -> !in_pattern || separates ()
-            in
-            in_pattern := false;
-            enclosing := list :: !enclosing
-        | Parser.RBRACKET | Parser.RBRACE -> (
-            enclosing := match !enclosing with _ :: l -> l | [] -> [])
-        | Parser.INSTANCE when !last_token = Parser.CONNECTIONS ->
-            in_pattern := true
-        | Parser.IDENT _ | Parser.DOT -> ()
-        | tok -> if not (is_contextual_keyword tok) then in_pattern := false);
-        last_token := tok;
-        tok
-      end
-    end
+    let tok =
+      match !pending with
+      | Some tok ->
+          pending := None;
+          tok
+      | None ->
+          let tok = base_lexer lexbuf in
+          if
+            Lexer.saw_newline ()
+            && (not (consumes_newlines_after !last_token))
+            && not (consumes_newlines_before tok)
+          then (
+            pending := Some tok;
+            Parser.EOL)
+          else tok
+    in
+    last_token := tok;
+    tok
 
 let error_of_pos msg pos =
   {
     msg;
     file = pos.Lexing.pos_fname;
     line = pos.Lexing.pos_lnum;
-    col = pos.Lexing.pos_cnum - pos.Lexing.pos_bol;
+    col = pos.Lexing.pos_cnum - pos.Lexing.pos_bol + 1;
   }
 
 let parse_error pos msg = raise (Parse_error (error_of_pos msg pos))
 
+(* The cycle that the inclusion of [key] closes in [stack], the files being
+   included, outermost first. *)
+let include_cycle stack key =
+  let rec from = function
+    | [] -> None
+    | p :: _ as cycle when p = key -> Some (cycle @ [ key ])
+    | _ :: rest -> from rest
+  in
+  from stack
+
+(* Fails at [pos] if the inclusion of [key] closes a cycle in [stack]. *)
+let check_cycle pos stack key =
+  Option.iter
+    (fun cycle ->
+      parse_error pos
+        (Fmt.str "include cycle: %s" (String.concat " includes " cycle)))
+    (include_cycle stack key)
+
+(* The location [pos] of the file name of an include specifier, in the
+   inclusion that [sites] maps its file to. *)
+let site sites pos =
+  {
+    Ast.file = pos.Lexing.pos_fname;
+    line = pos.pos_lnum;
+    col = pos.pos_cnum - pos.pos_bol + 1;
+    included_at = List.assq_opt pos.pos_fname sites;
+    expanded_at = None;
+  }
+
 (* Replace [include "file"] by the tokens of the file, whose path is relative to
    the including file. The parser takes its locations from the main [lexbuf], so
-   that one is given the positions of each included token. *)
+   that one is given the positions of each included token. Each inclusion names
+   its file with a string of its own, which [sites] maps, by physical equality,
+   to the location of the file name of its include specifier. *)
 let including_lexer base_lexer =
-  (* The files being included: path, channel, lexbuf, and the position of the main
-     lexbuf to go back to. *)
+  (* The files being included, innermost first: normalized path, channel,
+     lexbuf, and the position of the main lexbuf to go back to. *)
   let files = ref [] in
+  let root = ref "" in
+  let sites = ref [] in
   let enter main pos name =
+    (match !files with
+    | [] -> root := Path.normalize pos.Lexing.pos_fname
+    | _ :: _ -> ());
     let path = Filename.concat (Filename.dirname pos.Lexing.pos_fname) name in
-    if List.exists (fun (p, _, _, _) -> p = path) !files then
-      parse_error pos (Fmt.str "%s includes itself" name);
+    let key = Path.normalize path in
+    let stack = !root :: List.rev_map (fun (p, _, _, _) -> p) !files in
+    check_cycle pos stack key;
     let ic = try open_in path with Sys_error e -> parse_error pos e in
+    sites := (path, site !sites pos) :: !sites;
     let lexbuf = Lexing.from_channel ic in
     lexbuf.Lexing.lex_curr_p <-
       { lexbuf.Lexing.lex_curr_p with Lexing.pos_fname = path };
-    files := (path, ic, lexbuf, main.Lexing.lex_curr_p) :: !files
+    files := (key, ic, lexbuf, main.Lexing.lex_curr_p) :: !files
   in
   let rec next main =
     let lexbuf =
@@ -139,7 +145,7 @@ let including_lexer base_lexer =
     | Parser.INCLUDE, _ -> (
         match base_lexer lexbuf with
         | Parser.STRING name ->
-            enter main start name;
+            enter main lexbuf.Lexing.lex_start_p name;
             next main
         | _ -> parse_error start "syntax error")
     | Parser.EOF, (_, ic, _, back) :: rest ->
@@ -154,17 +160,34 @@ let including_lexer base_lexer =
         tok
   in
   let close () = List.iter (fun (_, ic, _, _) -> close_in ic) !files in
-  (next, close)
+  (next, close, sites)
+
+(* [tu] with each location in an included file at its include specifier. *)
+let included sites tu =
+  match sites with
+  | [] -> tu
+  | _ ->
+      let module I = Noloc.Map (struct
+        let loc (l : Ast.loc) =
+          match List.assq_opt l.file sites with
+          | Some site -> { l with included_at = Some site }
+          | None -> l
+      end) in
+      I.translation_unit tu
 
 let parse_lexbuf ?(includes = false) lexbuf =
-  let token, close =
-    if includes then including_lexer Lexer.token else (Lexer.token, ignore)
+  let token, close, sites =
+    if includes then including_lexer Lexer.token
+    else (Lexer.token, ignore, ref [])
   in
   Fun.protect ~finally:close @@ fun () ->
-  try Parser.translation_unit (newline_aware_lexer token) lexbuf with
+  try
+    included !sites (Parser.translation_unit (newline_aware_lexer token) lexbuf)
+  with
   | Lexer.Error (msg, pos) -> raise (Parse_error (error_of_pos msg pos))
   | Parser.Error ->
-      raise (Parse_error (error_of_pos "syntax error" lexbuf.Lexing.lex_curr_p))
+      raise
+        (Parse_error (error_of_pos "syntax error" lexbuf.Lexing.lex_start_p))
 
 let parse_string ?(filename = "<string>") content =
   let lexbuf = Lexing.from_string content in

@@ -4,7 +4,7 @@ FPP Spec §7 — Specifiers
 §7.1 Command specifiers — all kinds
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Cmd port CmdResponse port CmdReg }
+  > module Fw { port Cmd; port CmdResponse; port CmdReg }
   > active component Cmds {
   >   async input port cmdIn: serial
   >   command recv port cmdRecv
@@ -18,6 +18,8 @@ FPP Spec §7 — Specifiers
   >   async command WithPriority priority 5
   >   async command WithQueueFull drop
   > }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -25,12 +27,13 @@ FPP Spec §7 — Specifiers
 §7.2 Container specifiers
 
   $ cat > t.fpp <<EOF
-  > module Fw { port DpRequest port DpResponse port DpSend }
+  > module Fw { port DpRequest; port DpResponse; port DpSend; port Time }
   > active component DpComp {
   >   async input port cmdIn: serial
   >   product request port productReq
   >   async product recv port productRecv
   >   product send port productSend
+  >   time get port timeGet
   >   product container Samples
   >   product container WithId id 0x100
   >   product container WithPri id 0x200 default priority 10
@@ -43,10 +46,11 @@ FPP Spec §7 — Specifiers
 §7.3 Event specifiers — all severities
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Log port Time }
+  > module Fw { port Log; port LogText; port Time }
   > active component Events {
   >   async input port cmdIn: serial
   >   event port evOut
+  >   text event port textEventOut
   >   time get port timeGet
   >   event E1 severity fatal format "fatal"
   >   event E2 severity warning high format "warn high"
@@ -63,15 +67,18 @@ FPP Spec §7 — Specifiers
 §7.3 Event with params, id, and throttle
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Log port Time }
+  > module Fw { port Log; port LogText; port Time }
   > active component EventDetail {
   >   async input port cmdIn: serial
   >   event port evOut
+  >   text event port textEventOut
   >   time get port timeGet
   >   event Error(code: U32, msg: string) severity warning high \
   >     id 0x100 format "Error {}: {}"
   >   event Flood severity activity high format "flood" throttle 10
   > }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -79,10 +86,11 @@ FPP Spec §7 — Specifiers
 §7.3 Event throttle with every (timeout)
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Log port Time }
+  > module Fw { port Log; port LogText; port Time }
   > active component EventThrottle {
   >   async input port cmdIn: serial
   >   event port evOut
+  >   text event port textEventOut
   >   time get port timeGet
   >   event Flood severity activity high format "flood" throttle 10 every 60
   > }
@@ -138,8 +146,8 @@ FPP Spec §7 — Specifiers
 
   $ cat > t.fpp <<EOF
   > module Fw {
-  >   port Cmd port CmdResponse port CmdReg
-  >   port PrmGet port PrmSet
+  >   port Cmd; port CmdResponse; port CmdReg
+  >   port PrmGet; port PrmSet
   > }
   > active component Params {
   >   async input port cmdIn: serial
@@ -152,6 +160,8 @@ FPP Spec §7 — Specifiers
   >   param Name: string default "sensor"
   >   param MaxRetries: U32 default 3 id 0x200
   > }
+  > type FwSizeStoreType = U16
+  > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
@@ -160,8 +170,8 @@ FPP Spec §7 — Specifiers
 
   $ cat > t.fpp <<EOF
   > module Fw {
-  >   port Cmd port CmdResponse port CmdReg
-  >   port PrmGet port PrmSet
+  >   port Cmd; port CmdResponse; port CmdReg
+  >   port PrmGet; port PrmSet
   > }
   > active component ExtParams {
   >   async input port cmdIn: serial
@@ -180,8 +190,8 @@ FPP Spec §7 — Specifiers
 
   $ cat > t.fpp <<EOF
   > module Fw {
-  >   port Cmd port CmdResponse port CmdReg
-  >   port PrmGet port PrmSet
+  >   port Cmd; port CmdResponse; port CmdReg
+  >   port PrmGet; port PrmSet
   > }
   > active component OpcodeParams {
   >   async input port cmdIn: serial
@@ -232,10 +242,10 @@ FPP Spec §7 — Specifiers
 
   $ cat > t.fpp <<EOF
   > module Fw {
-  >   port Cmd port CmdResponse port CmdReg
-  >   port Log port LogText port Time port Tlm
-  >   port PrmGet port PrmSet
-  >   port DpRequest port DpResponse port DpSend port DpGet
+  >   port Cmd; port CmdResponse; port CmdReg
+  >   port Log; port LogText; port Time; port Tlm
+  >   port PrmGet; port PrmSet
+  >   port DpRequest; port DpResponse; port DpSend; port DpGet
   > }
   > active component AllSpecial {
   >   async input port cmdIn: serial
@@ -278,7 +288,7 @@ FPP Spec §7 — Specifiers
   > }
   > EOF
   $ ofpp check t.fpp
-  ✗ t.fpp:3:24: error in SM '<tu>.Bad': input kind not allowed on product get port
+  ✗ t.fpp:3:3: error in SM '<tu>.Bad': input kind not allowed on product get port
   
   ✗ 1/1 file failed
   [1]
@@ -300,12 +310,13 @@ FPP Spec §7 — Specifiers
 §7.10 Record specifiers
 
   $ cat > t.fpp <<EOF
-  > module Fw { port DpRequest port DpResponse port DpSend }
+  > module Fw { port DpRequest; port DpResponse; port DpSend; port Time }
   > active component Records {
   >   async input port cmdIn: serial
   >   product request port productReq
   >   async product recv port productRecv
   >   product send port productSend
+  >   time get port timeGet
   >   product container C id 0x100
   >   product record Scalar: F64 id 0x200
   >   product record Array: U32 array id 0x300
@@ -317,7 +328,7 @@ FPP Spec §7 — Specifiers
 §7.13 Telemetry channel specifiers
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Tlm port Time }
+  > module Fw { port Tlm; port Time }
   > active component Tlm {
   >   async input port cmdIn: serial
   >   telemetry port tlmOut
@@ -335,7 +346,7 @@ FPP Spec §7 — Specifiers
 §7.13 Telemetry with limits
 
   $ cat > t.fpp <<EOF
-  > module Fw { port Tlm port Time }
+  > module Fw { port Tlm; port Time }
   > active component TlmLimits {
   >   async input port cmdIn: serial
   >   telemetry port tlmOut
@@ -363,7 +374,7 @@ FPP Spec §7 — Specifiers
   > }
   > topology Top { }
   > type T
-  > dictionary type DT
+  > dictionary type DT = U32
   > locate component Comp at "t.fpp"
   > locate instance inst at "t.fpp"
   > locate constant MAX at "t.fpp"

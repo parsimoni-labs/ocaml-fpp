@@ -24,7 +24,8 @@ type diagnostic = {
 
 val pp_diagnostic : diagnostic Fmt.t
 (** [pp_diagnostic] formats a diagnostic as
-    [file:line:col: severity in SM 'sm_name': msg]. *)
+    [location: severity in SM 'sm_name': msg], the location as {!Ast.pp_loc}
+    formats it. *)
 
 val error : sm_name:string -> Ast.loc -> string -> diagnostic
 (** [error ~sm_name loc msg] is an error diagnostic. *)
@@ -79,9 +80,18 @@ type env = {
   type_aliases : Ast.type_name Ast.node SMap.t;
 }
 
-val build_sm_env : Ast.state_machine_member Ast.node Ast.annotated list -> env
-(** [build_sm_env members] collects all top-level declarations in a state
-    machine body into a name environment. *)
+val empty_env : env
+(** [empty_env] is the environment that declares no name. *)
+
+val add_type : ?alias:Ast.type_name Ast.node -> Ast.ident Ast.node -> env -> env
+(** [add_type ?alias name env] is [env] with the type [name], an alias of
+    [alias] if it is given, which hides the type [name] of [env]. *)
+
+val build_sm_env :
+  scope:env -> Ast.state_machine_member Ast.node Ast.annotated list -> env
+(** [build_sm_env ~scope members] is [scope], the names declared around a state
+    machine, with the top-level declarations of its body [members], which shadow
+    those of [scope]. *)
 
 val build_state_env : Ast.def_state -> env -> env
 (** [build_state_env state parent_env] extends [parent_env] with the states and
@@ -104,15 +114,23 @@ val target_name : Ast.qual_ident Ast.node -> string
 (** [target_name qi] is the dotted name of the transition target [qi]. *)
 
 val is_qualified_target : Ast.qual_ident Ast.node -> bool
-(** [is_qualified_target qi] is [true] iff [qi] is a dotted path. *)
+(** [is_qualified_target qi] is [true] iff [qi] is a dotted path to a substate.
+*)
 
-(** A state, or a choice with the name of the state that encloses it. *)
-type sm_node = State of Ast.def_state | Choice of string * Ast.def_choice
+(** A state, or a choice with the name of the state that encloses it, located at
+    its definition. *)
+type sm_node =
+  | State of Ast.def_state Ast.node
+  | Choice of string * Ast.def_choice Ast.node
 
 type sm_names = (string, sm_node) Hashtbl.t
 (** The states and choices of a state machine. A name is qualified by the
     enclosing states, since two states can each have a choice of the same name.
 *)
+
+val qualify_name : string -> string -> string
+(** [qualify_name scope name] is the key of {!sm_names} for [name] defined in
+    the state [scope], or at the top level if [scope] is [""]. *)
 
 val sm_names : Ast.state_machine_member Ast.node Ast.annotated list -> sm_names
 (** [sm_names members] is the names in the body of a state machine. *)
@@ -122,6 +140,15 @@ val resolve_name :
 (** [resolve_name names ~scope name] is what [name] means inside the state
     [scope] ([""] for the state machine itself), with its qualified name. It is
     looked up in [scope], then in the states around it. *)
+
+val target_node :
+  sm_names ->
+  scope:string ->
+  Ast.qual_ident Ast.node ->
+  (string * sm_node) option
+(** [target_node names ~scope qi] is what the transition target [qi] means
+    inside the state [scope]: [resolve_name names ~scope] of its name, or of its
+    name inside the state machine itself if [qi] is absolute. *)
 
 val choice_transitions : Ast.def_choice -> Ast.transition_expr Ast.node list
 (** [choice_transitions c] is the branches of [c]. *)
