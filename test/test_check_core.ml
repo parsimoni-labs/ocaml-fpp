@@ -720,6 +720,62 @@ let sm_with ~defs ~action ~signal =
   |}
     defs action signal
 
+(* The data of a signal reaches an action of a compatible type, by the rule of
+   fpp-check for state machines, not by the conversion of values: the same
+   type, or once aliases are followed a wider integer type of the same
+   signedness, a wider float type or a string type. An alias of an enum, a
+   struct or bool is another type than the one it names. *)
+let test_compatible_types () =
+  let defs =
+    "type T = U8\n\
+    \ enum E { X }\n\
+    \ type F = E\n\
+    \ struct S { x: U8 }\n\
+    \ type R = S\n\
+    \ type B = bool"
+  in
+  let sm signal action = sm_with ~defs ~action ~signal in
+  List.iter
+    (fun (signal, action) -> expect_no_errors (sm signal action))
+    [
+      ("U8", "U16");
+      ("I8", "I64");
+      ("F32", "F64");
+      ("T", "U16");
+      ("U8", "T");
+      ("E", "E");
+      ("F", "F");
+      ("S", "S");
+    ];
+  List.iter
+    (fun (signal, action) ->
+      expect_error ~substr:"does not match context type" (sm signal action))
+    [
+      ("U8", "I16");
+      ("U16", "U8");
+      ("U32", "F32");
+      ("E", "U32");
+      ("F", "E");
+      ("E", "F");
+      ("R", "S");
+      ("B", "bool");
+      ("bool", "B");
+    ];
+  expect_error ~substr:"incompatible types at choice 'C'"
+    {|
+    enum E { X }
+    type F = E
+    state machine Sm {
+      signal s: E
+      signal t: F
+      guard g
+      choice C { if g enter A else enter A }
+      initial enter A
+      state A { on s enter C
+                on t enter C }
+    }
+  |}
+
 let test_type_spelled_two_ways () =
   let struct_p = "struct P { x: U32 }" in
   expect_no_errors (sm_with ~defs:struct_p ~action:"M.P" ~signal:"P");
@@ -898,6 +954,7 @@ let suite =
         test_component_qualified_alias;
       Alcotest.test_case "component_qualified_alias_in_module" `Quick
         test_component_qualified_alias_in_module;
+      Alcotest.test_case "compatible_types" `Quick test_compatible_types;
       Alcotest.test_case "type_spelled_two_ways" `Quick
         test_type_spelled_two_ways;
       Alcotest.test_case "sm_type_spelled_two_ways" `Quick
