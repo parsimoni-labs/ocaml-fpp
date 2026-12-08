@@ -38,20 +38,12 @@ let expected_failures : (string * string) list =
       "ofpp locates a common type error at the element" );
     ( "component/struct_default_error",
       "ofpp locates a struct conversion error at the member" );
-    ( "component_instance_def/active_no_queue_size",
-      "ofpp locates a definition or specifier at its name" );
     ( "component_instance_def/passive_stack_size",
       "ofpp locates a binary expression at its left operand" );
-    ( "component_instance_def/queued_no_queue_size",
-      "ofpp locates a definition or specifier at its name" );
     ( "component_instance_def/queued_stack_size",
       "ofpp locates a binary expression at its left operand" );
-    ( "component_instance_def/shadowed_error",
-      "ofpp locates a definition or specifier at its name" );
     ( "connection_direct/invalid_port_instance",
       "ofpp reports the instance, not the missing port" );
-    ( "connection_pattern/duplicate_pattern",
-      "ofpp locates a definition or specifier at its name" );
     ( "constant/shadowed_error",
       "ofpp locates a common type error at the element" );
     ("constant/undef_3", "ofpp locates an undefined member at its qualifier");
@@ -64,16 +56,12 @@ let expected_failures : (string * string) list =
     ("expr/dot_bad_expr", "ofpp locates a member selection at its stem");
     ( "expr/string_concat_error",
       "ofpp locates a binary expression at its left operand" );
-    ( "instance_spec/duplicate_instance",
-      "ofpp locates a definition or specifier at its name" );
     ( "invalid_symbols/constant_integer_as_qualifier",
       "ofpp locates a member selection at its stem" );
     ( "port_matching/template_mismatched_port_numbers",
       "ofpp locates a port number mismatch at the connection" );
     ( "port_numbering/mismatched_port_numbers",
       "ofpp locates a port number mismatch at the connection" );
-    ( "spec_init/duplicate_phase",
-      "ofpp locates a definition or specifier at its name" );
     ( "state_machine/constants/shadowed_error",
       "ofpp locates a common type error at the element" );
     ( "state_machine/initial_transitions/choice_cycle",
@@ -148,45 +136,16 @@ let expected_failures : (string * string) list =
       "ofpp locates a struct conversion error at the member" );
     ( "struct/default_error",
       "ofpp locates a struct conversion error at the member" );
-    ("system/duplicate", "ofpp locates a definition or specifier at its name");
-    ( "system/not_deployment_topology",
-      "ofpp locates a definition or specifier at its name" );
     ( "template/interfaces_invalid_port_instance",
       "ofpp locates an undefined member at its qualifier" );
     ( "template/interfaces_invalid_port_instance_name",
       "ofpp locates an undefined member at its qualifier" );
     ( "template/interfaces_invalid_port_instance_name_aliased",
       "ofpp locates an undefined member at its qualifier" );
-    ( "template/interfaces_topology_arg_deployment",
-      "ofpp locates a definition or specifier at its name" );
     ( "template/param_conflict_same_name_group",
       "ofpp locates a parameter conflict at the argument kind" );
     ( "template/struct_parameter_bad_concat",
       "ofpp locates a common type error at the element" );
-    ( "tlm_packets/bad_channel",
-      "ofpp locates an undefined member at its qualifier" );
-    ( "tlm_packets/bad_omit_channel",
-      "ofpp locates an undefined member at its qualifier" );
-    ( "tlm_packets/channel_neither_used_nor_omitted",
-      "ofpp locates a definition or specifier at its name" );
-    ( "tlm_packets/channel_used_and_omitted",
-      "ofpp locates a definition or specifier at its name" );
-    ( "tlm_packets/duplicate_id_explicit",
-      "ofpp locates a definition or specifier at its name" );
-    ( "tlm_packets/duplicate_id_implicit",
-      "ofpp locates a definition or specifier at its name" );
-    ( "tlm_packets/duplicate_packet_name",
-      "ofpp locates a definition or specifier at its name" );
-    ( "tlm_packets/duplicate_set_name",
-      "ofpp locates a definition or specifier at its name" );
-    ( "tlm_packets/not_deployment_topology",
-      "ofpp locates a definition or specifier at its name" );
-    ( "tlm_packets/shadowed_instance_error",
-      "ofpp locates an undefined member at its qualifier" );
-    ( "top_import/deployment_topology",
-      "ofpp locates a definition or specifier at its name" );
-    ( "top_import/duplicate_topology",
-      "ofpp locates a definition or specifier at its name" );
     ("top_ports/out_to_out", "ofpp locates a direction error at the target port");
   ]
 
