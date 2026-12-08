@@ -334,6 +334,41 @@ let check_command_spec ~scope tu_env (comp : Ast.def_component)
   add_all (check_command_params ~scope cmd);
   List.rev !diags
 
+let max_throttle = 0x7FFF_FFFF
+
+(* A throttle period converts to [{ seconds: U32, useconds: U32 }], and its
+   microseconds are fewer than a million. *)
+let check_throttle_period ~scope tu_env (e : Ast.expr Ast.node) =
+  let period = "{ seconds: U32, useconds: U32 }" in
+  let range name max = function
+    | Int n when n < 0 || n > max ->
+        [
+          errorf ~sm_name:scope e.loc "%s %d is out of range [0, %d]" name n max;
+        ]
+    | Int _ | Float _ | Unknown -> []
+    | Bool _ | String _ | Array _ | Struct _ ->
+        [ errorf ~sm_name:scope e.loc "cannot convert %s to U32" name ]
+  in
+  let members = [ ("seconds", 0xFFFF_FFFF); ("useconds", 999_999) ] in
+  let v, diags = eval_expr ~scope tu_env e in
+  diags
+  @
+  match v with
+  | Struct ms -> (
+      match List.find_opt (fun (m, _) -> not (List.mem_assoc m members)) ms with
+      | Some (m, _) ->
+          [
+            errorf ~sm_name:scope e.loc
+              "cannot convert a struct with member %s to %s" m period;
+          ]
+      | None ->
+          List.concat_map (fun (m, v) -> range m (List.assoc m members) v) ms)
+  | (Int _ | Float _) as v ->
+      List.concat_map (fun (m, max) -> range m max v) members
+  | Unknown -> []
+  | Bool _ | String _ | Array _ ->
+      [ errorf ~sm_name:scope e.loc "cannot convert to %s" period ]
+
 let check_event_spec ~scope tu_env (ev : Ast.spec_event) =
   let diags = ref [] in
   let add_all ds = diags := List.rev_append ds !diags in
@@ -351,8 +386,7 @@ let check_event_spec ~scope tu_env (ev : Ast.spec_event) =
   | Some t -> (
       add_all (check_numeric_expr ~scope tu_env t.count "throttle count");
       (match t.every with
-      | Some e ->
-          add_all (check_numeric_expr ~scope tu_env e "throttle interval")
+      | Some e -> add_all (check_throttle_period ~scope tu_env e)
       | None -> ());
       let v, _ = eval_expr ~scope tu_env t.count in
       match v with
@@ -366,6 +400,12 @@ let check_event_spec ~scope tu_env (ev : Ast.spec_event) =
           add_all
             [
               error ~sm_name:scope t.count.loc "throttle count must be positive";
+            ]
+      | Int n when n > max_throttle ->
+          add_all
+            [
+              errorf ~sm_name:scope t.count.loc
+                "throttle count %d is out of range [1, %d]" n max_throttle;
             ]
       | _ -> ())
   | None -> ());
