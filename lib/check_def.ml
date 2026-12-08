@@ -75,14 +75,31 @@ let check_constant_exprs ~scope tu_env members =
 
 (* ── Undefined constant reference checks ──────────────────────────── *)
 
-(* Whether [qi], or a prefix of it that is not a module, names a symbol. *)
+(* Whether [qi] names a symbol or the constant of an enum, or a prefix of it a
+   constant whose value has the members that the rest selects. The constants
+   of the state enum of a state machine are not known here. *)
 let any_prefix_resolves tu_env qi =
+  let enum_constant q (id : Ast.ident Ast.node) =
+    match find tu_env (fun env -> env.types) q with
+    | Some (_, Enum_def e) ->
+        Some
+          (List.exists
+             (fun ann ->
+               let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
+               c.name.data = id.data)
+             e.constants)
+    | Some (_, States_def) -> Some true
+    | _ -> None
+  in
   let rec prefix = function
     | Ast.Unqualified _ | Ast.Absolute _ -> false
-    | Ast.Qualified (q, _) -> (
-        match resolve_symbol tu_env q.data with
-        | Some (Module, _) | None -> prefix q.data
-        | Some _ -> true)
+    | Ast.Qualified (q, id) -> (
+        match enum_constant q.data id with
+        | Some found -> found
+        | None -> (
+            match resolve_symbol ~want:[ Constant ] tu_env q.data with
+            | Some (Constant, _) -> true
+            | _ -> prefix q.data))
   in
   Option.is_some (resolve_symbol tu_env qi) || prefix qi
 
