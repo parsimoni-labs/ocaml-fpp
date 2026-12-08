@@ -102,13 +102,14 @@ let test_no_dup_ok () =
 (* ── Initial transitions ────────────────────────────────────────────── *)
 
 let test_sm_no_initial () =
-  expect_error ~substr:"no initial transition"
+  expect_error ~substr:"state machine must have initial transition"
     {|
     state machine M { state S }
   |}
 
 let test_sm_multiple_initial () =
-  expect_error ~substr:"multiple initial transitions"
+  expect_error
+    ~substr:"state machine has 2 initial transitions; only one is allowed"
     {|
     state machine M {
       initial enter S
@@ -119,10 +120,11 @@ let test_sm_multiple_initial () =
   |}
 
 let test_sm_empty_ok () =
-  expect_error ~substr:"no initial transition" {| state machine M { } |}
+  expect_error ~substr:"state machine must have initial transition"
+    {| state machine M { } |}
 
 let test_state_no_initial () =
-  expect_error ~substr:"has substates but no initial transition"
+  expect_error ~substr:"state 'S' with substates must have initial transition"
     {|
     state machine M {
       initial enter S
@@ -131,7 +133,7 @@ let test_state_no_initial () =
   |}
 
 let test_state_multiple_initial () =
-  expect_error ~substr:"multiple initial transitions"
+  expect_error ~substr:"initial transitions; only one is allowed"
     {|
     state machine M {
       initial enter S
