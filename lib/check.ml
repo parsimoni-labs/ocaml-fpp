@@ -290,26 +290,32 @@ let rec collect_state_machines tu_env scope members =
       | _ -> [])
     members
 
-(* Each constant argument converts to the type of its parameter. *)
-let conversions tu_env arguments =
+(* Each constant argument converts to the type of its parameter, and each
+   instance argument implements the interface of its parameter. *)
+let argument_errors tu_env arguments =
+  let ctx = Topology.ctx tu_env in
   List.concat_map
-    (fun (a : Expand.argument) ->
-      let env, def =
-        match a.type_.data with
-        | Qual q -> (
-            match Check_tu_env.find tu_env (fun e -> e.types) q.data with
-            | Some found -> found
-            | None -> (tu_env, Alias_def a.type_))
-        | _ -> (tu_env, Alias_def a.type_)
-      in
-      Check_tu_env.check_default ~scope:a.scope env def a.value
-      |> List.map (fun (d : diagnostic) ->
-          {
-            d with
-            msg =
-              Fmt.str "invalid argument for template parameter '%s': %s" a.name
-                d.msg;
-          }))
+    (function
+      | Expand.Constant { scope; name; type_; value } ->
+          let env, def =
+            match type_.data with
+            | Qual q -> (
+                match Check_tu_env.find tu_env (fun e -> e.types) q.data with
+                | Some found -> found
+                | None -> (tu_env, Alias_def type_))
+            | _ -> (tu_env, Alias_def type_)
+          in
+          Check_tu_env.check_default ~scope env def value
+          |> List.map (fun (d : diagnostic) ->
+              {
+                d with
+                msg =
+                  Fmt.str "invalid argument for template parameter '%s': %s"
+                    name d.msg;
+              })
+      | Expand.Instance { scope; name; interface; instance } ->
+          Check_topo.check_instance_arg ctx tu_env ~scope ~name ~interface
+            instance)
     arguments
 
 let run config (tu : Ast.translation_unit) =
@@ -326,4 +332,4 @@ let run config (tu : Ast.translation_unit) =
       (fun (tu_env, scope, sm) -> state_machine_in ~tu_env ~scope config sm)
       sms
   in
-  expansions @ conversions tu_env arguments @ tu_diags @ sm_diags
+  expansions @ argument_errors tu_env arguments @ tu_diags @ sm_diags

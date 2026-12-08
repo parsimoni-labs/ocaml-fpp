@@ -17,6 +17,19 @@ val check_topology :
     the diagnostics of the topology [topo], defined in the scope [env], whose
     full name is [full_name]. Its expansion is the one of [ctx]. *)
 
+val check_instance_arg :
+  Topology.ctx ->
+  Check_tu_env.tu_env ->
+  scope:string ->
+  name:string ->
+  interface:Ast.qual_ident Ast.node ->
+  Ast.qual_ident Ast.node ->
+  Check_env.diagnostic list
+(** [check_instance_arg ctx env ~scope ~name ~interface instance] is the errors
+    of the argument [instance] of the template parameter [name], which must
+    implement [interface]: each port of the interface is a port of the instance
+    of the same kind, type and size, as in an [implements] clause. *)
+
 val run :
   scope:string ->
   unconnected:Check_env.level ->

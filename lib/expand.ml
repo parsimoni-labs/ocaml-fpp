@@ -829,109 +829,19 @@ let check_template full (at, (t : def_module_template)) =
 
 (* {3 Ports of interface instances} *)
 
-(* What an interface requires of a port: its kind, port type and size. *)
-type shape =
-  | General_port of general_port_kind * string list option * int option
-  | Special_port of special_port_kind * special_input_kind option
-
-type port = { name : string; shape : shape }
-
-let port_of full path : spec_port_instance -> port = function
-  | General g ->
-      let port_type (q : qual_ident node) =
-        match resolve_qi full path Port q.data with
-        | Some (p, _) -> p
-        | None -> List.map unnode (list_of_qual_ident q.data)
-      in
-      let size = match g.size with None -> Some 1 | Some e -> int_literal e in
-      {
-        name = g.name.data;
-        shape = General_port (g.kind, Option.map port_type g.port, size);
-      }
-  | Special s ->
-      { name = s.name.data; shape = Special_port (s.kind, s.input_kind) }
-
+(* The names of the ports of the interface [i], defined at [path]. *)
 let rec interface_ports full ~seen path (i : def_interface) =
   List.concat_map
     (fun (_, (m : interface_member node), _) ->
       match m.data with
-      | Port_instance p -> [ port_of full path p ]
-      | Import q -> imported_ports full ~seen path q)
+      | Port_instance (General { name; _ } | Special { name; _ }) ->
+          [ name.data ]
+      | Import q -> (
+          match resolve_qi full path Interface q.data with
+          | Some (p, { def = Interface_def j; _ }) when not (List.mem p seen) ->
+              interface_ports full ~seen:(p :: seen) (parent p) j
+          | _ -> []))
     i.members
-
-and imported_ports full ~seen path (q : qual_ident node) =
-  match resolve_qi full path Interface q.data with
-  | Some (p, { def = Interface_def j; _ }) when not (List.mem p seen) ->
-      interface_ports full ~seen:(p :: seen) (parent p) j
-  | _ -> []
-
-let component_ports full path (c : def_component) =
-  List.concat_map
-    (fun (_, (m : component_member node), _) ->
-      match m.data with
-      | Spec_port_instance p -> [ port_of full path p ]
-      | Spec_import_interface q -> imported_ports full ~seen:[] path q
-      | _ -> [])
-    c.members
-
-(* The ports of the component instance or topology [p], with its definition
-   [e]. *)
-let rec instance_ports full ~seen (p, (e : entry)) =
-  let at = parent p in
-  match e.def with
-  | Instance_def i -> (
-      match resolve_qi full at Component i.component.data with
-      | Some (cp, { def = Component_def c; _ }) ->
-          Some (component_ports full cp c)
-      | _ -> None)
-  | Topology_def t when not (List.mem p seen) ->
-      let port (_, (m : topology_member node), _) =
-        match m.data with
-        | Port tp ->
-            let pid = tp.port.data in
-            Option.bind (resolve_qi full at Instance pid.component.data)
-              (fun r ->
-                Option.bind
-                  (instance_ports full ~seen:(p :: seen) r)
-                  (fun ps ->
-                    List.find_opt (fun (q : port) -> q.name = pid.port.data) ps))
-            |> Option.map (fun q -> { q with name = tp.name.data })
-        | _ -> None
-      in
-      Some (List.filter_map port t.members)
-  | _ -> None
-
-(* The errors of the argument [arg] of the instance parameter [name] of
-   interface [iface]. *)
-let check_instance_arg full ~scope ~at ~def_at name (iface : qual_ident node)
-    (arg : qual_ident node) =
-  match
-    ( resolve_qi full def_at Interface iface.data,
-      Option.bind
-        (resolve_qi full at Instance arg.data)
-        (instance_ports full ~seen:[]) )
-  with
-  | Some (ip, { def = Interface_def i; _ }), Some have ->
-      let problem (want : port) =
-        match List.find_opt (fun (h : port) -> h.name = want.name) have with
-        | None -> Some "is missing"
-        | Some h when h.shape <> want.shape ->
-            Some "does not match its definition in the interface"
-        | Some _ -> None
-      in
-      List.filter_map
-        (fun (want : port) ->
-          Option.map
-            (fun problem ->
-              errorf ~sm_name:scope arg.loc
-                "'%s' does not implement interface '%s' of template parameter \
-                 '%s': port '%s' %s"
-                (string_of_qual_ident arg.data)
-                (string_of_qual_ident iface.data)
-                name want.name problem)
-            (problem want))
-        (interface_ports full ~seen:[ ip ] (parent ip) i)
-  | _ -> []
 
 (* The errors of the ports that the members [ms] of an expansion use through
    an instance parameter, which must be ports of its interface. *)
@@ -942,10 +852,7 @@ let rec check_param_ports ~scope local params inner ms =
       -> (
         match List.assoc_opt id.data params with
         | Some ((iface : qual_ident node), ports)
-          when not
-                 (List.exists
-                    (fun (p : port) -> p.name = pid.data.port.data)
-                    ports) ->
+          when not (List.mem pid.data.port.data ports) ->
             [
               errorf ~sm_name:scope pid.loc
                 "'%s' is not a port instance of interface '%s'"
@@ -1034,15 +941,22 @@ type pending = {
   members : module_member node annotated list;
 }
 
-type argument = {
-  scope : string;
-  name : string;
-  type_ : type_name node;
-  value : expr node;
-}
+type argument =
+  | Constant of {
+      scope : string;
+      name : string;
+      type_ : type_name node;
+      value : expr node;
+    }
+  | Instance of {
+      scope : string;
+      name : string;
+      interface : qual_ident node;
+      instance : qual_ident node;
+    }
 
 (* The checks of an expansion [p] once the model [full] is known, and the
-   constant arguments that must convert to the types of their parameters. *)
+   arguments that are checked once it is expanded. *)
 let check_expansion full p =
   let scope = scope_name p.site in
   let local = module_scope p.members in
@@ -1061,33 +975,33 @@ let check_expansion full p =
         | _ -> None)
       p.pairs
   in
-  let args =
-    List.concat_map
-      (fun ((param : template_param node), (a : template_arg node)) ->
-        match (param.data, a.data) with
-        | Instance_param { name; interface }, Instance_arg q ->
-            check_instance_arg full ~scope ~at:p.site ~def_at:p.template_at
-              name.data interface q
-        | _ -> [])
-      p.pairs
-  in
   let arguments =
     List.filter_map
       (fun ((param : template_param node), (a : template_arg node)) ->
         match (param.data, a.data) with
         | Constant_param { name; type_ }, Constant_arg e ->
             Some
-              {
-                scope;
-                name = name.data;
-                type_ = type_name (absolutely full p.template_at) [] type_;
-                value = absolute full p.site e;
-              }
+              (Constant
+                 {
+                   scope;
+                   name = name.data;
+                   type_ = type_name (absolutely full p.template_at) [] type_;
+                   value = absolute full p.site e;
+                 })
+        | Instance_param { name; interface }, Instance_arg q ->
+            Some
+              (Instance
+                 {
+                   scope;
+                   name = name.data;
+                   interface =
+                     qi (absolutely full p.template_at) [] Interface interface;
+                   instance = qi (absolutely full p.site) [] Instance q;
+                 })
         | _ -> None)
       p.pairs
   in
   ( check_param_names ~scope local p.pairs
-    @ args
     @ check_param_ports ~scope local instance_params [] p.members,
     arguments )
 

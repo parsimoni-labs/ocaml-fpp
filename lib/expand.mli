@@ -2,20 +2,30 @@
 
     This module is internal to the [fpp] library. *)
 
-type argument = {
-  scope : string;  (** The module of the expansion, for diagnostics. *)
-  name : string;  (** The parameter. *)
-  type_ : Ast.type_name Ast.node;  (** Its type, with absolute names. *)
-  value : Ast.expr Ast.node;  (** The argument, with absolute names. *)
-}
-(** The type for constant arguments, which convert to the type of their
-    parameter. *)
+(** The type for the arguments that are checked once the model is expanded, with
+    absolute names: a constant converts to the type of its parameter, and an
+    instance implements the interface of its parameter. [scope] is the module of
+    the expansion, for diagnostics, and [name] the parameter. *)
+type argument =
+  | Constant of {
+      scope : string;
+      name : string;
+      type_ : Ast.type_name Ast.node;
+      value : Ast.expr Ast.node;
+    }
+  | Instance of {
+      scope : string;
+      name : string;
+      interface : Ast.qual_ident Ast.node;
+      instance : Ast.qual_ident Ast.node;
+    }
 
 val run :
   Ast.translation_unit ->
   Ast.translation_unit * Check_env.diagnostic list * argument list
 (** [run tu] is [tu] with each template expansion specifier replaced by the
     members that it expands to, the errors of its templates and expansions, and
-    the constant arguments of its expansions. An expansion that names no
-    template, or whose arguments do not match the parameters of its template,
-    expands to nothing. Template definitions are kept. *)
+    the arguments of its expansions that are checked once it is expanded. An
+    expansion that names no template, or whose arguments do not match the
+    parameters of its template, expands to nothing. Template definitions are
+    kept. *)

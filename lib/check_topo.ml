@@ -1330,48 +1330,90 @@ let port_instance (comp : Ast.def_component) name =
       | _ -> None)
     comp.members
 
+let topology_ports (x : Topology.t) =
+  List.filter_map
+    (fun (_, (m : Ast.topology_member Ast.node), _) ->
+      match m.data with
+      | Ast.Port p ->
+          let pid = p.port.data in
+          let instance = Ast.string_of_qual_ident pid.component.data in
+          Option.bind (resolve_instance_comp x.env instance) (fun comp ->
+              Option.map
+                (fun i -> (p.name.data, signature x.env i))
+                (port_instance comp pid.port.data))
+      | _ -> None)
+    x.own
+
+(* The ports of the component instance or topology [qi], by name, with their
+   signature. *)
+let instance_ports ctx tu_env (qi : Ast.qual_ident Ast.node) =
+  match symbol ~want:[ Instance; Topology ] tu_env qi.data with
+  | Some { kind = Instance; full_name; _ } ->
+      Option.map
+        (fun (_, (comp : Ast.def_component)) ->
+          List.filter_map
+            (fun ann ->
+              match (Ast.unannotate ann).Ast.data with
+              | Ast.Spec_port_instance p ->
+                  Some (port_instance_name p, signature tu_env p)
+              | _ -> None)
+            comp.members)
+        (Topology.instance ctx full_name)
+  | Some { kind = Topology; full_name; _ } ->
+      Option.map
+        (fun (env, t) -> topology_ports (Topology.expand ctx full_name env t))
+        (find tu_env (fun env -> env.topologies) qi.data)
+  | _ -> None
+
+(* The ports of the interface [q] that [ports] lack or give another signature,
+   with the problem and where the interface defines them. *)
+let unimplemented tu_env q ports =
+  List.filter_map
+    (fun ((loc : Ast.loc), p) ->
+      let name = port_instance_name p in
+      let problem =
+        match List.assoc_opt name ports with
+        | None -> Some "is missing"
+        | Some s when s <> signature tu_env p ->
+            Some "does not match its definition in the interface"
+        | Some _ -> None
+      in
+      Option.map (fun problem -> (name, problem, loc)) problem)
+    (Topology.interface_ports tu_env q)
+
 (* Each interface that the topology [x] implements is in scope at [tu_env], and
    each of its ports is a port of [x] with the same signature. *)
 let check_implements ~scope tu_env (x : Topology.t) =
-  let ports =
-    List.filter_map
-      (fun (_, (m : Ast.topology_member Ast.node), _) ->
-        match m.data with
-        | Ast.Port p ->
-            let pid = p.port.data in
-            let instance = Ast.string_of_qual_ident pid.component.data in
-            Option.bind (resolve_instance_comp x.env instance) (fun comp ->
-                Option.map
-                  (fun i -> (p.name.data, signature x.env i))
-                  (port_instance comp pid.port.data))
-        | _ -> None)
-      x.own
-  in
-  let missing (q : Ast.qual_ident Ast.node) ((loc : Ast.loc), p) =
-    let name = port_instance_name p in
-    let problem =
-      match List.assoc_opt name ports with
-      | None -> Some "is missing"
-      | Some s when s <> signature tu_env p ->
-          Some "does not match its definition in the interface"
-      | Some _ -> None
-    in
-    Option.map
-      (fun problem ->
-        errorf ~sm_name:scope q.loc
-          "topology '%s' does not implement interface '%s': port '%s' %s \
-           (defined at %s:%d:%d)"
-          x.full_name
-          (Ast.string_of_qual_ident q.data)
-          name problem loc.file loc.line loc.col)
-      problem
-  in
+  let ports = topology_ports x in
   List.concat_map
-    (fun q ->
+    (fun (q : Ast.qual_ident Ast.node) ->
       match check_symbol_as_interface ~scope tu_env q with
-      | [] -> List.filter_map (missing q) (Topology.interface_ports tu_env q)
+      | [] ->
+          List.map
+            (fun (name, problem, (loc : Ast.loc)) ->
+              errorf ~sm_name:scope q.loc
+                "topology '%s' does not implement interface '%s': port '%s' %s \
+                 (defined at %s:%d:%d)"
+                x.full_name
+                (Ast.string_of_qual_ident q.data)
+                name problem loc.file loc.line loc.col)
+            (unimplemented tu_env q ports)
       | diags -> diags)
     x.topo.implements
+
+let check_instance_arg ctx tu_env ~scope ~name ~interface instance =
+  match instance_ports ctx tu_env instance with
+  | None -> []
+  | Some ports ->
+      List.map
+        (fun (port, problem, _) ->
+          errorf ~sm_name:scope instance.Ast.loc
+            "'%s' does not implement interface '%s' of template parameter \
+             '%s': port '%s' %s"
+            (Ast.string_of_qual_ident instance.data)
+            (Ast.string_of_qual_ident interface.Ast.data)
+            name port problem)
+        (unimplemented tu_env interface ports)
 
 (* ── Topology orchestrator ─────────────────────────────────────────── *)
 
