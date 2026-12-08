@@ -925,6 +925,17 @@ let eval_expr ~scope tu_env e =
   let v, diags = eval_typed ~scope tu_env e in
   (untyped v, diags)
 
+(* fpp-check converts a floating-point value to an integer by its integer
+   part. *)
+let eval_int env e =
+  match eval_expr ~scope:[] env e with
+  | Int n, [] -> Some n
+  | Float f, [] when Float.abs f < Float.of_int max_int -> Some (Float.to_int f)
+  | _ -> None
+
+let port_size env (g : Ast.port_instance_general) =
+  match g.size with None -> Some 1 | Some e -> eval_int env e
+
 let check_expr ~scope tu_env (e : Ast.expr Ast.node) =
   let _, diags = eval_expr ~scope tu_env e in
   diags
@@ -972,11 +983,7 @@ and converts_def ~visited env t = function
       List.memq target visited
       || converts ~visited:(target :: visited) env t target.data
   | Array_def a -> (
-      let size =
-        match eval_expr ~scope:[] env a.size with
-        | Int n, _ -> Some n
-        | _ -> None
-      in
+      let size = eval_int env a.size in
       match t with
       | Array_type (n, t) ->
           Option.fold ~none:true ~some:(( = ) n) size

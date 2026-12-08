@@ -176,5 +176,6 @@ val typedefs : t -> ty list -> (string * typedef) list
     that they use, each once, in the order they are first met. *)
 
 val constant : t -> string -> int option
-(** [constant t name] is the value of the integer constant whose full name is
-    [name], if there is one and it evaluates to an integer. *)
+(** [constant t name] is the integer value of the constant whose full name is
+    [name], if there is one, as fpp-check converts it: an integer, or the
+    integer part of a floating-point value. *)

@@ -55,8 +55,8 @@ let qualify env kind (qi : Ast.qual_ident Ast.node) =
 (** [reduce env e] is [e] as a literal when its value in [env] is a non-negative
     integer, so that it does not depend on [env]. *)
 let reduce env (e : Ast.expr Ast.node) =
-  match eval_expr ~scope:[] env e with
-  | Int n, [] when n >= 0 ->
+  match eval_int env e with
+  | Some n when n >= 0 ->
       { e with data = Ast.Literal (Ast.Int (string_of_int n)) }
   | _ -> e
 
@@ -497,6 +497,18 @@ let special_port comp kind =
       | Ast.Special s when s.kind = kind -> Some s.name.data | _ -> None)
     (ports comp)
 
+(* A port as the general port it stands for. *)
+let general : Ast.spec_port_instance -> Ast.port_instance_general = function
+  | General g -> g
+  | Special s -> general_of_special s
+
+let port_size env comp name =
+  Option.bind
+    (List.find_opt
+       (fun (g : Ast.port_instance_general) -> g.name.data = name)
+       (List.map general (ports comp)))
+    (Check_tu_env.port_size env)
+
 type item = {
   graph : string;
   from_ : string * string;
@@ -610,14 +622,10 @@ let needed_port inst comp need =
       | None -> missing (Ast.string_of_special_port_kind kind))
   | Typed { what; input; ty } -> (
       let what = what ^ if input then " input" else " output" in
-      let typed = function
-        | Ast.General g -> g
-        | Ast.Special s -> general_of_special s
-      in
       let names =
         List.filter_map
           (fun p ->
-            match typed p with
+            match general p with
             | { port = Some qi; kind; name; _ }
               when Ast.string_of_qual_ident qi.data = ty
                    && kind <> Output = input ->
@@ -762,22 +770,10 @@ let compare_items a b =
   | 0 -> endpoint a.to_ (snd a.src) b.to_ (snd b.src)
   | c -> c
 
-let port_size env (inst, port) =
-  match SMap.find_opt inst env.components with
-  | None -> max_int
-  | Some comp -> (
-      let size =
-        List.find_map
-          (function
-            | Ast.General g when g.name.data = port -> (
-                match int_of_index g.size with
-                | Some n -> Some n
-                | None -> Some (if g.size = None then 1 else max_int))
-            | Ast.Special s when s.name.data = port -> Some 1
-            | _ -> None)
-          (ports comp)
-      in
-      match size with Some n -> n | None -> max_int)
+(* The size of the port [port] of the instance [inst], if it is known. *)
+let instance_port_size env (inst, port) =
+  Option.bind (SMap.find_opt inst env.components) (fun comp ->
+      port_size env comp port)
 
 (* The number of [i] at the end that is port [at], and how to set it. *)
 let at_end at i =
@@ -795,9 +791,12 @@ let used items at =
     (fun i -> match at_end at i with Some (n, _) -> n | None -> None)
     items
 
-let lowest ~size used =
+(* The lowest number not in [used] and below each of [sizes]. *)
+let lowest ~sizes used =
   let rec go n =
-    if n >= size then None else if List.mem n used then go (n + 1) else Some n
+    if List.exists (fun size -> n >= size) sizes then None
+    else if List.mem n used then go (n + 1)
+    else Some n
   in
   go 0
 
@@ -875,10 +874,10 @@ let copy_numbers error items p1 p2 pairs =
     and [p2]. *)
 let number_lowest env error items p1 p2 pairs =
   let inst = fst p1 in
-  let size = min (port_size env p1) (port_size env p2) in
+  let sizes = List.filter_map (instance_port_size env) [ p1; p2 ] in
   List.iter
     (fun (c1, c2) ->
-      match lowest ~size (used items p1 @ used items p2) with
+      match lowest ~sizes (used items p1 @ used items p2) with
       | Some n -> (
           match (at_end p1 c1, at_end p2 c2) with
           | Some (_, s1), Some (_, s2) ->
@@ -926,7 +925,8 @@ let general_numbering env items =
              (fun j -> if j.from_ = at then j.num_from else None)
              items
          in
-         i.num_from <- lowest ~size:(port_size env at) used);
+         let sizes = Option.to_list (instance_port_size env at) in
+         i.num_from <- lowest ~sizes used);
       if i.num_to = None then i.num_to <- Some 0)
     (List.stable_sort compare_items items)
 
@@ -978,9 +978,6 @@ type queue = {
   inputs : async_input list;
 }
 
-let eval_int env (e : Ast.expr Ast.node) =
-  match eval_expr ~scope:[] env e with Int n, [] -> Some n | _ -> None
-
 (* FPP spec 5.4: an asynchronous input with no queue full behavior asserts. *)
 let queue_full = function
   | Some (q : Ast.queue_full Ast.node) -> q.data
@@ -998,9 +995,7 @@ let async_inputs env (comp : Ast.def_component) =
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Spec_port_instance (General g) when g.kind = Async_input ->
-          let size =
-            match g.size with None -> Some 1 | Some e -> eval_int env e
-          in
+          let size = Check_tu_env.port_size env g in
           Some
             (input ~port:g.name.data ~size Port g.name.data g.priority
                g.queue_full)

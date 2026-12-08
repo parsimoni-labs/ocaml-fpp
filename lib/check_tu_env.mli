@@ -204,6 +204,15 @@ val eval_expr :
     [env], with its diagnostics. An enum constant in the value is its integer
     value. *)
 
+val eval_int : tu_env -> Ast.expr Ast.node -> int option
+(** [eval_int env e] is the integer value of [e] in [env], as fpp-check converts
+    it: an integer, or the integer part of a floating-point value. It is [None]
+    when [e] has an error or another value. *)
+
+val port_size : tu_env -> Ast.port_instance_general -> int option
+(** [port_size env g] is the number of ports of [g], defined in [env]: [1]
+    without a size, [None] when its size has no integer value. *)
+
 val eval_typed :
   scope:Check_env.scope ->
   tu_env ->

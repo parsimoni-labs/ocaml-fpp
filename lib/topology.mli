@@ -81,6 +81,11 @@ val resolve_component :
 (** [resolve_component env comp] is [comp], defined in the scope [env], with its
     interface imports replaced by their ports, and full names for port types. *)
 
+val port_size : Check_tu_env.tu_env -> Ast.def_component -> string -> int option
+(** [port_size env comp name] is the number of ports of the port [name] of
+    [comp], defined in [env], as {!Check_tu_env.port_size}; a special port is
+    one. It is [None] when there is no such port or its size is not known. *)
+
 val expand_all : Ast.translation_unit -> t list
 (** [expand_all tu] expands all the topologies of [tu]. *)
 
