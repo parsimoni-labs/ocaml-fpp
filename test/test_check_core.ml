@@ -786,6 +786,41 @@ let test_state_machine_at_definition () =
     [ (2, 1) ]
     (at (Fpp.Check.state_machine Fpp.Check.default sm))
 
+(* [Fpp.Check.state_machine] resolves the names of a state machine in its
+   enclosing module, as [Fpp.Check.run] does. *)
+let test_state_machine_in_scope () =
+  let src =
+    {|
+    module M {
+      struct T { x: U32 }
+      state machine S {
+        signal s: T
+        initial enter A
+        state A { on s enter A }
+      }
+    }
+  |}
+  in
+  let sm =
+    match (parse src).tu_members with
+    | [ ann ] -> (
+        match Fpp.Ast.unannotate ann with
+        | { data = Fpp.Ast.Def_module m; _ } -> (
+            match List.map Fpp.Ast.unannotate m.members with
+            | [ _; { data = Fpp.Ast.Def_state_machine sm; loc } ] ->
+                { Fpp.Ast.data = sm; loc }
+            | _ -> Alcotest.fail "not a struct and a state machine")
+        | _ -> Alcotest.fail "not a module")
+    | _ -> Alcotest.fail "not one member"
+  in
+  let errors =
+    List.filter_map
+      (fun (d : Fpp.Check.diagnostic) ->
+        if d.severity = `Error then Some d.msg else None)
+      (Fpp.Check.state_machine Fpp.Check.default sm)
+  in
+  Alcotest.(check (list string)) "no errors" [] errors
+
 let suite =
   ( "check_core",
     [
@@ -863,4 +898,6 @@ let suite =
       Alcotest.test_case "types_with_one_name" `Quick test_types_with_one_name;
       Alcotest.test_case "state_machine_at_definition" `Quick
         test_state_machine_at_definition;
+      Alcotest.test_case "state_machine_in_scope" `Quick
+        test_state_machine_in_scope;
     ] )
