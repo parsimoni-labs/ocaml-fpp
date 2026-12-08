@@ -2,11 +2,6 @@ module SSet = Set.Make (String)
 
 let node_id prefix name = match prefix with "" -> name | p -> p ^ "." ^ name
 
-let raw_target (qi : Ast.qual_ident Ast.node) =
-  match qi.data with
-  | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident qi.data
-
 let collect_ids members =
   let ids = ref SSet.empty in
   let rec from_state ~prefix (st : Ast.def_state) =
@@ -56,7 +51,7 @@ let collect_composites members =
 let anchor id = id ^ ".__anchor__"
 
 let resolve_target ids ~prefix (qi : Ast.qual_ident Ast.node) =
-  let raw = raw_target qi in
+  let raw = Check_env.target_name qi in
   let local = node_id prefix raw in
   if SSet.mem local ids then local else raw
 

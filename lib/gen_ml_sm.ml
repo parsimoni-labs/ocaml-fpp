@@ -87,11 +87,6 @@ let state_choices (st : Ast.def_state) =
       | _ -> None)
     st.members
 
-let target_name (qi : Ast.qual_ident Ast.node) =
-  match qi.data with
-  | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident qi.data
-
 (* [st] and its substates, at every depth. *)
 let rec collect_all_states (st : Ast.def_state) =
   let children = Check_env.collect_substates st in
@@ -137,7 +132,7 @@ let rec resolve_target_with_actions all_states all_choices tgt =
 and resolve_composite all_choices (st : Ast.def_state) children =
   match (state_initial st, children) with
   | Some te, _ ->
-      let sub = target_name te.data.target in
+      let sub = Check_env.target_name te.data.target in
       (* A substate can have the name of its parent: the target is looked up
          among the substates only, which ends the recursion. *)
       let child_states = List.concat_map collect_all_states children in
@@ -327,7 +322,7 @@ let choices_need_rec all_choices =
     (fun (c : Ast.def_choice) ->
       List.exists
         (fun (te : Ast.transition_expr Ast.node) ->
-          is_choice all_choices (target_name te.data.target))
+          is_choice all_choices (Check_env.target_name te.data.target))
         [ c.if_; c.else_ ])
     all_choices
 
@@ -411,7 +406,7 @@ let pp_choice_fn ppf all_states all_choices ~action_types ~guard_types ~has_ctx
   let body (te : Ast.transition_expr Ast.node) =
     pp_choice_body ppf all_states all_choices ~action_types ~guard_types
       ~has_ctx ~sig_var te.data.actions
-      (target_name te.data.target);
+      (Check_env.target_name te.data.target);
     pf ppf ")"
   in
   let g = c.guard.data in
@@ -426,7 +421,7 @@ let pp_transition ppf all_states all_choices ~action_types ~guard_types ~has_ctx
     ~sig_var (tr : Ast.spec_state_transition) =
   match tr.action with
   | Ast.Transition te ->
-      let tgt = target_name te.data.target in
+      let tgt = Check_env.target_name te.data.target in
       pp_action_list ppf ~action_types ~sig_var ~indent:"        "
         te.data.actions;
       pp_enter_target ppf all_states all_choices ~action_types ~guard_types
@@ -576,7 +571,7 @@ let pp_create ppf (leaves : Ast.def_state list) all_states all_choices ~has_ctx
   in
   match initial with
   | Some (init : Ast.spec_initial_transition) ->
-      let tgt = target_name init.data.target in
+      let tgt = Check_env.target_name init.data.target in
       pp_create_init ppf leaves all_states all_choices ~action_types ~mk_record
         init.data.actions tgt
   | None -> (

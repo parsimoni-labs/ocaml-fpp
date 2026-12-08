@@ -162,9 +162,7 @@ let general_of_special (s : Ast.port_instance_special) :
   }
 
 let target_name (qi : Ast.qual_ident Ast.node) =
-  match qi.data with
-  | Ast.Unqualified id | Ast.Absolute id -> id.data
-  | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
+  Ast.string_of_qual_ident qi.data
 
 let is_qualified_target (qi : Ast.qual_ident Ast.node) =
   match qi.data with

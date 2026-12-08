@@ -49,12 +49,7 @@ let instance_annotations (topo : Ast.def_topology) =
     (fun ((pre, node, _) : Ast.topology_member Ast.node Ast.annotated) ->
       match node.Ast.data with
       | Ast.Comp_instance ci ->
-          let inst_name =
-            match ci.instance.data with
-            | Ast.Unqualified id -> id.data
-            | Ast.Qualified _ | Ast.Absolute _ ->
-                Ast.string_of_qual_ident ci.instance.data
-          in
+          let inst_name = Ast.string_of_qual_ident ci.instance.data in
           Some (inst_name, pre, ci.params)
       | _ -> None)
     topo.members
@@ -75,10 +70,7 @@ let instance_param_annotations inst_annots inst_name =
   tbl
 
 let pid_inst_name (pid : Ast.port_instance_id) =
-  match pid.component.data with
-  | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ | Ast.Absolute _ ->
-      Ast.string_of_qual_ident pid.component.data
+  Ast.string_of_qual_ident pid.component.data
 
 (* A component named [Runtime] (possibly nested in a module, e.g.
    [Stacks.Runtime]) is a runtime config provider. Its output ports model
@@ -188,11 +180,7 @@ let runtime_labelled_args inst_name sorted connections =
 (* The component instance [inst_qi], at the top level of [tu] or in one of its
    top-level modules. *)
 let resolve_comp_instance tu inst_qi =
-  let inst_name =
-    match inst_qi with
-    | Ast.Unqualified id -> id.data
-    | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident inst_qi
-  in
+  let inst_name = Ast.string_of_qual_ident inst_qi in
   let instances =
     List.filter_map
       (fun ann ->
@@ -302,11 +290,7 @@ let collect_topologies tu =
 (* Instance name for a topology member, or [None] for non-instance members. *)
 let topo_member_inst_name ann =
   match (Ast.unannotate ann).Ast.data with
-  | Ast.Comp_instance ci -> (
-      match ci.instance.data with
-      | Ast.Unqualified id -> Some id.data
-      | Ast.Qualified _ | Ast.Absolute _ ->
-          Some (Ast.string_of_qual_ident ci.instance.data))
+  | Ast.Comp_instance ci -> Some (Ast.string_of_qual_ident ci.instance.data)
   | _ -> None
 
 (* Flatten a topology by resolving [import] directives recursively. The
@@ -319,12 +303,7 @@ let rec flatten_topology tu (topo : Ast.def_topology) : Ast.def_topology =
       (fun (ann : Ast.topology_member Ast.node Ast.annotated) ->
         match (Ast.unannotate ann).Ast.data with
         | Ast.Top_import qi -> (
-            let name =
-              match qi.data with
-              | Ast.Unqualified id -> id.data
-              | Ast.Qualified _ | Ast.Absolute _ ->
-                  Ast.string_of_qual_ident qi.data
-            in
+            let name = Ast.string_of_qual_ident qi.data in
             let topos = collect_topologies tu in
             match
               List.find_opt
@@ -362,12 +341,7 @@ let resolve_topology_instances tu (topo : Ast.def_topology) =
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Comp_instance ci -> (
-          let inst_name =
-            match ci.instance.data with
-            | Ast.Unqualified id -> id.data
-            | Ast.Qualified _ | Ast.Absolute _ ->
-                Ast.string_of_qual_ident ci.instance.data
-          in
+          let inst_name = Ast.string_of_qual_ident ci.instance.data in
           match resolve_comp_instance tu ci.instance.data with
           | None -> None
           | Some comp_inst -> (
@@ -641,11 +615,7 @@ let is_dep_port (p : Ast.port_instance_general) =
 
 (* The port definition [port_qi] at the top level of [tu]. *)
 let resolve_port_def tu port_qi =
-  let port_name =
-    match port_qi with
-    | Ast.Unqualified id -> id.data
-    | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident port_qi
-  in
+  let port_name = Ast.string_of_qual_ident port_qi in
   List.find_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
@@ -814,11 +784,7 @@ let is_interface_port tu (pre : string list) (p : Ast.port_instance_general) =
 
 (* The struct definition [struct_qi] at the top level of [tu]. *)
 let resolve_struct_def tu struct_qi =
-  let struct_name =
-    match struct_qi with
-    | Ast.Unqualified id -> id.data
-    | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident struct_qi
-  in
+  let struct_name = Ast.string_of_qual_ident struct_qi in
   List.find_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
