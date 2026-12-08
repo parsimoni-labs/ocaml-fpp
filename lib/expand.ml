@@ -723,9 +723,10 @@ let rec name_of (e : expr node) =
 
 (* [e], at [path], with each name of a constant replaced by the value of the
    constant, so that it converts as a literal does. The constants of an
-   expansion are left as they are, as their values are not yet renamed. *)
-let rec value full ~seen path (e : expr node) =
-  let v = value full ~seen path in
+   expansion, copied from its template or in the member list [listed] holds
+   the names of, are left as they are, as their values are not yet renamed. *)
+let rec value full ~listed ~seen path (e : expr node) =
+  let v = value full ~listed ~seen path in
   match e.data with
   | Array es -> { e with data = Array (List.map v es) }
   | Struct ms ->
@@ -734,9 +735,11 @@ let rec value full ~seen path (e : expr node) =
   | _ -> (
       match Option.bind (name_of e) (resolve_qi full path Value) with
       | Some (p, { def = Constant_def c; loc; _ })
-        when Option.is_none loc.expanded_at && not (List.mem p seen) ->
+        when Option.is_none loc.expanded_at
+             && (not (Hashtbl.mem listed loc))
+             && not (List.mem p seen) ->
           let at = parent p in
-          absolute full at (value full ~seen:(p :: seen) at c.value)
+          absolute full at (value full ~listed ~seen:(p :: seen) at c.value)
       | _ -> e)
 
 (* {2 Binding} *)
@@ -753,11 +756,11 @@ let arg_kind : template_arg -> _ = function
   | Instance_arg _ -> "instance"
   | Type_arg _ -> "type"
 
-let binding full ~def_at ~site (p : template_param node) (a : template_arg node)
-    =
+let binding full ~listed ~def_at ~site (p : template_param node)
+    (a : template_arg node) =
   match (p.data, a.data) with
   | Constant_param p, Constant_arg e ->
-      let e = value full ~seen:[] site e in
+      let e = value full ~listed ~seen:[] site e in
       Some (Value, p.name.data, Expr (convert full def_at p.type_ e))
   | Type_param n, Type_arg t -> Some (Type, n.data, Type_name t)
   | Instance_param p, Instance_arg q -> Some (Instance, p.name.data, Qual q)
@@ -1046,9 +1049,27 @@ let copy ~at ms =
   end) in
   List.map C.module_member ms
 
+(* The names of the constants that [ms] defines, in [listed]. *)
+let rec list_constants listed ms =
+  List.iter
+    (fun (_, (m : module_member node), _) ->
+      match m.data with
+      | Def_constant c -> Hashtbl.replace listed c.name.loc ()
+      | Def_module d -> list_constants listed d.members
+      | Def_component c ->
+          List.iter
+            (fun (_, (m : component_member node), _) ->
+              match m.data with
+              | Def_constant c -> Hashtbl.replace listed c.name.loc ()
+              | _ -> ())
+            c.members
+      | _ -> ())
+    ms
+
 (* The members that the expansion [e] at [path] stands for, before renaming;
-   [queue] records what to rename them with, and [report] its errors. *)
-let splice source queue report path (m : module_member node)
+   [queue] records what to rename them with, [listed] the constants of its
+   member list, and [report] its errors. *)
+let splice source queue listed report path (m : module_member node)
     (e : spec_template_expand) =
   let scope = scope_name path in
   Option.iter (fun ms -> report (forbidden ~scope `Expansion ms)) e.members;
@@ -1058,7 +1079,9 @@ let splice source queue report path (m : module_member node)
       | [] ->
           let members =
             match e.members with
-            | Some ms -> ms
+            | Some ms ->
+                list_constants listed ms;
+                ms
             | None -> copy ~at:m.loc t.members
           in
           Queue.add
@@ -1088,7 +1111,8 @@ let run (tu : translation_unit) =
   let source = module_scope tu.tu_members in
   let pending = Queue.create () and diags = ref [] in
   let report ds = diags := List.rev_append ds !diags in
-  let spliced = walk (splice source pending report) [] tu.tu_members in
+  let listed = Hashtbl.create 16 in
+  let spliced = walk (splice source pending listed report) [] tu.tu_members in
   let full = module_scope spliced in
   report (List.concat_map (check_template full) (templates [] tu.tu_members));
   let arguments = ref [] in
@@ -1102,7 +1126,7 @@ let run (tu : translation_unit) =
         let params =
           List.filter_map
             (fun (param, a) ->
-              binding full ~def_at:p.template_at ~site:p.site param a)
+              binding full ~listed ~def_at:p.template_at ~site:p.site param a)
             p.pairs
         in
         let x =
