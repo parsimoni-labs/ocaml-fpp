@@ -58,7 +58,7 @@ let resolve_target names ~scope target =
             SSet.empty tes
         in
         match node with
-        | State st when state_has_substates st ->
+        | State { data = st; _ } when state_has_substates st ->
             follow ~scope:q
               (List.filter_map
                  (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
@@ -67,7 +67,7 @@ let resolve_target names ~scope target =
                    | _ -> None)
                  st.members)
         | State _ -> SSet.singleton q
-        | Choice (scope, c) -> follow ~scope (choice_transitions c))
+        | Choice (scope, c) -> follow ~scope (choice_transitions c.data))
   in
   go SSet.empty ~scope target
 

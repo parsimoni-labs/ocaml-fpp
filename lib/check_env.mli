@@ -117,8 +117,11 @@ val is_qualified_target : Ast.qual_ident Ast.node -> bool
 (** [is_qualified_target qi] is [true] iff [qi] is a dotted path to a substate.
 *)
 
-(** A state, or a choice with the name of the state that encloses it. *)
-type sm_node = State of Ast.def_state | Choice of string * Ast.def_choice
+(** A state, or a choice with the name of the state that encloses it, located at
+    its definition. *)
+type sm_node =
+  | State of Ast.def_state Ast.node
+  | Choice of string * Ast.def_choice Ast.node
 
 type sm_names = (string, sm_node) Hashtbl.t
 (** The states and choices of a state machine. A name is qualified by the

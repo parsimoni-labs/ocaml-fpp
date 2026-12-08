@@ -179,33 +179,38 @@ let is_qualified_target (qi : Ast.qual_ident Ast.node) =
   | Ast.Qualified _ -> true
   | Ast.Unqualified _ | Ast.Absolute _ -> false
 
-type sm_node = State of Ast.def_state | Choice of string * Ast.def_choice
+type sm_node =
+  | State of Ast.def_state Ast.node
+  | Choice of string * Ast.def_choice Ast.node
+
 type sm_names = (string, sm_node) Hashtbl.t
 
 let qualify_name scope name = if scope = "" then name else scope ^ "." ^ name
 
 let sm_names members =
   let names = Hashtbl.create 16 in
-  let choice scope (c : Ast.def_choice) =
-    let name = qualify_name scope c.name.data in
+  let choice scope (c : Ast.def_choice Ast.node) =
+    let name = qualify_name scope c.data.name.data in
     Hashtbl.replace names name (Choice (scope, c))
   in
-  let rec state scope (st : Ast.def_state) =
-    let name = qualify_name scope st.name.data in
+  let rec state scope (st : Ast.def_state Ast.node) =
+    let name = qualify_name scope st.data.name.data in
     Hashtbl.replace names name (State st);
     List.iter
       (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Def_state sub -> state name sub
-        | Ast.Def_choice c -> choice name c
+        let n = Ast.unannotate ann in
+        match n.Ast.data with
+        | Ast.Def_state sub -> state name { n with data = sub }
+        | Ast.Def_choice c -> choice name { n with data = c }
         | _ -> ())
-      st.members
+      st.data.members
   in
   List.iter
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_state st -> state "" st
-      | Ast.Def_choice c -> choice "" c
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
+      | Ast.Def_state st -> state "" { n with data = st }
+      | Ast.Def_choice c -> choice "" { n with data = c }
       | _ -> ())
     members;
   names

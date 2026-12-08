@@ -107,7 +107,9 @@ val pp_diagnostic : diagnostic Fmt.t
 
 val state_machine : config -> Ast.def_state_machine -> diagnostic list
 (** [state_machine config sm] is the diagnostics of [sm]: its errors, then those
-    of each enabled state machine analysis. It is [[]] if [sm] has no body. *)
+    of each enabled state machine analysis. It is [[]] if [sm] has no body. The
+    errors about the whole of [sm] are at its name, since [sm] does not carry
+    the location of its definition. *)
 
 val run : config -> Ast.translation_unit -> diagnostic list
 (** [run config tu] is the diagnostics of [tu] once its templates are expanded
