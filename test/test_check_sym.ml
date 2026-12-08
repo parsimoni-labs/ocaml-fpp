@@ -46,6 +46,86 @@ let test_self_referencing_constant () =
     constant a = a
   |}
 
+(* ── Undefined type names ──────────────────────────────────────────── *)
+
+(* [expect_undefined names s] checks that the errors of [s] report each type
+   of [names] as undefined, once. *)
+let expect_undefined names s =
+  let msgs = List.map (fun (d : Fpp.Check.diagnostic) -> d.msg) (errors s) in
+  let expected = List.map (Fmt.str "undefined type '%s'") names in
+  Alcotest.(check (list string)) "errors" expected msgs
+
+let test_undefined_type () =
+  expect_undefined [ "X" ] {| struct S { x: X } |};
+  expect_undefined [ "M.X" ] {| struct S { x: M.X } |};
+  expect_undefined [ "M.X" ] {| module M { }; struct S { x: M.X } |};
+  expect_undefined [ "M.X" ] {| module M { }; array A = [2] M.X |};
+  expect_undefined [ "M.X" ] {| module M { }; type T = M.X |};
+  expect_undefined [ "M.X" ]
+    {| module M { }; module N { struct S { x: M.X } } |};
+  expect_undefined [ "M.X"; "M.Y" ] {| module M { }; port P(a: M.X) -> M.Y |}
+
+let test_undefined_sm_type () =
+  let sm =
+    {|
+    state machine Sm {
+      action a: M.X
+      signal s: M.X
+      initial enter A
+      state A { on s do { a } }
+    }
+  |}
+  in
+  expect_undefined [ "M.X"; "M.X" ] ("module M { }\n" ^ sm);
+  expect_undefined [ "M.X"; "M.X" ]
+    (Fmt.str "module M { }\npassive component C { %s }" sm)
+
+let fw =
+  {|
+  module Fw {
+    port Cmd; port CmdReg; port CmdResponse; port Log; port LogText
+    port Time; port PrmGet; port PrmSet; port Tlm; port DpGet; port DpSend
+  }
+  module M { }
+|}
+
+let component member =
+  Fmt.str
+    {|%s
+    passive component C {
+      command recv port cmdIn; command reg port cmdRegOut
+      command resp port cmdResponseOut; event port eventOut
+      text event port textEventOut; time get port timeGetOut
+      param get port prmGetOut; param set port prmSetOut
+      telemetry port tlmOut; product get port productGetOut
+      product send port productSendOut
+      %s
+    }
+  |}
+    fw member
+
+let test_sm_state_type () =
+  let sm = "state machine Sm {\n initial enter A\n state A\n}\n" in
+  expect_undefined [] (sm ^ "struct S { x: Sm.State }");
+  expect_undefined [] (Fmt.str "module M { %s }\narray A = [2] M.Sm.State" sm);
+  expect_undefined [] (component (sm ^ "telemetry T: Sm.State"));
+  expect_undefined [ "Sm.Signal" ] (sm ^ "struct S { x: Sm.Signal }");
+  expect_undefined [ "E.State" ] "state machine E\nstruct S { x: E.State }"
+
+let test_undefined_component_type () =
+  List.iter
+    (fun member -> expect_undefined [ "M.X" ] (component member))
+    [
+      "sync command K(a: M.X)";
+      {|event E(a: M.X) severity diagnostic format "{}"|};
+      "telemetry T: M.X";
+      "param P: M.X";
+      "product container Cn; product record R: M.X";
+      "struct S { x: M.X }";
+      "array A = [2] M.X";
+      "type T = M.X";
+    ]
+
 let suite =
   ( "check_sym",
     [
@@ -55,6 +135,11 @@ let suite =
         test_module_qualified_constant;
       Alcotest.test_case "two_constant_cycle" `Quick test_two_constant_cycle;
       Alcotest.test_case "three_constant_cycle" `Quick test_three_constant_cycle;
+      Alcotest.test_case "undefined_type" `Quick test_undefined_type;
+      Alcotest.test_case "undefined_sm_type" `Quick test_undefined_sm_type;
+      Alcotest.test_case "undefined_component_type" `Quick
+        test_undefined_component_type;
+      Alcotest.test_case "sm_state_type" `Quick test_sm_state_type;
       Alcotest.test_case "self_referencing_constant" `Quick
         test_self_referencing_constant;
     ] )
