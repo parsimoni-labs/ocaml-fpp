@@ -268,13 +268,15 @@ Section 5.14 Pattern graph: param connections (Section 7.3)
   |   | Location    | Warning                                   |
   +---+-------------+-------------------------------------------+
   | ! | t.fpp:21:12 | port 'paramDb.prmGetOut' is not connected |
+  | ! | t.fpp:21:12 | port 'paramDb.prmSetIn' is not connected  |
   | ! | t.fpp:22:12 | port 'sensor.cmdIn' is not connected      |
   | ! | t.fpp:22:12 | port 'sensor.cmdRecv' is not connected    |
   | ! | t.fpp:22:12 | port 'sensor.cmdReg' is not connected     |
   | ! | t.fpp:22:12 | port 'sensor.cmdResp' is not connected    |
   | ! | t.fpp:22:12 | port 'sensor.prmGet' is not connected     |
+  | ! | t.fpp:22:12 | port 'sensor.prmSet' is not connected     |
   +---+-------------+-------------------------------------------+
-  ✗ t.fpp:23:30: error: param pattern source has no Fw.PrmGet input port
+  ✗ t.fpp:23:30: error: instance paramDb has no param get input port
   
   ✗ 1/1 file failed
   [1]
@@ -359,7 +361,7 @@ Section 5.14 Pattern graph: time connections (Section 7.3)
   | ! | t.fpp:13:12 | port 'sensor.timeGet' is not connected     |
   | ! | t.fpp:12:12 | port 'timeSource.timeOut' is not connected |
   +---+-------------+--------------------------------------------+
-  ✗ t.fpp:14:29: error: time pattern source has no Fw.Time input port
+  ✗ t.fpp:14:29: error: instance timeSource has no time get input port
   
   ✗ 1/1 file failed
   [1]
@@ -399,7 +401,7 @@ Section 5.14 Pattern graph with explicit target list (Section 7.3)
   | ! | t.fpp:19:12 | port 'sensorB.timeGet' is not connected    |
   | ! | t.fpp:17:12 | port 'timeSource.timeOut' is not connected |
   +---+-------------+--------------------------------------------+
-  ✗ t.fpp:20:29: error: time pattern source has no Fw.Time input port
+  ✗ t.fpp:20:29: error: instance timeSource has no time get input port
   
   ✗ 1/1 file failed
   [1]
@@ -477,7 +479,7 @@ Section 5.14 CDH topology: from spec Example 1 (abbreviated)
   | ! | t.fpp:44:12 | port 'socketGroundInterface.comTlmIn' is not connected |
   | ! | t.fpp:43:12 | port 'timeSource.timeOut' is not connected             |
   +---+-------------+--------------------------------------------------------+
-  ✗ t.fpp:47:29: error: time pattern source has no Fw.Time input port
+  ✗ t.fpp:47:29: error: instance timeSource has no time get input port
   
   ✗ 1/1 file failed
   [1]
