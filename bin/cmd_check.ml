@@ -61,8 +61,9 @@ let failed file =
   { file; status = `Fail; components = 0; state_machines = 0; topologies = 0 }
 
 let check_file config file =
-  match Fpp.parse_file file with
-  | tu ->
+  match Common.parse_file file with
+  | None -> failed file
+  | Some tu ->
       let errors, _warnings = report (Fpp.Check.run config tu) in
       if errors <> [] then failed file
       else
@@ -73,9 +74,6 @@ let check_file config file =
           state_machines = List.length (Fpp.state_machines tu);
           topologies = List.length (Fpp.topologies tu);
         }
-  | exception Fpp.Parse_error e ->
-      Fmt.epr "%a %a@." Common.pp_err () Fpp.pp_error e;
-      failed file
 
 let pp_file_result ~verbose r =
   if r.status = `Fail then ()
