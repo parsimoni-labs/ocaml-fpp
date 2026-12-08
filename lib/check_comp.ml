@@ -270,18 +270,31 @@ let check_product_ports ~scope (comp : Ast.def_component) =
       name
   else []
 
-(* A component with containers has records, and the converse. *)
+(* A component with containers has records, and the converse. The error is at
+   the first specifier of the kind present. *)
 let check_containers_and_records ~scope (comp : Ast.def_component) =
-  let err fmt = comp_errors ~scope comp fmt in
   let name = comp.name.data in
-  let containers = has_containers comp and records = has_records comp in
-  (if containers && not records then
-     err "component '%s' has containers but no records" name
-   else [])
-  @
-  if records && not containers then
-    err "component '%s' has records but no containers" name
-  else []
+  let first p =
+    List.find_map
+      (fun ann ->
+        let n = Ast.unannotate ann in
+        if p n.Ast.data then Some n.loc else None)
+      comp.members
+  in
+  let container = first (function Ast.Spec_container _ -> true | _ -> false)
+  and record = first (function Ast.Spec_record _ -> true | _ -> false) in
+  match (container, record) with
+  | Some loc, None ->
+      [
+        errorf ~sm_name:scope loc "component '%s' has containers but no records"
+          name;
+      ]
+  | None, Some loc ->
+      [
+        errorf ~sm_name:scope loc "component '%s' has records but no containers"
+          name;
+      ]
+  | _ -> []
 
 let check_product_port_reqs ~scope comp =
   check_product_ports ~scope comp @ check_containers_and_records ~scope comp
@@ -383,7 +396,7 @@ let check_throttle_period ~scope tu_env (e : Ast.expr Ast.node) =
   | Bool _ | String _ | Array _ ->
       [ errorf ~sm_name:scope e.loc "cannot convert to %s" period ]
 
-let check_event_spec ~scope tu_env (ev : Ast.spec_event) =
+let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
   let diags = ref [] in
   let add_all ds = diags := List.rev_append ds !diags in
   (match ev.id with
@@ -412,10 +425,7 @@ let check_event_spec ~scope tu_env (ev : Ast.spec_event) =
                 "throttle count must be non-negative";
             ]
       | Int 0 ->
-          add_all
-            [
-              error ~sm_name:scope t.count.loc "throttle count must be positive";
-            ]
+          add_all [ error ~sm_name:scope loc "throttle count must be positive" ]
       | Int n when n > max_throttle ->
           add_all
             [
@@ -662,11 +672,11 @@ let check_limits ~scope tu_env (t : Ast.spec_tlm_channel) =
 
 (* ── Per-member dispatch ──────────────────────────────────────────── *)
 
-let check_member ~scope tu_env (comp : Ast.def_component) comp_types
+let check_member ~scope ~loc tu_env (comp : Ast.def_component) comp_types
     comp_constants (member : Ast.component_member) =
   match member with
   | Ast.Spec_command cmd -> check_command_spec ~scope tu_env comp cmd
-  | Ast.Spec_event ev -> check_event_spec ~scope tu_env ev
+  | Ast.Spec_event ev -> check_event_spec ~scope ~loc tu_env ev
   | Ast.Spec_param p -> (
       (match p.default with
         | Some e -> check_converts ~scope tu_env e p.type_
@@ -1067,8 +1077,9 @@ let check_component ~scope tu_env (comp : Ast.def_component) =
   check_port_requirements ~scope resolved
   @ List.concat_map
       (fun ann ->
-        check_member ~scope inside comp comp_types comp_constants
-          (Ast.unannotate ann).Ast.data)
+        let n = Ast.unannotate ann in
+        check_member ~scope ~loc:n.Ast.loc inside comp comp_types comp_constants
+          n.Ast.data)
       comp.members
   @ check_all_duplicate_ids ~scope inside comp.members
   @ check_duplicate_special_ports ~scope comp.members
