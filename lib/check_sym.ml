@@ -197,12 +197,31 @@ let def_deps ~path env (n : Ast.module_member Ast.node) =
               let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
               match c.value with Some e -> expr_uses e | None -> [])
             e.constants)
+  | Ast.Def_interface i ->
+      def Interface i.name
+        (List.filter_map
+           (fun ann ->
+             match (Ast.unannotate ann).Ast.data with
+             | Ast.Import qi -> Some (Interface, qi.data)
+             | Ast.Port_instance _ -> None)
+           i.members)
+  | Ast.Def_topology t ->
+      def Topology t.name
+        (List.filter_map
+           (fun ann ->
+             match (Ast.unannotate ann).Ast.data with
+             | Ast.Top_import qi -> Some (Topology, qi.data)
+             | Ast.Comp_instance ci -> Some (Topology, ci.instance.data)
+             | _ -> None)
+           t.members)
   | _ -> None
 
-(* The definitions of the scopes of [members], in [env], and their uses. *)
+(* The definitions of the scopes of [members], in [env], and their uses, and
+   the definitions in source order. *)
 let build_dep_graph env members =
   let graph = Hashtbl.create 32 in
   let locs = Hashtbl.create 32 in
+  let order = ref [] in
   let rec walk ~path env members =
     List.iter
       (fun ann ->
@@ -218,16 +237,20 @@ let build_dep_graph env members =
         | _ -> (
             match def_deps ~path env n with
             | Some (key, loc, deps) ->
+                if not (Hashtbl.mem graph key) then order := key :: !order;
                 Hashtbl.replace locs key loc;
                 Hashtbl.replace graph key deps
             | None -> ()))
       members
   in
   walk ~path:"" env members;
-  (graph, locs)
+  (graph, locs, List.rev !order)
 
+(* Spec: no definition depends on itself. As fpp-check, the definitions are
+   visited in source order and a cycle is reported at the first of its
+   definitions that the visit reaches. *)
 let check_cycles ~scope env members =
-  let graph, locs = build_dep_graph env members in
+  let graph, locs, order = build_dep_graph env members in
   let visited = Hashtbl.create 32 in
   let in_stack = Hashtbl.create 32 in
   let diags = ref [] in
@@ -251,8 +274,8 @@ let check_cycles ~scope env members =
       | None -> ());
       Hashtbl.remove in_stack node)
   in
-  Hashtbl.iter (fun name _ -> dfs name) graph;
-  !diags
+  List.iter dfs order;
+  List.rev !diags
 
 (* ── Entry point ───────────────────────────────────────────────────── *)
 

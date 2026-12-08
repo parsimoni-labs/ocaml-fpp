@@ -1159,40 +1159,28 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
         | Ast.Import qi -> check_symbol_as_interface ~scope tu_env qi
         | _ -> [])
       intf.members
-  @ (let seen = Hashtbl.create 4 in
-     List.concat_map
-       (fun ann ->
-         match (Ast.unannotate ann).Ast.data with
-         | Ast.Import qi ->
-             let name = Ast.string_of_qual_ident qi.data in
-             let diags =
-               match Hashtbl.find_opt seen name with
-               | Some (prev_loc : Ast.loc) ->
-                   [
-                     error ~sm_name:scope qi.loc
-                       (Fmt.str
-                          "duplicate interface import '%s' (first at %s:%d:%d)"
-                          name prev_loc.Ast.file prev_loc.line prev_loc.col);
-                   ]
-               | None -> []
-             in
-             Hashtbl.replace seen name qi.loc;
-             diags
-         | _ -> [])
-       intf.members)
-  @ List.concat_map
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Import qi ->
-            let name = Ast.string_of_qual_ident qi.data in
-            if name = intf.name.data then
-              [
-                error ~sm_name:scope qi.loc
-                  (Fmt.str "interface '%s' imports itself" name);
-              ]
-            else []
-        | _ -> [])
-      intf.members
+  @
+  let seen = Hashtbl.create 4 in
+  List.concat_map
+    (fun ann ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Import qi ->
+          let name = Ast.string_of_qual_ident qi.data in
+          let diags =
+            match Hashtbl.find_opt seen name with
+            | Some (prev_loc : Ast.loc) ->
+                [
+                  error ~sm_name:scope qi.loc
+                    (Fmt.str
+                       "duplicate interface import '%s' (first at %s:%d:%d)"
+                       name prev_loc.Ast.file prev_loc.line prev_loc.col);
+                ]
+            | None -> []
+          in
+          Hashtbl.replace seen name qi.loc;
+          diags
+      | _ -> [])
+    intf.members
 
 (* ── Entry point ───────────────────────────────────────────────────── *)
 

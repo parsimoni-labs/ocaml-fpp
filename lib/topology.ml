@@ -396,9 +396,8 @@ and expand_parts ctx env error topo =
   let part (qi : Ast.qual_ident Ast.node) =
     match interface_instance env qi with
     | Some { kind = Topology; full_name; _ } ->
-        if List.mem full_name ctx.expanding then (
-          errorf error qi.loc "topology '%s' contains itself" full_name;
-          None)
+        (* A cycle, which {!Check_sym} reports. *)
+        if List.mem full_name ctx.expanding then None
         else
           Option.map
             (fun (env, t) -> (qi.loc, expand ctx full_name env t))
