@@ -44,7 +44,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ✗ t.fpp:11:19: error in SM '<tu>.T': too many connections on output port a.p1 (2 connections, port size 1)
+  ✗ t.fpp:1:24: error in SM '<tu>.T': too many connections on output port a.p1 (2 connections, port size 1)
   
   ✗ 1/1 file failed
   [1]

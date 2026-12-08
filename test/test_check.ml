@@ -49,13 +49,6 @@ let expected_failures =
     (* ofpp reports the error at a line fpp-check does not point at *)
     ("container/missing_record", elsewhere);
     ("event/zero_throttle_count", elsewhere);
-    ("port_matching/missing_connection", elsewhere);
-    ("port_matching/template_missing_connection", elsewhere);
-    ( "port_numbering/implicit_duplicate_connection_at_matched_output_port",
-      elsewhere );
-    ("port_numbering/missing_connection", elsewhere);
-    ("port_numbering/template_too_many_output_ports", elsewhere);
-    ("port_numbering/too_many_output_ports", elsewhere);
     ("record/missing_container", elsewhere);
     ("state_machine/initial_transitions/sm_multiple_transitions", elsewhere);
     ("state_machine/initial_transitions/state_multiple_transitions", elsewhere);

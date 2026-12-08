@@ -246,6 +246,38 @@ let test_pattern_targets () =
   |}
     ()
 
+(* A connection starts at its first token, [unmatched] or its output port. *)
+let test_connection_positions () =
+  let tu =
+    Fpp.parse_string
+      "topology T {\n\
+      \  connections C {\n\
+      \    a.p -> b.p\n\
+      \    unmatched a.p[1] -> b.p\n\
+      \  }\n\
+       }"
+  in
+  let positions =
+    List.concat_map
+      (fun (t : Fpp.Ast.def_topology) ->
+        List.concat_map
+          (fun m ->
+            match (Fpp.Ast.unannotate m).Fpp.Ast.data with
+            | Fpp.Ast.Connection_graph (Direct g) ->
+                List.map
+                  (fun c ->
+                    let n = Fpp.Ast.unannotate c in
+                    (n.Fpp.Ast.loc.line, n.loc.col))
+                  g.graph_connections
+            | _ -> [])
+          t.members)
+      (Fpp.topologies tu)
+  in
+  Alcotest.(check (list (pair int int)))
+    "connection positions"
+    [ (3, 4); (4, 4) ]
+    positions
+
 (* Each element of a sequence but the last ends with its punctuation or a
    newline, as fpp-check reads it. *)
 let test_separators () =
@@ -589,6 +621,7 @@ let suite =
         (test_rejected
            "passive component C { telemetry X: F32 low { red 3 orange 2 } }");
       Alcotest.test_case "pattern_targets" `Quick test_pattern_targets;
+      Alcotest.test_case "connection_positions" `Quick test_connection_positions;
       Alcotest.test_case "separators" `Quick test_separators;
       Alcotest.test_case "no_visibility" `Quick test_no_visibility;
       Alcotest.test_case "reserved_words" `Quick test_reserved_words;
