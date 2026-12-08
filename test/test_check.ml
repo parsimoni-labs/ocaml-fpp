@@ -5,9 +5,10 @@
     checks [t.fpp], and [t.ref.txt] is what fpp-check prints on it: nothing when
     it accepts the input, an error otherwise. ofpp agrees with an empty
     [t.ref.txt] when it reports no error, and with an error when one of its
-    errors is on a line that [t.ref.txt] points at; warnings do not count. A
-    test that ofpp gets wrong must be in {!expected_failures}, and a test listed
-    there must still disagree. *)
+    errors is on the line of that error: the location fpp-check prints before
+    [error:], or any line [t.ref.txt] points at when it prints none. Warnings do
+    not count. A test that ofpp gets wrong must be in {!expected_failures}, and
+    a test listed there must still disagree. *)
 
 let upstream_dir =
   let dir = Filename.dirname Sys.executable_name in
@@ -38,7 +39,27 @@ let run_sh =
 (* ── Expected failures ────────────────────────────────────────────── *)
 
 (** The tests ofpp gets wrong, with the reason. *)
-let expected_failures : (string * string) list = []
+let cycle = "use-def cycle not reported at the definition that starts it"
+
+let packet_set = "packet set error not reported at the packet set"
+
+let expected_failures =
+  [
+    (* ofpp reports the error at a line fpp-check does not point at *)
+    ("cycle/array", cycle);
+    ("cycle/constant_2", cycle);
+    ("cycle/struct", cycle);
+    ("interface/cycles", cycle);
+    ("top_import/shadowed_error", cycle);
+    ( "state_machine/transition_graph/choice_cycle",
+      "choice cycle not reported at the choice that starts it" );
+    ( "interface/async_port_in_passive",
+      "async port of an imported interface not reported at the port" );
+    ( "template/duplicate_def",
+      "definition of an expansion not taken as the redefinition" );
+    ("tlm_packets/channel_neither_used_nor_omitted", packet_set);
+    ("tlm_packets/channel_used_and_omitted", packet_set);
+  ]
 
 (* ── Running ofpp ─────────────────────────────────────────────────── *)
 
@@ -119,25 +140,40 @@ let tests () =
 
 (* ── Verdict ──────────────────────────────────────────────────────── *)
 
-(* The lines that fpp-check output points at, as file base names and line
-   numbers: those of [path.fpp:line.col] anywhere in the text. *)
+(* The file base name and line of [word] if it is [path.fpp:line.col]. *)
+let position word =
+  match String.rindex_opt word ':' with
+  | None -> None
+  | Some i -> (
+      let path = String.sub word 0 i in
+      let pos = String.sub word (i + 1) (String.length word - i - 1) in
+      match String.split_on_char '.' pos with
+      | [ line; _ ]
+        when Filename.check_suffix path ".fpp"
+             || Filename.check_suffix path ".fppi" ->
+          Option.map
+            (fun line -> (Filename.basename path, line))
+            (int_of_string_opt line)
+      | _ -> None)
+
+let positions lines =
+  List.concat_map (String.split_on_char ' ') lines |> List.filter_map position
+
+(* The lines that fpp-check reports its error at. fpp-check prints the location
+   of the error, then any template expansions that lead to it, before the line
+   [error: ...]; the notes after it point at other lines. An error with no
+   location, such as a conflict between two instances, has only notes, and all
+   their lines count. *)
 let ref_lines ref_txt =
-  String.split_on_char '\n' ref_txt
-  |> List.concat_map (String.split_on_char ' ')
-  |> List.filter_map (fun word ->
-      match String.rindex_opt word ':' with
-      | None -> None
-      | Some i -> (
-          let path = String.sub word 0 i in
-          let pos = String.sub word (i + 1) (String.length word - i - 1) in
-          match String.split_on_char '.' pos with
-          | [ line; _ ]
-            when Filename.check_suffix path ".fpp"
-                 || Filename.check_suffix path ".fppi" ->
-              Option.map
-                (fun line -> (Filename.basename path, line))
-                (int_of_string_opt line)
-          | _ -> None))
+  let lines = String.split_on_char '\n' ref_txt in
+  let rec before_error acc = function
+    | [] -> List.rev acc
+    | l :: _ when String.starts_with ~prefix:"error:" l -> List.rev acc
+    | l :: rest -> before_error (l :: acc) rest
+  in
+  match positions (before_error [] lines) with
+  | main :: _ -> [ main ]
+  | [] -> positions lines
 
 let texts errs = String.concat "\n" (List.map (fun e -> e.text) errs)
 
@@ -155,8 +191,8 @@ let disagreement t =
       if lines = [] || List.exists at errs then None
       else
         Fmt.kstr Option.some
-          "no error of ofpp is at a line of fpp-check:\n%s\nofpp:\n%s" t.ref_txt
-          (texts errs)
+          "no error of ofpp is at the line of fpp-check's error:\n%s\nofpp:\n%s"
+          t.ref_txt (texts errs)
 
 let test_case t =
   Alcotest.test_case t.name `Quick (fun () ->
