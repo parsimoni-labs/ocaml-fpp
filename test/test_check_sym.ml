@@ -149,6 +149,17 @@ let test_undefined_component_type () =
       "type T = M.X";
     ]
 
+(* A cycle is reported once, at the definition in source order that leads to
+   it, as fpp-check does. *)
+let cycle_at line src () =
+  let lines =
+    List.filter_map
+      (fun (d : Fpp.Check.diagnostic) ->
+        if msg_contains ~substr:"cycle" d.msg then Some d.loc.line else None)
+      (errors src)
+  in
+  Alcotest.(check (list int)) "lines of cycle errors" [ line ] lines
+
 let suite =
   ( "check_sym",
     [
@@ -167,4 +178,10 @@ let suite =
         test_self_referencing_constant;
       Alcotest.test_case "scoped_cycles" `Quick test_scoped_cycles;
       Alcotest.test_case "scoped_no_cycle" `Quick test_scoped_no_cycle;
+      Alcotest.test_case "array_cycle_at_first" `Quick
+        (cycle_at 1 "array A = [3] B\narray B = [3] C\narray C = [3] A");
+      Alcotest.test_case "interface_cycle" `Quick
+        (cycle_at 1 "interface I {\n  import J\n}\ninterface J {\n  import I\n}");
+      Alcotest.test_case "topology_cycle" `Quick
+        (cycle_at 1 "topology A {\n  import B\n}\ntopology B {\n  import A\n}");
     ] )

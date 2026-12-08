@@ -39,18 +39,12 @@ let run_sh =
 (* ── Expected failures ────────────────────────────────────────────── *)
 
 (** The tests ofpp gets wrong, with the reason. *)
-let cycle = "use-def cycle not reported at the definition that starts it"
 
 let packet_set = "packet set error not reported at the packet set"
 
 let expected_failures =
   [
     (* ofpp reports the error at a line fpp-check does not point at *)
-    ("cycle/array", cycle);
-    ("cycle/constant_2", cycle);
-    ("cycle/struct", cycle);
-    ("interface/cycles", cycle);
-    ("top_import/shadowed_error", cycle);
     ( "state_machine/transition_graph/choice_cycle",
       "choice cycle not reported at the choice that starts it" );
     ( "interface/async_port_in_passive",
