@@ -35,6 +35,6 @@
 
 val pp_topology : Ast.translation_unit -> Ast.def_topology Fmt.t
 (** [pp_topology tu] formats a topology of [tu], its imports resolved, as
-    fprime-visual JSON. It holds the connections of the direct graphs other than
-    [Dataflow], and the instances that these connections reach. Pattern
-    connections are left out. *)
+    fprime-visual JSON. It holds the connections of all the graphs of the
+    topology, those that its pattern graphs make included, with the port numbers
+    that FPP gives them, and the instances that these connections reach. *)

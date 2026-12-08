@@ -62,6 +62,13 @@ val resolve_component :
 val expand_all : Ast.translation_unit -> t list
 (** [expand_all tu] expands all the topologies of [tu]. *)
 
+val of_definition : Ast.translation_unit -> Ast.def_topology -> t option
+(** [of_definition tu topo] is the expansion of [topo], a topology of [tu]. *)
+
+val instances : t -> (string * Ast.def_component) list
+(** [instances t] is the instances of {!field-members} whose component is found,
+    by full name, with their components resolved as in {!field-env}. *)
+
 (** {1:connections Connections} *)
 
 type endpoint = { instance : string; port : string; index : int option }

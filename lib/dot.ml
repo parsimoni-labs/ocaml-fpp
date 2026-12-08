@@ -333,84 +333,46 @@ let emit_instance ppf ~ind name comp_name (kind : Ast.component_kind) =
       {|"%s" [shape=box style="rounded,filled" fillcolor="%s" color="%s" fontcolor="#1a1a2e" label=<%s<br/><font point-size="9">&lt;%s&gt;</font>>];@.|}
       (escape_dot name) fill border (escape_html name) (escape_html comp_name)
 
-(** Collect import names from the original (unflattened) topology. *)
-let import_names (topo : Ast.def_topology) =
-  List.filter_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Top_import qi -> (
-          match qi.data with
-          | Ast.Unqualified id -> Some id.data
-          | Ast.Qualified _ | Ast.Absolute _ ->
-              Some (Ast.string_of_qual_ident qi.data))
-      | _ -> None)
-    topo.Ast.members
+(* The part of [t], one of the topologies that it contains directly, that the
+   instance [name] comes from. *)
+let part_of (t : Topology.t) name =
+  List.find_map
+    (fun (p : Topology.t) ->
+      if List.mem_assoc name (Topology.instance_names p.members) then
+        Some p.full_name
+      else None)
+    t.parts
 
-(** Collect public instance names from a sub-topology (after flattening). *)
-let sub_topology_instances tu name =
-  let topos = Gen_ml.collect_topologies tu in
-  match
-    List.find_opt (fun (t : Ast.def_topology) -> t.Ast.name.data = name) topos
-  with
-  | None -> SSet.empty
-  | Some sub ->
-      let flat = Gen_ml.flatten_topology tu sub in
-      List.fold_left
-        (fun acc ann ->
-          match (Ast.unannotate ann).Ast.data with
-          | Ast.Comp_instance ci -> (
-              match ci.instance.data with
-              | Ast.Unqualified id -> SSet.add id.data acc
-              | Ast.Qualified _ | Ast.Absolute _ ->
-                  SSet.add (Ast.string_of_qual_ident ci.instance.data) acc)
-          | _ -> acc)
-        SSet.empty flat.Ast.members
-
-let connected_instances connections =
+let connected_instances (conns : Topology.connection list) =
   List.fold_left
-    (fun acc (conn : Ast.connection) ->
-      let from = Gen_ml.pid_inst_name conn.from_port.data in
-      let to_ = Gen_ml.pid_inst_name conn.to_port.data in
-      SSet.add from (SSet.add to_ acc))
-    SSet.empty connections
+    (fun acc (c : Topology.connection) ->
+      SSet.add c.from.instance (SSet.add c.to_.instance acc))
+    SSet.empty conns
 
-let pp_import_cluster ppf instances connected inst_import imp_name =
-  let imp_instances =
-    List.filter
-      (fun (n, _, _) -> inst_import n = Some imp_name && SSet.mem n connected)
-      instances
-  in
-  if imp_instances <> [] then begin
-    Fmt.pf ppf {|  subgraph "cluster_%s" {@.|} (escape_dot imp_name);
-    Fmt.pf ppf {|    label="%s";@.|} (escape_dot imp_name);
+let emit_instances ppf ~ind instances =
+  List.iter
+    (fun (n, (comp : Ast.def_component)) ->
+      emit_instance ppf ~ind n comp.name.data comp.kind)
+    instances
+
+let pp_part_cluster ppf name instances =
+  if instances <> [] then begin
+    Fmt.pf ppf {|  subgraph "cluster_%s" {@.|} (escape_dot name);
+    Fmt.pf ppf {|    label="%s";@.|} (escape_dot name);
     Fmt.pf ppf {|    style="rounded,filled";@.|};
     Fmt.pf ppf {|    fillcolor="#f8f9fa";@.|};
     Fmt.pf ppf {|    color="#5f6368";@.|};
     Fmt.pf ppf {|    fontname="Helvetica";@.|};
-    List.iter
-      (fun (n, _inst, (comp : Ast.def_component)) ->
-        emit_instance ppf ~ind:2 n comp.Ast.name.data comp.kind)
-      imp_instances;
+    emit_instances ppf ~ind:2 instances;
     Fmt.pf ppf "  }@."
   end
 
-let add_connection_edges connections =
+let add_connection_edges (conns : Topology.connection list) =
   List.iter
-    (fun (conn : Ast.connection) ->
-      let from_inst = Gen_ml.pid_inst_name conn.from_port.data in
-      let to_inst = Gen_ml.pid_inst_name conn.to_port.data in
-      let from_port = conn.from_port.data.port.data in
-      let to_port = conn.to_port.data.port.data in
-      add_edge from_inst to_inst
-        (Fmt.str "%s → %s" (escape_html from_port) (escape_html to_port)))
-    connections
-
-let emit_top_level_instances ppf instances connected inst_import =
-  List.iter
-    (fun (n, _inst, (comp : Ast.def_component)) ->
-      if inst_import n = None && SSet.mem n connected then
-        emit_instance ppf ~ind:1 n comp.Ast.name.data comp.kind)
-    instances
+    (fun (c : Topology.connection) ->
+      add_edge c.from.instance c.to_.instance
+        (Fmt.str "%s → %s" (escape_html c.from.port) (escape_html c.to_.port)))
+    conns
 
 let emit_topology_edges ppf =
   List.iter
@@ -423,27 +385,25 @@ let emit_topology_edges ppf =
     (List.rev !edges)
 
 let pp_topology tu ppf (topo : Ast.def_topology) =
-  let imports = import_names topo in
-  let import_inst_sets =
-    List.map (fun name -> (name, sub_topology_instances tu name)) imports
-  in
-  let flat = Gen_ml.flatten_topology tu topo in
-  let instances = Gen_ml.resolve_topology_instances tu flat in
-  let groups = Gen_ml.collect_direct_connections flat in
-  let connections = Gen_ml.all_connections groups in
-  let connected = connected_instances connections in
-  edges := [];
-  pp_topo_preamble ppf topo.Ast.name.data;
-  let inst_import name =
-    List.find_map
-      (fun (imp, set) -> if SSet.mem name set then Some imp else None)
-      import_inst_sets
-  in
-  List.iter (pp_import_cluster ppf instances connected inst_import) imports;
-  emit_top_level_instances ppf instances connected inst_import;
-  add_connection_edges connections;
-  emit_topology_edges ppf;
-  Fmt.pf ppf "}@."
+  match Topology.of_definition tu topo with
+  | None -> ()
+  | Some t ->
+      let conns = Topology.connections t.env t.members in
+      let connected = connected_instances conns in
+      let instances =
+        List.filter (fun (n, _) -> SSet.mem n connected) (Topology.instances t)
+      in
+      let in_part part = List.filter (fun (n, _) -> part_of t n = part) in
+      edges := [];
+      pp_topo_preamble ppf topo.name.data;
+      List.iter
+        (fun (p : Topology.t) ->
+          pp_part_cluster ppf p.full_name (in_part (Some p.full_name) instances))
+        t.parts;
+      emit_instances ppf ~ind:1 (in_part None instances);
+      add_connection_edges conns;
+      emit_topology_edges ppf;
+      Fmt.pf ppf "}@."
 
 (* ── Public API ────────────────────────────────────────────────────── *)
 

@@ -18,22 +18,18 @@
                [
                  {
                    "instanceName": "ethernet",
-                   "inputPorts": [{"name": "connect", "portNumbers": [0, 1]}],
+                   "inputPorts": [{"name": "connect", "portNumbers": [0]}],
                    "outputPorts": [{"name": "net", "portNumbers": [0]}]
                  }],
                [
                  {
                    "instanceName": "netif",
-                   "inputPorts": [
-                                   {
-                                     "name": "connect",
-                                     "portNumbers": [0, 1, 2]
-                                   }],
+                   "inputPorts": [{"name": "connect", "portNumbers": [0]}],
                    "outputPorts": []
                  }]],
-  "connections": [[[2, 0, 0, 0], [3, 0, 0, 0]], [[1, 0, 0, 0], [3, 0, 0, 1]],
+  "connections": [[[2, 0, 0, 0], [3, 0, 0, 0]], [[1, 0, 0, 0], [3, 0, 0, 0]],
                    [[1, 0, 1, 0], [2, 0, 0, 0]],
-                   [[0, 0, 0, 0], [3, 0, 0, 2]],
-                   [[0, 0, 1, 0], [2, 0, 0, 1]], [[0, 0, 2, 0], [1, 0, 0, 0]]
+                   [[0, 0, 0, 0], [3, 0, 0, 0]],
+                   [[0, 0, 1, 0], [2, 0, 0, 0]], [[0, 0, 2, 0], [1, 0, 0, 0]]
                  ]
 }

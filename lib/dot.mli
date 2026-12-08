@@ -11,6 +11,6 @@ val pp : Ast.def_state_machine Fmt.t
 
 val pp_topology : Ast.translation_unit -> Ast.def_topology Fmt.t
 (** [pp_topology tu] formats a topology of [tu], its imports resolved, as a DOT
-    digraph. It has one edge per connection of the direct graphs other than
-    [Dataflow], and one node per instance that these connections reach. Pattern
-    connections are not drawn. Each imported topology is a cluster. *)
+    digraph. It has one edge per connection of the topology, those that its
+    pattern graphs make included, and one node per instance that these
+    connections reach. Each topology that it contains is a cluster. *)

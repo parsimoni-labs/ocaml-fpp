@@ -18,10 +18,8 @@ let index_of x xs =
 
 let connected_instances connections =
   List.fold_left
-    (fun acc (conn : Ast.connection) ->
-      let src = Gen_ml.pid_inst_name conn.from_port.data in
-      let dst = Gen_ml.pid_inst_name conn.to_port.data in
-      SSet.add src (SSet.add dst acc))
+    (fun acc (c : Topology.connection) ->
+      SSet.add c.from.instance (SSet.add c.to_.instance acc))
     SSet.empty connections
 
 (* ── Column layering via Kahn's algorithm ────────────────────────── *)
@@ -36,9 +34,8 @@ let compute_layers names connections =
       Hashtbl.replace in_deg n 0)
     names;
   List.iter
-    (fun (conn : Ast.connection) ->
-      let src = Gen_ml.pid_inst_name conn.from_port.data in
-      let dst = Gen_ml.pid_inst_name conn.to_port.data in
+    (fun (c : Topology.connection) ->
+      let src = c.from.instance and dst = c.to_.instance in
       if
         src <> dst && Hashtbl.mem in_deg src && Hashtbl.mem in_deg dst
         && not (Hashtbl.mem seen_edge (src, dst))
@@ -78,66 +75,63 @@ let jint n = J.int n
 
 (* ── Port tracking ───────────────────────────────────────────────── *)
 
-let init_port_tables connections =
+(* A port number that FPP could not assign is shown as 0. *)
+let number (e : Topology.endpoint) = Option.value e.index ~default:0
+
+(* The ports of each instance in the order of their first connection, and the
+   numbers that the connections use on each port, in increasing order. *)
+let port_tables connections =
   let out_order = Hashtbl.create 16 in
   let in_order = Hashtbl.create 16 in
-  let out_count = Hashtbl.create 32 in
-  let in_count = Hashtbl.create 32 in
-  let ensure_port order inst port_name =
-    let names = try Hashtbl.find order inst with Not_found -> [] in
-    if not (List.mem port_name names) then
-      Hashtbl.replace order inst (names @ [ port_name ])
+  let numbers = Hashtbl.create 32 in
+  let add order (e : Topology.endpoint) =
+    let names = try Hashtbl.find order e.instance with Not_found -> [] in
+    if not (List.mem e.port names) then
+      Hashtbl.replace order e.instance (names @ [ e.port ]);
+    let key = (order == out_order, e.instance, e.port) in
+    let ns = try Hashtbl.find numbers key with Not_found -> [] in
+    Hashtbl.replace numbers key (List.sort_uniq Int.compare (number e :: ns))
   in
   List.iter
-    (fun (conn : Ast.connection) ->
-      let src = Gen_ml.pid_inst_name conn.from_port.data in
-      let dst = Gen_ml.pid_inst_name conn.to_port.data in
-      ensure_port out_order src conn.from_port.data.port.data;
-      ensure_port in_order dst conn.to_port.data.port.data)
+    (fun (c : Topology.connection) ->
+      add out_order c.from;
+      add in_order c.to_)
     connections;
-  (in_order, out_order, in_count, out_count)
+  let numbers ~out inst port =
+    try Hashtbl.find numbers (out, inst, port) with Not_found -> []
+  in
+  (in_order, out_order, numbers)
 
 (* ── Connection tuples ───────────────────────────────────────────── *)
 
-let build_connection_tuples connections inst_pos in_order out_order in_count
-    out_count =
-  let next_num count inst port_name =
-    let key = (inst, port_name) in
-    let n = try Hashtbl.find count key with Not_found -> 0 in
-    Hashtbl.replace count key (n + 1);
-    n
-  in
+let build_connection_tuples connections inst_pos in_order out_order =
   List.map
-    (fun (conn : Ast.connection) ->
-      let src = Gen_ml.pid_inst_name conn.from_port.data in
-      let dst = Gen_ml.pid_inst_name conn.to_port.data in
-      let sp = conn.from_port.data.port.data in
-      let dp = conn.to_port.data.port.data in
+    (fun (c : Topology.connection) ->
+      let src = c.from.instance and dst = c.to_.instance in
       let src_col, src_comp = Hashtbl.find inst_pos src in
       let dst_col, dst_comp = Hashtbl.find inst_pos dst in
       let src_pi =
-        index_of sp (try Hashtbl.find out_order src with Not_found -> [])
+        index_of c.from.port
+          (try Hashtbl.find out_order src with Not_found -> [])
       in
       let dst_pi =
-        index_of dp (try Hashtbl.find in_order dst with Not_found -> [])
+        index_of c.to_.port
+          (try Hashtbl.find in_order dst with Not_found -> [])
       in
-      let src_num = next_num out_count src sp in
-      let dst_num = next_num in_count dst dp in
-      ( (src_col, src_comp, src_pi, src_num),
-        (dst_col, dst_comp, dst_pi, dst_num) ))
+      ( (src_col, src_comp, src_pi, number c.from),
+        (dst_col, dst_comp, dst_pi, number c.to_) ))
     connections
 
 (* ── JSON builders ───────────────────────────────────────────────── *)
 
-let build_columns_json columns in_order out_order in_count out_count =
-  let port_json count inst names =
+let build_columns_json columns in_order out_order numbers =
+  let port_json ~out inst names =
     List.map
       (fun pn ->
-        let c = try Hashtbl.find count (inst, pn) with Not_found -> 0 in
         jobject
           [
             jmem "name" (jstring pn);
-            jmem "portNumbers" (jarray (List.init c (fun i -> jint i)));
+            jmem "portNumbers" (jarray (List.map jint (numbers ~out inst pn)));
           ])
       names
   in
@@ -146,7 +140,7 @@ let build_columns_json columns in_order out_order in_count out_count =
        (fun col ->
          jarray
            (List.map
-              (fun (n, _, _) ->
+              (fun (n, _) ->
                 let out_names =
                   try Hashtbl.find out_order n with Not_found -> []
                 in
@@ -156,9 +150,9 @@ let build_columns_json columns in_order out_order in_count out_count =
                 jobject
                   [
                     jmem "instanceName" (jstring n);
-                    jmem "inputPorts" (jarray (port_json in_count n in_names));
+                    jmem "inputPorts" (jarray (port_json ~out:false n in_names));
                     jmem "outputPorts"
-                      (jarray (port_json out_count n out_names));
+                      (jarray (port_json ~out:true n out_names));
                   ])
               col))
        columns)
@@ -175,16 +169,13 @@ let build_connections_json conn_tuples =
 
 (* ── Topology → FPV JSON ────────────────────────────────────────── *)
 
-let pp_topology tu ppf (topo : Ast.def_topology) =
-  let flat = Gen_ml.flatten_topology tu topo in
-  let instances = Gen_ml.resolve_topology_instances tu flat in
-  let groups = Gen_ml.collect_direct_connections flat in
-  let connections = Gen_ml.all_connections groups in
+let pp_json ppf (t : Topology.t) =
+  let connections = Topology.connections t.env t.members in
   let connected = connected_instances connections in
   let instances =
-    List.filter (fun (n, _, _) -> SSet.mem n connected) instances
+    List.filter (fun (n, _) -> SSet.mem n connected) (Topology.instances t)
   in
-  let names = List.map (fun (n, _, _) -> n) instances in
+  let names = List.map fst instances in
   (* Column assignments *)
   let layer_of = compute_layers names connections in
   let max_layer =
@@ -194,7 +185,7 @@ let pp_topology tu ppf (topo : Ast.def_topology) =
   in
   let columns = Array.init (max_layer + 1) (fun _ -> ref []) in
   List.iter
-    (fun ((n, _, _) as inst) ->
+    (fun ((n, _) as inst) ->
       let l = try Hashtbl.find layer_of n with Not_found -> 0 in
       columns.(l) := !(columns.(l)) @ [ inst ])
     instances;
@@ -203,18 +194,15 @@ let pp_topology tu ppf (topo : Ast.def_topology) =
   let inst_pos = Hashtbl.create 16 in
   Array.iteri
     (fun ci col ->
-      List.iteri (fun ii (n, _, _) -> Hashtbl.replace inst_pos n (ci, ii)) col)
+      List.iteri (fun ii (n, _) -> Hashtbl.replace inst_pos n (ci, ii)) col)
     columns;
   (* Port tables and connection tuples *)
-  let in_order, out_order, in_count, out_count = init_port_tables connections in
+  let in_order, out_order, numbers = port_tables connections in
   let conn_tuples =
-    build_connection_tuples connections inst_pos in_order out_order in_count
-      out_count
+    build_connection_tuples connections inst_pos in_order out_order
   in
   (* Assemble JSON *)
-  let column_json =
-    build_columns_json columns in_order out_order in_count out_count
-  in
+  let column_json = build_columns_json columns in_order out_order numbers in
   let conn_json = build_connections_json conn_tuples in
   let json =
     jobject
@@ -225,3 +213,6 @@ let pp_topology tu ppf (topo : Ast.def_topology) =
   in
   Jsont.pp_json ppf json;
   Fmt.pf ppf "@."
+
+let pp_topology tu ppf (topo : Ast.def_topology) =
+  Option.iter (pp_json ppf) (Topology.of_definition tu topo)
