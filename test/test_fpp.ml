@@ -122,6 +122,9 @@ let test_rejected content () =
 let test_continuation () = test_string "constant a = 1 + \\  \n  2" ()
 let test_sizeof () = test_string "constant a = 4 - sizeof(M.T)" ()
 
+let test_shift () =
+  test_string "constant a = 1 << 2 >> 3; constant b = -1<<2" ()
+
 let test_deployment () =
   test_string
     {|
@@ -558,6 +561,7 @@ let suite =
       Alcotest.test_case "multiline_string" `Quick test_multiline_string;
       Alcotest.test_case "continuation" `Quick test_continuation;
       Alcotest.test_case "sizeof" `Quick test_sizeof;
+      Alcotest.test_case "shift" `Quick test_shift;
       Alcotest.test_case "deployment" `Quick test_deployment;
       Alcotest.test_case "action_list" `Quick test_action_list;
       Alcotest.test_case "do_braces" `Quick test_do_braces;

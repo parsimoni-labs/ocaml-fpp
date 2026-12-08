@@ -64,6 +64,35 @@ let test_binary_ops () =
     constant e = a / 2
   |}
 
+(* A shift takes integer or enum operands and an amount in [0, 255], and
+   binds less tightly than [+]; the out-of-bounds subscripts show the values.
+*)
+let test_shifts () =
+  expect_no_errors
+    {|
+    enum E { X = 2 }
+    constant a = 4 << E.X
+    constant b = E.X >> 1
+    constant c = 1 << 255
+    constant d = -1 >> 255
+  |};
+  List.iter
+    (fun (e, substr) -> expect_error ~substr ("constant c = " ^ e))
+    [
+      ("[0][1 + 2 >> 1]", "array index 1 is out of bounds");
+      ("[0][64 >> 2 >> 1]", "array index 8 is out of bounds");
+      ("[0][3 << 2]", "array index 12 is out of bounds");
+      ("[0][-8 >> 1]", "array index -4 is negative");
+      ("[0][-7 >> 1]", "array index -4 is negative");
+      ("2 << -1", "invalid shift amount");
+      ("2 >> 256", "invalid shift amount");
+      ("1.5 << 2", "F64 is not an integer or enum type");
+      ("2 << 1.5", "F64 is not an integer or enum type");
+      ("true >> 1", "bool is not an integer or enum type");
+      ({|"x" << 2|}, "string is not an integer or enum type");
+      ("[1, 2] << 2", "[2] Integer is not an integer or enum type");
+    ]
+
 let test_parenthesised_expr () = expect_no_errors {| constant a = (1 + 2) * 3 |}
 
 let test_neighbour_module () =
@@ -186,6 +215,7 @@ let suite =
       Alcotest.test_case "undefined_in_expression" `Quick
         test_undefined_in_expression;
       Alcotest.test_case "binary_ops" `Quick test_binary_ops;
+      Alcotest.test_case "shifts" `Quick test_shifts;
       Alcotest.test_case "parenthesised_expr" `Quick test_parenthesised_expr;
       Alcotest.test_case "neighbour_module" `Quick test_neighbour_module;
       Alcotest.test_case "enum_constant_value" `Quick test_enum_constant_value;

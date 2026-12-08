@@ -229,6 +229,19 @@ let test_binops () =
   let u = Ast.Unop (Ast.Minus, n (Ast.Binop (int "1", Ast.Add, int "2"))) in
   Alcotest.(check string) "unary" "-(1 + 2)" (Fmt.str "%a" Print.pp_expr u)
 
+(* Shifts bind less tightly than the other binary operators. *)
+let test_shifts () =
+  check_print
+    ~expected:
+      "constant a = 1 + 2 << 3 * 4\n\n\
+       constant b = (1 << 2) + 3\n\n\
+       constant c = 1 << (2 >> 3)\n\n\
+       constant d = 1 << 2 >> -3\n"
+    "constant a = 1 + 2 << 3 * 4\n\
+     constant b = (1 << 2) + 3\n\
+     constant c = 1 << (2 >> 3)\n\
+     constant d = 1<<2>>-3"
+
 let test_negative () =
   check_print ~expected:"constant n = -1\n\ndictionary constant m = -0x10\n"
     "constant n = -1; dictionary constant m = -0x10"
@@ -483,6 +496,7 @@ let suite =
       Alcotest.test_case "includes" `Quick test_includes;
       Alcotest.test_case "packets" `Quick test_packets;
       Alcotest.test_case "binops" `Quick test_binops;
+      Alcotest.test_case "shifts" `Quick test_shifts;
       Alcotest.test_case "negative" `Quick test_negative;
       Alcotest.test_case "component" `Quick test_component;
       Alcotest.test_case "misc" `Quick test_misc;

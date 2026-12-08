@@ -37,7 +37,6 @@ let run_sh =
 
 (* ── Expected failures ────────────────────────────────────────────── *)
 
-let shift = "numeric shift operators not parsed"
 let implements = "topology implements clause not parsed"
 let framework = "framework definition rules not checked"
 let size_store = "implied use of FwSizeStoreType not checked"
@@ -57,14 +56,6 @@ let elsewhere = "error reported at another line"
 let expected_failures =
   [
     (* ofpp cannot parse the input *)
-    ("numeric_shift/shift_amount_too_large_error", shift);
-    ("numeric_shift/shift_boolean_value_error", shift);
-    ("numeric_shift/shift_float_amount_error", shift);
-    ("numeric_shift/shift_float_value_error", shift);
-    ("numeric_shift/shift_invalid_type_error", shift);
-    ("numeric_shift/shift_negative_amount_error", shift);
-    ("numeric_shift/shift_negative_rshift_error", shift);
-    ("numeric_shift/shift_ok", shift);
     ("spec_loc/system_ok", "location specifier of a system not parsed");
     ("spec_loc/system_path_error", "location specifier of a system not parsed");
     ("top_ports/implements", implements);
