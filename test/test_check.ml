@@ -118,6 +118,10 @@ let expected_error_patterns =
     ("record/missing_product_send_port.fpp", [ "no product send port" ]);
     ( "tlm_packets/not_deployment_topology.fpp",
       [ "only a deployment topology may specify a telemetry packet set" ] );
+    (* an absolute name skips the definition that shadows it *)
+    ("connection_direct/shadowed_instance_error.fpp", [ "port type mismatch" ]);
+    ("enum/default_shadowed_error.fpp", [ "enum default" ]);
+    ("state_machine/shadowed_state_error.fpp", [ "is not local" ]);
   ]
 
 (* ── Check runner ──────────────────────────────────────────────────── *)
