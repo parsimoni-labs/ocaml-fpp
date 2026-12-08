@@ -9,11 +9,11 @@ open Check_tu_env
 
 (* ── Component instance property helpers ──────────────────────────── *)
 
-let check_inst_requires ~scope (i : Ast.def_component_instance) kind_str field
-    field_name =
+let check_inst_requires ~scope ~loc (i : Ast.def_component_instance) kind_str
+    field field_name =
   if Option.is_none field then
     [
-      error ~sm_name:scope i.name.loc
+      error ~sm_name:scope loc
         (Fmt.str "%s component instance '%s' requires %s" kind_str i.name.data
            field_name);
     ]
@@ -30,12 +30,13 @@ let check_inst_forbids ~scope (i : Ast.def_component_instance) kind_str
       ]
   | None -> []
 
-let check_kind_props ~scope (i : Ast.def_component_instance)
+let check_kind_props ~scope ~loc (i : Ast.def_component_instance)
     (kind : Ast.component_kind) =
   match kind with
-  | Active -> check_inst_requires ~scope i "active" i.queue_size "queue size"
+  | Active ->
+      check_inst_requires ~scope ~loc i "active" i.queue_size "queue size"
   | Queued ->
-      check_inst_requires ~scope i "queued" i.queue_size "queue size"
+      check_inst_requires ~scope ~loc i "queued" i.queue_size "queue size"
       @ check_inst_forbids ~scope i "queued" i.stack_size "stack size"
       @ check_inst_forbids ~scope i "queued" i.priority "priority"
       @ check_inst_forbids ~scope i "queued" i.cpu "cpu"
@@ -72,20 +73,21 @@ let check_duplicate_init_phases ~scope tu_env init_specs =
   let seen = Hashtbl.create 4 in
   List.concat_map
     (fun ann ->
-      let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
+      let n = Ast.unannotate ann in
+      let si : Ast.spec_init = n.Ast.data in
       let v, d = eval_expr ~scope tu_env si.phase in
       let dup =
         match v with
-        | Int n -> (
-            match Hashtbl.find_opt seen n with
+        | Int phase -> (
+            match Hashtbl.find_opt seen phase with
             | Some (prev_loc : Ast.loc) ->
                 [
-                  error ~sm_name:scope si.phase.loc
-                    (Fmt.str "duplicate init phase %d (first at %a)" n
+                  error ~sm_name:scope n.loc
+                    (Fmt.str "duplicate init phase %d (first at %a)" phase
                        Ast.pp_loc prev_loc);
                 ]
             | None ->
-                Hashtbl.replace seen n si.phase.loc;
+                Hashtbl.replace seen phase n.loc;
                 [])
         | _ -> []
       in
@@ -116,7 +118,8 @@ let check_init_phase_validity ~scope tu_env init_specs =
 
 (* ── Component instance checks ─────────────────────────────────────── *)
 
-let check_component_instance ~scope tu_env (i : Ast.def_component_instance) =
+let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)
+    =
   let comp_diags =
     match component tu_env i.component with
     | None ->
@@ -125,7 +128,7 @@ let check_component_instance ~scope tu_env (i : Ast.def_component_instance) =
             (Fmt.str "undefined component '%s'"
                (Ast.string_of_qual_ident i.component.data));
         ]
-    | Some comp -> check_kind_props ~scope i comp.kind
+    | Some comp -> check_kind_props ~scope ~loc i comp.kind
   in
   let phase_diags = check_duplicate_init_phases ~scope tu_env i.init in
   let phase_nonneg = check_init_phase_validity ~scope tu_env i.init in
@@ -211,13 +214,13 @@ let check_instance_id_conflicts ~scope tu_env members =
 (* ── Topology checks ──────────────────────────────────────────────── *)
 
 (* A topology may contain a topology, but not a deployment topology. *)
-let check_not_deployment ~scope tu_env (qi : Ast.qual_ident Ast.node) =
+let check_not_deployment ~scope ~loc tu_env (qi : Ast.qual_ident Ast.node) =
   match resolve_symbol ~want:[ Instance; Topology ] tu_env qi.data with
   | Some (Topology, _) -> (
       match find tu_env (fun env -> env.topologies) qi.data with
       | Some (_, t) when t.deployment ->
           [
-            errorf ~sm_name:scope qi.loc
+            errorf ~sm_name:scope loc
               "invalid use of symbol '%s': use of deployment topology is not \
                allowed here"
               (Ast.string_of_qual_ident qi.data);
@@ -228,10 +231,11 @@ let check_not_deployment ~scope tu_env (qi : Ast.qual_ident Ast.node) =
 let check_member_refs ~scope tu_env members =
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Comp_instance ci -> (
           match check_symbol_as_instance ~scope tu_env ci.instance with
-          | [] -> check_not_deployment ~scope tu_env ci.instance
+          | [] -> check_not_deployment ~scope ~loc:n.loc tu_env ci.instance
           | diags -> diags)
       | Ast.Top_import qi -> check_symbol_as_topology ~scope tu_env qi
       | _ -> [])
@@ -241,18 +245,19 @@ let check_duplicate_topo_instances ~scope members =
   let seen = Hashtbl.create 8 in
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Comp_instance ci -> (
           let name = Ast.string_of_qual_ident ci.instance.data in
           match Hashtbl.find_opt seen name with
           | Some (prev_loc : Ast.loc) ->
               [
-                error ~sm_name:scope ci.instance.loc
+                error ~sm_name:scope n.loc
                   (Fmt.str "duplicate instance '%s' in topology (first at %a)"
                      name Ast.pp_loc prev_loc);
               ]
           | None ->
-              Hashtbl.replace seen name ci.instance.loc;
+              Hashtbl.replace seen name n.loc;
               [])
       | _ -> [])
     members
@@ -270,18 +275,19 @@ let check_duplicate_patterns ~scope members =
   let seen = Hashtbl.create 8 in
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Connection_graph (Pattern p) -> (
           let kind_str = string_of_pattern_kind p.pattern_kind in
           match Hashtbl.find_opt seen kind_str with
           | Some (prev_loc : Ast.loc) ->
               [
-                error ~sm_name:scope p.pattern_source.loc
+                error ~sm_name:scope n.loc
                   (Fmt.str "duplicate %s connection pattern (first at %a)"
                      kind_str Ast.pp_loc prev_loc);
               ]
           | None ->
-              Hashtbl.replace seen kind_str p.pattern_source.loc;
+              Hashtbl.replace seen kind_str n.loc;
               [])
       | _ -> [])
     members
@@ -290,18 +296,19 @@ let check_duplicate_topo_imports ~scope members =
   let seen = Hashtbl.create 8 in
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Top_import qi -> (
           let name = Ast.string_of_qual_ident qi.data in
           match Hashtbl.find_opt seen name with
           | Some (prev_loc : Ast.loc) ->
               [
-                error ~sm_name:scope qi.loc
+                error ~sm_name:scope n.loc
                   (Fmt.str "duplicate import of topology '%s' (first at %a)"
                      name Ast.pp_loc prev_loc);
               ]
           | None ->
-              Hashtbl.replace seen name qi.loc;
+              Hashtbl.replace seen name n.loc;
               [])
       | _ -> [])
     members
@@ -905,18 +912,19 @@ let check_duplicate_packet_set_names ~scope members =
   let seen = Hashtbl.create 4 in
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Tlm_packet_set ps -> (
           let name = ps.name.data in
           match Hashtbl.find_opt seen name with
           | Some (prev_loc : Ast.loc) ->
               [
-                errorf ~sm_name:scope ps.name.loc
+                errorf ~sm_name:scope n.loc
                   "duplicate telemetry packet set '%s' (first at %a)" name
                   Ast.pp_loc prev_loc;
               ]
           | None ->
-              Hashtbl.replace seen name ps.name.loc;
+              Hashtbl.replace seen name n.loc;
               [])
       | _ -> [])
     members
@@ -924,7 +932,7 @@ let check_duplicate_packet_set_names ~scope members =
 let split_channel_ref (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Qualified (q, name) ->
-      Some (Ast.string_of_qual_ident q.data, name.data, q.loc)
+      Some (Ast.string_of_qual_ident q.data, name, q.loc)
   | Ast.Unqualified _ | Ast.Absolute _ -> None
 
 let component_has_tlm_channel (comp : Ast.def_component) channel_name =
@@ -947,7 +955,7 @@ let check_channel_ref ~scope tu_env topo_instances
     (qi : Ast.qual_ident Ast.node) =
   match split_channel_ref qi with
   | None -> []
-  | Some (inst_name, channel_name, inst_loc) ->
+  | Some (inst_name, (channel : Ast.ident Ast.node), inst_loc) ->
       let in_topo =
         if not (Hashtbl.mem topo_instances inst_name) then
           [
@@ -960,11 +968,11 @@ let check_channel_ref ~scope tu_env topo_instances
         match resolve_instance_comp tu_env inst_name with
         | None -> []
         | Some comp ->
-            if not (component_has_tlm_channel comp channel_name) then
+            if not (component_has_tlm_channel comp channel.data) then
               [
-                errorf ~sm_name:scope qi.loc
+                errorf ~sm_name:scope channel.loc
                   "instance '%s' has no telemetry channel '%s'" inst_name
-                  channel_name;
+                  channel.data;
               ]
             else []
       in
@@ -974,18 +982,19 @@ let check_packet_dup_names ~scope members =
   let seen = Hashtbl.create 8 in
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Packet pkt -> (
           let name = pkt.name.data in
           match Hashtbl.find_opt seen name with
           | Some (prev_loc : Ast.loc) ->
               [
-                errorf ~sm_name:scope pkt.name.loc
+                errorf ~sm_name:scope n.loc
                   "duplicate packet name '%s' (first at %a)" name Ast.pp_loc
                   prev_loc;
               ]
           | None ->
-              Hashtbl.replace seen name pkt.name.loc;
+              Hashtbl.replace seen name n.loc;
               [])
       | _ -> [])
     members
@@ -995,7 +1004,8 @@ let check_packet_ids ~scope tu_env members =
   let next_implicit = ref 0 in
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let node = Ast.unannotate ann in
+      match node.Ast.data with
       | Ast.Packet pkt -> (
           match pkt.id with
           | Some id_expr ->
@@ -1008,19 +1018,19 @@ let check_packet_ids ~scope tu_env members =
                     match Hashtbl.find_opt seen_ids n with
                     | Some (prev_loc : Ast.loc) ->
                         [
-                          errorf ~sm_name:scope id_expr.loc
+                          errorf ~sm_name:scope node.loc
                             "duplicate packet ID %d (first at %a)" n Ast.pp_loc
                             prev_loc;
                         ]
                     | None ->
-                        Hashtbl.replace seen_ids n id_expr.loc;
+                        Hashtbl.replace seen_ids n node.loc;
                         [])
                 | _ -> []
               in
               nonneg @ dup
           | None -> (
               let implicit_id = !next_implicit in
-              let loc = pkt.name.loc in
+              let loc = node.loc in
               next_implicit := implicit_id + 1;
               match Hashtbl.find_opt seen_ids implicit_id with
               | Some (prev_loc : Ast.loc) ->
@@ -1085,7 +1095,7 @@ let collect_used_channels members =
 
 (* The coverage errors of a packet set are at the packet set, as in
    fpp-check. *)
-let check_used_and_omitted ~scope (ps : Ast.spec_tlm_packet_set) =
+let check_used_and_omitted ~scope ~loc (ps : Ast.spec_tlm_packet_set) =
   let used = collect_used_channels ps.members in
   List.concat_map
     (fun qi ->
@@ -1093,14 +1103,14 @@ let check_used_and_omitted ~scope (ps : Ast.spec_tlm_packet_set) =
       match Hashtbl.find_opt used key with
       | Some _ ->
           [
-            errorf ~sm_name:scope ps.name.loc
+            errorf ~sm_name:scope loc
               "channel '%s' is both used and omitted in packet set '%s'" key
               ps.name.data;
           ]
       | None -> [])
     ps.omit
 
-let check_channel_coverage ~scope tu_env topo_instances
+let check_channel_coverage ~scope ~loc tu_env topo_instances
     (ps : Ast.spec_tlm_packet_set) =
   let used = collect_used_channels ps.members in
   let omitted = Hashtbl.create 16 in
@@ -1119,7 +1129,7 @@ let check_channel_coverage ~scope tu_env topo_instances
               let key = inst_name ^ "." ^ ch in
               if (not (Hashtbl.mem used key)) && not (Hashtbl.mem omitted key)
               then
-                errorf ~sm_name:scope ps.name.loc
+                errorf ~sm_name:scope loc
                   "channel '%s' is neither used nor omitted in packet set '%s'"
                   key ps.name.data
                 :: acc
@@ -1127,29 +1137,30 @@ let check_channel_coverage ~scope tu_env topo_instances
             acc channels)
     topo_instances []
 
-let check_tlm_packet_set ~scope tu_env topo_instances
+let check_tlm_packet_set ~scope ~loc tu_env topo_instances
     (ps : Ast.spec_tlm_packet_set) =
   check_packet_dup_names ~scope ps.members
   @ check_packet_ids ~scope tu_env ps.members
   @ check_packet_groups ~scope tu_env ps.members
   @ check_packet_channels ~scope tu_env topo_instances ps.members
   @ List.concat_map (check_channel_ref ~scope tu_env topo_instances) ps.omit
-  @ check_used_and_omitted ~scope ps
-  @ check_channel_coverage ~scope tu_env topo_instances ps
+  @ check_used_and_omitted ~scope ~loc ps
+  @ check_channel_coverage ~scope ~loc tu_env topo_instances ps
 
 (* As fpp-check: the packets are those of the dictionary of a deployment. *)
 let check_tlm_packet_sets ~scope ~deployment tu_env topo_instances members =
   check_duplicate_packet_set_names ~scope members
   @ List.concat_map
       (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Tlm_packet_set ps when not deployment ->
+        let n = Ast.unannotate ann in
+        match n.Ast.data with
+        | Ast.Tlm_packet_set _ when not deployment ->
             [
-              error ~sm_name:scope ps.name.loc
+              error ~sm_name:scope n.loc
                 "only a deployment topology may specify a telemetry packet set";
             ]
         | Ast.Tlm_packet_set ps ->
-            check_tlm_packet_set ~scope tu_env topo_instances ps
+            check_tlm_packet_set ~scope ~loc:n.loc tu_env topo_instances ps
         | _ -> [])
       members
 (* ── Unconnected port detection ─────────────────────────────────────── *)
@@ -1498,21 +1509,22 @@ let check_one_system ~scope members =
   let rec systems members =
     List.concat_map
       (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Def_system (s : Ast.def_system) -> [ s.name ]
+        let n = Ast.unannotate ann in
+        match n.Ast.data with
+        | Ast.Def_system (s : Ast.def_system) -> [ (n.loc, s.name.data) ]
         | Ast.Def_module m -> systems m.members
         | _ -> [])
       members
   in
   match systems members with
   | [] -> []
-  | (first : Ast.ident Ast.node) :: rest ->
+  | (first, _) :: rest ->
       List.map
-        (fun (s : Ast.ident Ast.node) ->
-          errorf ~sm_name:scope s.loc
+        (fun (loc, name) ->
+          errorf ~sm_name:scope loc
             "duplicate system definition '%s': a model has at most one (first \
              defined at %a)"
-            s.data Ast.pp_loc first.loc)
+            name Ast.pp_loc first)
         rest
 
 (* ── Entry point ───────────────────────────────────────────────────── *)
@@ -1522,21 +1534,22 @@ let run ~scope ~unconnected ~sync_cycle tu_env members =
   let rec walk check ~scope ~path env members =
     List.concat_map
       (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
+        let n = Ast.unannotate ann in
+        match n.Ast.data with
         | Ast.Def_module m ->
             let name = m.name.data in
             walk check
               ~scope:(scope ^ "." ^ name)
               ~path:(path ^ name ^ ".")
               (enter_module env name) m.members
-        | def -> check ~scope ~path env def)
+        | def -> check ~scope ~path ~loc:n.loc env def)
       members
   in
-  let instance ~scope ~path:_ env = function
-    | Ast.Def_component_instance i -> check_component_instance ~scope env i
+  let instance ~scope ~path:_ ~loc env = function
+    | Ast.Def_component_instance i -> check_component_instance ~scope ~loc env i
     | _ -> []
   in
-  let topology ~scope ~path env = function
+  let topology ~scope ~path ~loc env = function
     | Ast.Def_topology t ->
         let name = t.name.data in
         check_topology
@@ -1547,7 +1560,7 @@ let run ~scope ~unconnected ~sync_cycle tu_env members =
         match find env (fun env -> env.topologies) qi.data with
         | Some (_, t) when not t.deployment ->
             [
-              errorf ~sm_name:scope qi.loc "'%s' is not a deployment topology"
+              errorf ~sm_name:scope loc "'%s' is not a deployment topology"
                 (Ast.string_of_qual_ident qi.data);
             ]
         | _ -> check_symbol_as_topology ~scope env qi)

@@ -400,20 +400,22 @@ and expand_parts ctx env error topo =
         if List.mem full_name ctx.expanding then None
         else
           Option.map
-            (fun (env, t) -> (qi.loc, expand ctx full_name env t))
+            (fun (env, t) -> expand ctx full_name env t)
             (definition ctx.root (fun env -> env.topologies) full_name)
     | _ -> None
   in
   let seen = Hashtbl.create 8 in
   List.filter_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Comp_instance { instance = qi; _ } | Ast.Top_import qi -> (
           match part qi with
-          | Some (loc, t) when Hashtbl.mem seen t.full_name ->
-              errorf error loc "duplicate instance '%s' in topology" t.full_name;
+          | Some t when Hashtbl.mem seen t.full_name ->
+              errorf error n.loc "duplicate instance '%s' in topology"
+                t.full_name;
               None
-          | Some (_, t) ->
+          | Some t ->
               Hashtbl.replace seen t.full_name ();
               Some t
           | None -> None)
