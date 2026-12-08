@@ -775,6 +775,27 @@ end = struct
     { state = State S1 }
 end|}
 
+(* A state machine that the checker rejects is not generated with
+   placeholders: one with no first state, one whose typed action has no
+   value. *)
+let test_unchecked_sm () =
+  let raises src =
+    match render src with
+    | text -> Alcotest.failf "generated:@.%s" text
+    | exception Invalid_argument _ -> ()
+  in
+  raises "state machine Empty { signal s }";
+  raises
+    {|
+    state machine Typed {
+      action a: U32
+      signal s
+      initial enter A
+      state A { on s enter B }
+      state B { entry do { a } }
+    }
+  |}
+
 (* ── Topology: default (unannotated) mode ────────────────────────── *)
 
 let test_simple_topology () =
@@ -1532,6 +1553,7 @@ let suite =
       (* State machines — edge cases *)
       Alcotest.test_case "external_sm" `Quick test_external_sm;
       Alcotest.test_case "catchall_pattern" `Quick test_catchall_pattern;
+      Alcotest.test_case "unchecked_sm" `Quick test_unchecked_sm;
       (* Topology — basic *)
       Alcotest.test_case "simple_topology" `Quick test_simple_topology;
       Alcotest.test_case "typed_port_topology" `Quick test_typed_port_topology;

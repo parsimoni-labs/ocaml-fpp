@@ -50,8 +50,8 @@ Door example (guards, actions, signals)
   >   signal open
   >   signal close
   >   initial enter Closed
-  >   state Closed { on open if locked enter Closed
-  >                  on open enter Opened }
+  >   state Closed { on open enter Unlocked }
+  >   choice Unlocked { if locked enter Closed else enter Opened }
   >   state Opened { on close do { lock } enter Closed }
   > }
   > EOF
@@ -91,15 +91,16 @@ Door example (guards, actions, signals)
   
     let state t = t.state
   
+    let enter_unlocked t =
+      if G.locked t.ctx then (
+        { t with state = State Closed })
+      else (
+        { t with state = State Opened })
+  
     let step t signal =
       match t.state, signal with
       | State Closed, Open ->
-          if G.locked t.ctx then begin
-          { t with state = State Closed }
-          end
-          else begin
-          { t with state = State Opened }
-          end
+          enter_unlocked t
       | State Closed, _ -> t
       | State Opened, Close ->
           A.lock t.ctx;
