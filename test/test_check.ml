@@ -38,7 +38,6 @@ let run_sh =
 (* ── Expected failures ────────────────────────────────────────────── *)
 
 let queue_size = "active instance with no queue size only warned about"
-let concat = "string concatenation not supported"
 let implicit_id = "duplicate implicit ID not detected"
 let prm_opcode = "param set and save opcodes not checked for duplicates"
 let prm_name = "clash with implied param SET or SAVE command not detected"
@@ -55,8 +54,6 @@ let expected_failures =
     (* ofpp accepts the input *)
     ("component_instance_def/active_no_queue_size", queue_size);
     ("component_instance_def/shadowed_error", queue_size);
-    ("expr/string_concat_error", concat);
-    ("expr/string_concat_ok", concat);
     ( "component_instance_def/conflicting_ids_record",
       "ID range of an instance ignores product record IDs" );
     ("expr/sizeof_not_displayable", "sizeof of a type of unknown size accepted");

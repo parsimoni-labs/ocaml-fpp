@@ -199,6 +199,28 @@ let test_array_common_type () =
       "[ { x = 1 }, { x = { y = 1 } } ]";
     ]
 
+(* ── Binary expressions ────────────────────────────────────────────── *)
+
+let test_string_concat () =
+  expect_no_errors {| constant s = "abc" + "cdef" + "g" |};
+  expect_error ~substr:"must be an array expression, got string"
+    {|
+    constant s = "a" + "b"
+    array A = [3] U32 default s
+  |};
+  expect_error ~substr:"invalid arithmetic operation on string type"
+    {| constant s = "a" - "b" |};
+  expect_error ~substr:"invalid arithmetic operation on string type"
+    {| constant s = "a" + 1 |}
+
+let test_binop_not_numeric () =
+  expect_error ~substr:"cannot convert a struct to a numeric or string type"
+    {| constant a = { x = 1 } + { x = 2 } |};
+  expect_error ~substr:"cannot convert an array to a numeric or string type"
+    {| constant a = [ 1, 2 ] + [ 3, 4 ] |};
+  expect_error ~substr:"cannot convert bool to a numeric or string type"
+    {| constant a = true + false |}
+
 let suite =
   ( "check_tu_env",
     [
@@ -227,4 +249,6 @@ let suite =
         test_component_qualified_alias_format;
       Alcotest.test_case "shadowed_qualifier" `Quick test_shadowed_qualifier;
       Alcotest.test_case "array_common_type" `Quick test_array_common_type;
+      Alcotest.test_case "string_concat" `Quick test_string_concat;
+      Alcotest.test_case "binop_not_numeric" `Quick test_binop_not_numeric;
     ] )
