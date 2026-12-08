@@ -1,9 +1,3 @@
-(** Expression and spec_loc validation for TU-level definitions.
-
-    Validates constant expressions, array/enum/struct defaults, and spec_loc
-    paths across the translation unit. This module is internal to the [fpp]
-    library. *)
-
 open Check_env
 open Check_tu_env
 

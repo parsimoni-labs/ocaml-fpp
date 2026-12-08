@@ -1,9 +1,3 @@
-(** F Prime framework definitions.
-
-    A type or constant definition whose qualified name is that of a framework
-    definition must follow the rule of that name, and each of its qualifiers
-    must be a module. This module is internal to the [fpp] library. *)
-
 open Check_env
 open Check_tu_env
 

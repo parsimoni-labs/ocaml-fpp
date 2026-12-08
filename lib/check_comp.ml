@@ -1,10 +1,3 @@
-(** Component member validation.
-
-    Validates all aspects of component definitions: port requirements, member
-    IDs, duplicate detection, type references, and special port constraints.
-    Also validates port definitions and interface definitions. This module is
-    internal to the [fpp] library. *)
-
 open Check_env
 open Check_tu_env
 

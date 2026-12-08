@@ -1,8 +1,3 @@
-(** FPP topology to F Prime Visual JSON.
-
-    Produces JSON files compatible with
-    {{:https://github.com/fprime-community/fprime-visual}fprime-visual}. *)
-
 module SSet = Set.Make (String)
 module J = Jsont.Json
 
@@ -162,7 +157,6 @@ let pp_json ppf (t : Topology.t) =
     List.filter (fun (n, _) -> SSet.mem n connected) (Topology.instances t)
   in
   let names = List.map fst instances in
-  (* Column assignments *)
   let layer_of = compute_layers names connections in
   let max_layer =
     List.fold_left
@@ -176,18 +170,15 @@ let pp_json ppf (t : Topology.t) =
       columns.(l) := !(columns.(l)) @ [ inst ])
     instances;
   let columns = Array.map (fun r -> !r) columns in
-  (* Instance positions *)
   let inst_pos = Hashtbl.create 16 in
   Array.iteri
     (fun ci col ->
       List.iteri (fun ii (n, _) -> Hashtbl.replace inst_pos n (ci, ii)) col)
     columns;
-  (* Port tables and connection tuples *)
   let in_order, out_order, numbers = port_tables connections in
   let conn_tuples =
     build_connection_tuples connections inst_pos in_order out_order
   in
-  (* Assemble JSON *)
   let column_json = build_columns_json columns in_order out_order numbers in
   let conn_json = build_connections_json conn_tuples in
   let json =

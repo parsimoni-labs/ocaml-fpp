@@ -1,4 +1,3 @@
-(** FPP Lexer. *)
 {
 open Parser
 
@@ -17,8 +16,8 @@ let string_token rule lexbuf =
   lexbuf.Lexing.lex_start_p <- start;
   STRING (Buffer.contents string_buf)
 
-(* Track whether a newline was crossed between tokens. The parser wrapper
-   turns it into an end-of-line token. *)
+(* Whether a newline separates the last two tokens. The parser wrapper in
+   [Fpp] turns it into an end-of-line token. *)
 let _saw_newline = ref false
 let saw_newline () = let v = !_saw_newline in _saw_newline := false; v
 let reset () = _saw_newline := false
@@ -80,7 +79,6 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
 let is_reserved s = Hashtbl.mem keywords s
 
 let lookup_ident s =
-  (* $identifier escapes keywords: $port is the identifier "port" *)
   if String.length s > 0 && s.[0] = '$' then
     IDENT (String.sub s 1 (String.length s - 1))
   else
@@ -157,5 +155,4 @@ and annotation_pre = parse
 and annotation_post = parse
   | white       { annotation_post lexbuf }
   | newline     { newline lexbuf; ANNOTATION_POST "" }
-  (* Post-annotations run to end of line - don't stop at delimiters *)
   | [^ '\n']* as s { ANNOTATION_POST (String.trim s) }

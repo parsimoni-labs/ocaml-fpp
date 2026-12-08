@@ -1,11 +1,6 @@
-(** Redefinition detection for TU-level definitions.
-
-    Detects duplicate declarations at each scope level: modules, components,
-    enums, structs. This module is internal to the [fpp] library. *)
-
 open Check_env
 
-(** The name spaces of a definition. The same name can be defined once in each.
+(* The name spaces of a definition. The same name can be defined once in each.
 *)
 let definition = function
   | Ast.Def_abs_type t -> Some (t.name, [ `Type ])
@@ -42,8 +37,8 @@ let redefinition id = function
   | `Type | `Value | `Port | `Interface | `Instance | `System ->
       Fmt.str "redefinition of symbol '%s'" id
 
-(** Names that [definitions] puts twice in the same space, at the members that
-    define them. *)
+(* Names that [definitions] puts twice in the same space, at the members that
+   define them. *)
 let duplicates ~scope definitions members =
   let seen = Hashtbl.create 16 in
   List.concat_map

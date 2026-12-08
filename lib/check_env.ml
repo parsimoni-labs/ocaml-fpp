@@ -1,5 +1,3 @@
-(** Shared types and utilities for state machine checks. *)
-
 module SMap = Map.Make (String)
 module SSet = Set.Make (String)
 

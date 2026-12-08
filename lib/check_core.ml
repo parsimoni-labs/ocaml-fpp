@@ -1,9 +1,3 @@
-(** Core error-level checks for state machines.
-
-    These checks detect semantic errors that must be fixed: name redefinition,
-    missing or duplicate initial transitions, undefined references, unreachable
-    states, choice cycles, type mismatches, and scope violations. *)
-
 open Check_env
 
 type name_kind = Action | Guard | Signal | State | Choice | Constant | Type
@@ -180,8 +174,8 @@ let verify_target ~sm_name env (qi : Ast.qual_ident Ast.node) =
 let indefinite_article word =
   match word.[0] with 'a' | 'e' | 'i' | 'o' | 'u' -> "an" | _ -> "a"
 
-(** Suggest what kind an undefined name actually is, if it exists in a different
-    namespace. *)
+(* The hint for an undefined [name] of kind [expected]: the other kind that
+   [name] has in [env], when there is exactly one. *)
 let hint_kind env name ~expected =
   let kinds =
     [
@@ -495,9 +489,9 @@ let undef_constant_refs ~sm_name env members =
       | _ -> [])
     members
 
-(** [resolve_type ~tu_env env tn] is [tn] with the type aliases followed,
-    stopping at a cycle: those of [env] for a name, those of the translation
-    unit [tu_env] for a qualified name. *)
+(* [resolve_type ~tu_env env tn] is [tn] with the type aliases followed,
+   stopping at a cycle: those of [env] for a name, those of the translation
+   unit [tu_env] for a qualified name. *)
 let resolve_type ~tu_env env (tn : Ast.type_name Ast.node) =
   let rec go visited (tn : Ast.type_name Ast.node) =
     match tn.data with
@@ -512,7 +506,6 @@ let resolve_type ~tu_env env (tn : Ast.type_name Ast.node) =
   in
   go [] tn
 
-(** Collect names of states and choices directly defined in a state. *)
 let state_local_names (st : Ast.def_state) =
   let names = Hashtbl.create 8 in
   List.iter
@@ -524,7 +517,6 @@ let state_local_names (st : Ast.def_state) =
     st.members;
   names
 
-(** Collect names of states and choices directly defined at SM top level. *)
 let sm_local_names members =
   let names = Hashtbl.create 16 in
   List.iter
@@ -536,7 +528,8 @@ let sm_local_names members =
     members;
   names
 
-(** Follow a choice chain and collect all terminal (non-choice) targets. *)
+(* The targets that [qi] reaches through choices, each with the qualified name
+   it resolves to. *)
 let rec terminal_targets names visited ~scope (qi : Ast.qual_ident Ast.node) =
   match target_node names ~scope qi with
   | Some (q, Choice _) when Hashtbl.mem visited q -> []
@@ -591,8 +584,8 @@ let validate_sm_initial_scope ~sm_name members =
       | _ -> [])
     members
 
-(** [state_scope ~scope st] is the scope of the members of [st], defined in
-    [scope]. *)
+(* [state_scope ~scope st] is the scope of the members of [st], defined in
+   [scope]. *)
 let state_scope ~scope (st : Ast.def_state) =
   if scope = "" then st.name.data else scope ^ "." ^ st.name.data
 
@@ -643,7 +636,7 @@ let equal_expr (a : Ast.expr Ast.node) (b : Ast.expr Ast.node) =
   | Ast.Literal a, Ast.Literal b -> a = b
   | _ -> true (* the values are not known here *)
 
-(** Equality up to source locations. *)
+(* Equality up to source locations. *)
 let equal_type_name (a : Ast.type_name) (b : Ast.type_name) =
   match (a, b) with
   | Ast.Qual a, Ast.Qual b ->
@@ -651,7 +644,7 @@ let equal_type_name (a : Ast.type_name) (b : Ast.type_name) =
   | Ast.String a, Ast.String b -> Option.equal equal_expr a b
   | _ -> a = b
 
-(** Numeric types that convert to each other by widening, and their width. *)
+(* Numeric types that convert to each other by widening, and their width. *)
 let numeric (tn : Ast.type_name) =
   match tn with
   | Int I8 -> Some (`Signed, 8)
@@ -669,8 +662,8 @@ let numeric (tn : Ast.type_name) =
 let resolve ~tu_env env (tn : Ast.type_name) =
   (resolve_type ~tu_env env (Ast.node Ast.dummy_loc tn)).data
 
-(** [same_type ~tu_env a b] is [true] if [a] and [b] name one type of the
-    translation unit [tu_env], whatever their spelling. *)
+(* [same_type ~tu_env a b] is [true] if [a] and [b] name one type of the
+   translation unit [tu_env], whatever their spelling. *)
 let same_type ~tu_env (a : Ast.type_name) (b : Ast.type_name) =
   let full_name (qi : Ast.qual_ident Ast.node) =
     match Check_tu_env.symbol ~want:[ Type ] tu_env qi.data with
@@ -681,7 +674,7 @@ let same_type ~tu_env (a : Ast.type_name) (b : Ast.type_name) =
   | Ast.Qual a, Ast.Qual b -> String.equal (full_name a) (full_name b)
   | _ -> equal_type_name a b
 
-(** Whether a value of type [a] can be passed where [b] is expected. *)
+(* Whether a value of type [a] can be passed where [b] is expected. *)
 let converts ~tu_env env a b =
   equal_type_name a b
   ||
@@ -695,13 +688,13 @@ let converts ~tu_env env a b =
       | Some (ka, wa), Some (kb, wb) -> ka = kb && wa <= wb
       | _ -> false)
 
-(** The type of the data that reaches a choice. *)
+(* The type of the data that reaches a choice. *)
 type incoming = Untyped | Typed of Ast.type_name
 
-(** [join_incoming ~tu_env env ~clash previous incoming] is the type of a choice
-    that [incoming] reaches, and that [previous] reached before. [clash a b] is
-    called when the types [a] and [b] cannot be joined, and the result is then
-    [a]. *)
+(* [join_incoming ~tu_env env ~clash previous incoming] is the type of a choice
+   that [incoming] reaches, and that [previous] reached before. [clash a b] is
+   called when the types [a] and [b] cannot be joined, and the result is then
+   [a]. *)
 let join_incoming ~tu_env env ~clash previous incoming =
   match (previous, incoming) with
   | None, t -> t
@@ -719,9 +712,9 @@ let equal_incoming previous joined =
   | Some (Typed a), Typed b -> equal_type_name a b
   | _ -> false
 
-(** Type of each choice that is reached, by qualified name, and the pairs of
-    types that cannot be joined. One transition without data is enough to make a
-    choice untyped. *)
+(* Type of each choice that is reached, by qualified name, and the pairs of
+   types that cannot be joined. One transition without data is enough to make a
+   choice untyped. *)
 let choice_types ~tu_env env names members =
   let types : (string, incoming) Hashtbl.t = Hashtbl.create 16 in
   let clashes = ref [] in
@@ -766,7 +759,6 @@ let choice_types ~tu_env env names members =
     members;
   (types, List.rev !clashes)
 
-(** Check typed actions in an untyped or typed context. *)
 let verify_action_type ~sm_name ~tu_env env ~context_type
     (actions : Ast.ident Ast.node list) =
   List.concat_map
@@ -795,7 +787,6 @@ let verify_action_type ~sm_name ~tu_env env ~context_type
       | _ -> [])
     actions
 
-(** Check typed guard in a context. *)
 let verify_guard_type ~sm_name ~tu_env env ~context_type
     (guard_opt : Ast.ident Ast.node option) =
   match guard_opt with
@@ -823,8 +814,8 @@ let verify_guard_type ~sm_name ~tu_env env ~context_type
                 ])
       | _ -> [])
 
-(** [choice_type names types ~scope c] is the type of the data that reaches the
-    choice [c], defined in [scope], if it is typed. *)
+(* [choice_type names types ~scope c] is the type of the data that reaches the
+   choice [c], defined in [scope], if it is typed. *)
 let choice_type names types ~scope (c : Ast.def_choice) =
   match resolve_name names ~scope c.name.data with
   | Some (name, _) -> (

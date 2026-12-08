@@ -1,5 +1,3 @@
-(** FPP source printer. *)
-
 open Ast
 
 (* Lines are laid out by hand: [ind] is the indentation of the current line and
@@ -13,8 +11,6 @@ let nl ind ppf () =
 let blank ind ppf () =
   Fmt.string ppf "\n";
   nl ind ppf ()
-
-(* {1 Lexical elements} *)
 
 let pp_ident ppf x =
   if Lexer.is_reserved x then Fmt.pf ppf "$%s" x else Fmt.string ppf x
@@ -56,8 +52,6 @@ let pp_string_literal ppf s =
   end
 
 let sl ppf s = pp_string_literal ppf s.data
-
-(* {1 Expressions} *)
 
 let binop_prec = function
   | Lshift | Rshift -> 1
@@ -144,8 +138,6 @@ and pp_type_name ppf : type_name -> unit = function
 
 and ty ppf t = pp_type_name ppf t.data
 
-(* {1 Clauses} *)
-
 (* [clause kw pp] prints [ kw x] for [Some x] and nothing for [None]. *)
 let clause kw pp ppf = function
   | None -> ()
@@ -162,8 +154,6 @@ let queue_full ppf q =
 let qf ppf = function None -> () | Some q -> Fmt.pf ppf " %a" queue_full q
 let priority = clause "priority" pp_expr_node
 let dictionary ppf d = if d then Fmt.string ppf "dictionary "
-
-(* {1 Annotations and blocks} *)
 
 let pre_annotation ppf a =
   if a = "" then Fmt.string ppf "@" else Fmt.pf ppf "@@ %s" a
@@ -228,8 +218,6 @@ let formal_params =
         (match p.kind with Value -> "" | Ref -> "ref ")
         id p.name ty p.type_)
 
-(* {1 Type definitions} *)
-
 let abs_type ppf (d : def_abs_type) = Fmt.pf ppf "type %a" id d.name
 
 let alias_type ppf (d : def_alias_type) =
@@ -268,8 +256,6 @@ let def_enum ind ppf (d : def_enum) =
     (items constant ind) d.constants
     (clause "default" pp_expr_node)
     d.default
-
-(* {1 Ports} *)
 
 let def_port ind ppf (d : def_port) =
   Fmt.pf ppf "port %a%a%a" id d.name (formal_params ind) d.params
@@ -311,8 +297,6 @@ let port_instance ppf : spec_port_instance -> unit = function
         | Some Guarded -> "guarded "
         | Some Sync -> "sync ")
         (special_kind s.kind) id s.name priority s.priority qf s.queue_full
-
-(* {1 State machines} *)
 
 let actions ppf = function
   | [] -> Fmt.string ppf "{ }"
@@ -374,8 +358,6 @@ let def_state_machine ind ppf (d : def_state_machine) =
       Fmt.pf ppf "state machine %a %a" id d.name
         (members state_machine_member ind)
         ms
-
-(* {1 Components} *)
 
 let severity : event_severity -> string = function
   | Activity_high -> "activity high"
@@ -475,8 +457,6 @@ let def_component ind ppf (c : def_component) =
     (members component_member_node ind)
     c.members
 
-(* {1 Component instances} *)
-
 let def_component_instance ind ppf (i : def_component_instance) =
   let init _ ppf (s : spec_init node) =
     Fmt.pf ppf "phase %a %a" pp_expr_node s.data.phase sl s.data.code
@@ -493,8 +473,6 @@ let def_component_instance ind ppf (i : def_component_instance) =
   match i.init with
   | [] -> ()
   | inits -> Fmt.pf ppf " %a" (items init ind) inits
-
-(* {1 Topologies} *)
 
 let port_instance_id ppf (p : port_instance_id node) =
   Fmt.pf ppf "%a.%a" qi p.data.component id p.data.port
@@ -563,8 +541,6 @@ let def_topology ind ppf (t : def_topology) =
     t.implements
     (members topology_member_node ind)
     t.members
-
-(* {1 Modules} *)
 
 let loc_kind : loc_spec_kind -> string = function
   | Component -> "component"
@@ -638,8 +614,6 @@ let rec module_member_node ind ppf (m : module_member node) =
       match e.members with
       | None -> ()
       | Some ms -> Fmt.pf ppf " %a" (members module_member_node ind) ms)
-
-(* {1 Entry points} *)
 
 let pp_module_member ppf m = annotated module_member_node 0 ppf m
 let pp_component_member ppf m = annotated component_member_node 0 ppf m

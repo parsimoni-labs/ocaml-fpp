@@ -1,12 +1,3 @@
-(** State machine to Graphviz DOT rendering.
-
-    Produces DOT digraphs from FPP state machine definitions. Graphviz DOT gives
-    first-class edge labels, self-loop support, [subgraph cluster_*] containers,
-    and HTML table labels for structured state annotations.
-
-    Node IDs are quoted to preserve dot-separated paths (e.g. ["P.A"]). Edges
-    are collected during node emission and emitted at the top level. *)
-
 module SSet = Set.Make (String)
 
 let node_id prefix name = match prefix with "" -> name | p -> p ^ "." ^ name
@@ -101,8 +92,8 @@ let actions_of_transition (tr : Ast.spec_state_transition) =
 let actions_of_trans_expr (te : Ast.transition_expr) =
   List.map (fun (a : Ast.ident Ast.node) -> a.data) te.actions
 
-(** Build a unified HTML edge label. Components are omitted when empty. The
-    signal is bold; all parts appear on a single line: [<b>x</b> [ y ] / z]. *)
+(* Build a unified HTML edge label. Components are omitted when empty. The
+   signal is bold; all parts appear on a single line: [<b>x</b> [ y ] / z]. *)
 let edge_label signal guard actions =
   let parts =
     (match signal with "" -> [] | s -> [ "<b>" ^ escape_html s ^ "</b>" ])
@@ -176,7 +167,7 @@ let state_annotations (st : Ast.def_state) =
   in
   entry @ exit_
 
-(** Build an HTML table label for a state with entry/exit actions. *)
+(* Build an HTML table label for a state with entry/exit actions. *)
 let html_state_label name extras =
   let buf = Buffer.create 128 in
   let ppf = Fmt.with_buffer buf in

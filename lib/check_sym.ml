@@ -1,9 +1,3 @@
-(** Symbol kind validation and dependency cycle detection.
-
-    Checks that referenced symbols have the expected kind (type, constant,
-    component, etc.) and detects definition cycles. This module is internal to
-    the [fpp] library. *)
-
 open Check_env
 open Check_tu_env
 

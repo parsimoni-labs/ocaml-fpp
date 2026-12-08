@@ -1,10 +1,3 @@
-(** Translation-unit-level semantic checks.
-
-    Runs checks across the full translation unit: redefinitions, symbol kind
-    validation, dependency cycles, expression evaluation, framework definitions,
-    component member validation, and instance/topology checks. This module is
-    internal to the [fpp] library. *)
-
 let run ~unconnected ~sync_cycle tu_env members =
   let scope = "<tu>" in
   let redefs = Check_redef.run ~scope members in

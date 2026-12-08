@@ -1,11 +1,3 @@
-(** Implied uses of framework definitions.
-
-    A string type name uses the type [FwSizeStoreType], and the constant
-    [FW_FIXED_LENGTH_STRING_SIZE] when it has no size; a special port instance
-    uses the [Fw] port of its kind. These uses name definitions from the top of
-    the model, wherever they occur. This module is internal to the [fpp]
-    library. *)
-
 open Check_env
 open Check_tu_env
 

@@ -1,9 +1,3 @@
-(** Component instance and topology validation.
-
-    Validates component instances (property requirements by component kind),
-    instance ID conflicts, and topology members (imports, connection patterns,
-    instance references). This module is internal to the [fpp] library. *)
-
 open Check_env
 open Check_tu_env
 
@@ -139,10 +133,10 @@ let instance_max_id ~scope tu_env (i : Ast.def_component_instance) =
       in
       Check_comp.max_id eval comp.members
 
-(** [id_range_conflicts ~scope prev (i, bi, max_i)] is an error for each
-    instance of [prev] whose ID range contains the base ID [bi] of [i] or, when
-    there is none, whose base ID is in the ID range of [i], from [bi] to
-    [bi + max_i]. *)
+(* [id_range_conflicts ~scope prev (i, bi, max_i)] is an error for each
+   instance of [prev] whose ID range contains the base ID [bi] of [i] or, when
+   there is none, whose base ID is in the ID range of [i], from [bi] to
+   [bi + max_i]. *)
 let id_range_conflicts ~scope prev ((i : Ast.def_component_instance), bi, max_i)
     =
   let in_range b = function
@@ -308,8 +302,8 @@ let resolve_instance_comp tu_env name =
   | Some i -> component tu_env i.component
   | None -> None
 
-(** [count_ports_of_type ?dir comp t] is the number of general ports of [comp]
-    of type [t], in direction [dir] if given. *)
+(* [count_ports_of_type ?dir comp t] is the number of general ports of [comp]
+   of type [t], in direction [dir] if given. *)
 let count_ports_of_type ?dir (comp : Ast.def_component) port_type_name =
   let dir_ok (g : Ast.port_instance_general) =
     match (dir, g.kind) with
@@ -1147,10 +1141,10 @@ let check_tlm_packet_sets ~scope ~deployment tu_env topo_instances members =
         | _ -> [])
       members
 
-(** As fpp-check [-u]: the ports with a direction of the instances
-    [topo_instances] of a topology that no connection of [members], direct or
-    from a pattern, goes from or to, by their qualified names, with the location
-    of their instance. *)
+(* As fpp-check [-u]: the ports with a direction of the instances
+   [topo_instances] of a topology that no connection of [members], direct or
+   from a pattern, goes from or to, by their qualified names, with the location
+   of their instance. *)
 let unconnected_ports tu_env topo_instances members =
   let connected = Hashtbl.create 32 in
   List.iter
@@ -1380,8 +1374,8 @@ let check_instance_arg ctx tu_env ~scope ~name ~interface instance =
             name port problem)
         (unimplemented tu_env interface ports)
 
-(** Run a check on all the members of a topology, without what it already says
-    on one of the parts. *)
+(* Run a check on all the members of a topology, without what it already says
+   on one of the parts. *)
 let whole_topology (x : Topology.t) check =
   let run (x : Topology.t) =
     check x.env (collect_topo_instances x.members) x.members
