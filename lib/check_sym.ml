@@ -137,113 +137,93 @@ let rec check_symbol_kinds ~scope ~root_env tu_env members =
 
 (* ── Dependency cycle detection ────────────────────────────────────── *)
 
-let rec expr_to_qual_name (e : Ast.expr Ast.node) =
-  match e.data with
-  | Ast.Ident id | Ast.Absolute_ident id -> Some id.data
-  | Ast.Dot (inner, field) -> (
-      match expr_to_qual_name inner with
-      | Some prefix -> Some (prefix ^ "." ^ field.data)
-      | None -> None)
-  | _ -> None
+(* The uses of [tn] and [e]: the name group of each one and its name. *)
+let type_uses (tn : Ast.type_name Ast.node) =
+  match tn.data with Ast.Qual qi -> [ (Type, qi.data) ] | _ -> []
 
-let rec expr_refs (e : Ast.expr Ast.node) =
+let rec expr_uses (e : Ast.expr Ast.node) =
   match e.data with
-  | Ast.Ident id | Ast.Absolute_ident id -> [ id.data ]
+  | Ast.Ident _ | Ast.Absolute_ident _ | Ast.Dot _ -> (
+      match Ast.qual_ident_of_expr e with
+      | Some qi -> [ (Constant, qi) ]
+      | None -> (
+          match e.data with Ast.Dot (inner, _) -> expr_uses inner | _ -> []))
   | Ast.Literal _ -> []
-  | Ast.Paren inner -> expr_refs inner
-  | Ast.Sizeof { data = Qual qi; _ } -> [ Ast.string_of_qual_ident qi.data ]
-  | Ast.Sizeof _ -> []
-  | Ast.Unop (_, inner) -> expr_refs inner
-  | Ast.Binop (l, _, r) -> expr_refs l @ expr_refs r
-  | Ast.Array es -> List.concat_map expr_refs es
+  | Ast.Paren inner | Ast.Unop (_, inner) -> expr_uses inner
+  | Ast.Sizeof tn -> type_uses tn
+  | Ast.Binop (l, _, r) | Ast.Subscript (l, r) -> expr_uses l @ expr_uses r
+  | Ast.Array es -> List.concat_map expr_uses es
   | Ast.Struct ms ->
       List.concat_map
-        (fun (m : Ast.struct_member Ast.node) -> expr_refs m.data.value)
+        (fun (m : Ast.struct_member Ast.node) -> expr_uses m.data.value)
         ms
-  | Ast.Dot _ -> (
-      match expr_to_qual_name e with Some name -> [ name ] | None -> [])
-  | Ast.Subscript (e1, e2) -> expr_refs e1 @ expr_refs e2
 
-let type_name_ref (tn : Ast.type_name Ast.node) =
-  match tn.data with
-  | Ast.Qual qi -> Some (Ast.string_of_qual_ident qi.data)
+(* The definition of [module_member] [n], keyed by its name group and its
+   qualified name, and the definitions that its uses resolve to in [env]. *)
+let def_deps ~path env (n : Ast.module_member Ast.node) =
+  let def kind (id : Ast.ident Ast.node) uses =
+    let dep (kind, qi) =
+      match symbol ~want:[ kind ] env qi with
+      | Some s when s.kind = kind -> Some (kind, s.full_name)
+      | _ -> None
+    in
+    Some ((kind, path ^ id.data), id.loc, List.filter_map dep uses)
+  in
+  match n.Ast.data with
+  | Ast.Def_constant c -> def Constant c.name (expr_uses c.value)
+  | Ast.Def_alias_type t -> def Type t.name (type_uses t.type_)
+  | Ast.Def_array a -> def Type a.name (type_uses a.elt_type)
+  | Ast.Def_struct s ->
+      def Type s.name
+        (List.concat_map
+           (fun ann ->
+             let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
+             type_uses m.type_)
+           s.members)
+  | Ast.Def_enum e ->
+      let rep = match e.type_ with Some t -> type_uses t | None -> [] in
+      def Type e.name
+        (rep
+        @ List.concat_map
+            (fun ann ->
+              let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
+              match c.value with Some e -> expr_uses e | None -> [])
+            e.constants)
   | _ -> None
 
-let register_def_deps ~prefix graph locs (n : Ast.module_member Ast.node) =
-  let qname s = if prefix = "" then s else prefix ^ "." ^ s in
-  match n.Ast.data with
-  | Ast.Def_constant c ->
-      let name = qname c.name.data in
-      Hashtbl.replace locs name c.name.loc;
-      Hashtbl.replace graph name (expr_refs c.value)
-  | Ast.Def_alias_type t ->
-      let name = qname t.name.data in
-      Hashtbl.replace locs name t.name.loc;
-      let deps =
-        match type_name_ref t.type_ with Some r -> [ r ] | None -> []
-      in
-      Hashtbl.replace graph name deps
-  | Ast.Def_array a ->
-      let name = qname a.name.data in
-      Hashtbl.replace locs name a.name.loc;
-      let deps =
-        match type_name_ref a.elt_type with Some r -> [ r ] | None -> []
-      in
-      Hashtbl.replace graph name deps
-  | Ast.Def_struct s ->
-      let name = qname s.name.data in
-      Hashtbl.replace locs name s.name.loc;
-      let deps =
-        List.filter_map
-          (fun ann ->
-            let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
-            type_name_ref m.type_)
-          s.members
-      in
-      Hashtbl.replace graph name deps
-  | Ast.Def_enum e ->
-      let name = qname e.name.data in
-      Hashtbl.replace locs name e.name.loc;
-      let type_deps =
-        match e.type_ with
-        | Some t -> ( match type_name_ref t with Some r -> [ r ] | None -> [])
-        | None -> []
-      in
-      let const_deps =
-        List.concat_map
-          (fun ann ->
-            let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-            match c.value with Some e -> expr_refs e | None -> [])
-          e.constants
-      in
-      Hashtbl.replace graph name (type_deps @ const_deps)
-  | _ -> ()
-
-let build_dep_graph members =
+(* The definitions of the scopes of [members], in [env], and their uses. *)
+let build_dep_graph env members =
   let graph = Hashtbl.create 32 in
   let locs = Hashtbl.create 32 in
-  let rec walk ~prefix members =
+  let rec walk ~path env members =
     List.iter
       (fun ann ->
         let n = Ast.unannotate ann in
+        let scope (id : Ast.ident Ast.node) members =
+          walk ~path:(path ^ id.data ^ ".") (enter_module env id.data) members
+        in
         match n.Ast.data with
-        | Ast.Def_module m ->
-            let p =
-              if prefix = "" then m.name.data else prefix ^ "." ^ m.name.data
-            in
-            walk ~prefix:p m.members
-        | _ -> register_def_deps ~prefix graph locs n)
+        | Ast.Def_module m -> scope m.name m.members
+        | Ast.Def_component c -> scope c.name (defs component_def c.members)
+        | Ast.Def_state_machine ({ members = Some ms; _ } as sm) ->
+            scope sm.name (defs state_machine_def ms)
+        | _ -> (
+            match def_deps ~path env n with
+            | Some (key, loc, deps) ->
+                Hashtbl.replace locs key loc;
+                Hashtbl.replace graph key deps
+            | None -> ()))
       members
   in
-  walk ~prefix:"" members;
+  walk ~path:"" env members;
   (graph, locs)
 
-let check_cycles ~scope members =
-  let graph, locs = build_dep_graph members in
+let check_cycles ~scope env members =
+  let graph, locs = build_dep_graph env members in
   let visited = Hashtbl.create 32 in
   let in_stack = Hashtbl.create 32 in
   let diags = ref [] in
-  let rec dfs node =
+  let rec dfs ((_, name) as node) =
     if Hashtbl.mem in_stack node then
       let loc =
         match Hashtbl.find_opt locs node with
@@ -252,7 +232,7 @@ let check_cycles ~scope members =
       in
       diags :=
         error ~sm_name:scope loc
-          (Fmt.str "definition '%s' is part of a dependency cycle" node)
+          (Fmt.str "definition '%s' is part of a dependency cycle" name)
         :: !diags
     else if not (Hashtbl.mem visited node) then (
       Hashtbl.replace visited node true;
@@ -270,5 +250,5 @@ let check_cycles ~scope members =
 
 let run ~scope tu_env members =
   let sym_kinds = check_symbol_kinds ~scope ~root_env:tu_env tu_env members in
-  let cycles = check_cycles ~scope members in
+  let cycles = check_cycles ~scope tu_env members in
   sym_kinds @ cycles

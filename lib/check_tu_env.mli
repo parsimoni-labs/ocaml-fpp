@@ -59,9 +59,19 @@ val overlay_env : parent:tu_env -> child:tu_env -> tu_env
 (** [overlay_env ~parent ~child] merges [child]'s bindings on top of [parent],
     so that unqualified lookups find module-local names first. *)
 
+val defs :
+  ('a -> Ast.module_member option) ->
+  'a Ast.node Ast.annotated list ->
+  Ast.module_member Ast.node Ast.annotated list
+(** [defs def members] is the definitions that [def] finds in [members]. *)
+
 val component_def : Ast.component_member -> Ast.module_member option
 (** [component_def m] is the definition [m] of a component scope, as a module
     member, if [m] is one. *)
+
+val state_machine_def : Ast.state_machine_member -> Ast.module_member option
+(** [state_machine_def m] is the definition [m] of a state machine scope, as a
+    module member, if [m] is one. *)
 
 val enter_module : tu_env -> string -> tu_env
 (** [enter_module env name] is the environment inside module [name] of [env], on
