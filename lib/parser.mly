@@ -827,7 +827,7 @@ spec_loc:
   LOCATE k = loc_spec_kind n = qual_ident_node AT s = STRING
   { { kind = k;
       name = n;
-      path = node $startpos s } }
+      path = node $startpos(s) s } }
 
 (* ========== Module Templates ========== *)
 
