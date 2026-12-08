@@ -863,11 +863,14 @@ let check_in_topology ~scope topo_instances (qi : Ast.qual_ident Ast.node) =
     [ errorf ~sm_name:scope qi.loc "instance '%s' not in topology" name ]
   else []
 
+(* The instances that the connections and the ports of [members] name are in
+   the topology. *)
 let check_connection_instance_refs ~scope topo_instances members =
   let check = check_in_topology ~scope topo_instances in
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      match ((Ast.unannotate ann).Ast.data : Ast.topology_member) with
+      | Port p -> check p.port.data.component
       | Ast.Connection_graph (Pattern p) ->
           check p.pattern_source @ List.concat_map check p.pattern_targets
       | Ast.Connection_graph (Direct d) ->

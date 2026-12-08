@@ -187,7 +187,8 @@ let interface_instance env (qi : Ast.qual_ident Ast.node) =
   symbol ~want:[ Instance; Topology ] env qi.data
 
 (** [port_of_topology ctx error ~inner loc name port] is the instance port that
-    the port [port] of the topology [name] stands for. [inner] is the names of
+    the port [port] of the topology [name] stands for, if its instance is in
+    that topology: the topology reports it otherwise. [inner] is the names of
     the topologies and instances in scope. *)
 let port_of_topology ctx error ~inner loc name port =
   match Hashtbl.find_opt ctx.expanded name with
@@ -204,8 +205,14 @@ let port_of_topology ctx error ~inner loc name port =
             | _ -> None)
           t.own
       in
+      let member (p : Ast.port_instance_id) =
+        List.mem_assoc
+          (Ast.string_of_qual_ident p.component.data)
+          (instance_names t.members)
+      in
       match alias with
-      | Some _ -> alias
+      | Some p when member p -> alias
+      | Some _ -> None
       | None ->
           errorf error loc "'%s' is not a port of topology '%s'" port name;
           None)
