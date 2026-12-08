@@ -191,7 +191,7 @@ priority_clause: PRIORITY e = expr_node { e }
 opcode_clause: OPCODE e = expr_node { e }
 default_clause: DEFAULT e = expr_node { e }
 id_clause: ID e = expr_node { e }
-format_clause: FORMAT s = STRING { node $startpos s }
+format_clause: FORMAT s = STRING { node $startpos(s) s }
 
 queue_full:
   | ASSERT { Assert }
@@ -526,7 +526,7 @@ def_array:
 
 format_clause_opt:
   | { None }
-  | FORMAT s = STRING { Some (node $startpos s) }
+  | FORMAT s = STRING { Some (node $startpos(s) s) }
 
 struct_type_member:
   n = ident COLON sz = option(array_size) t = type_name_node fmt = format_clause_opt
