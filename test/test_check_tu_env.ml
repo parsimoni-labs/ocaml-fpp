@@ -221,6 +221,30 @@ let test_binop_not_numeric () =
   expect_error ~substr:"cannot convert bool to a numeric or string type"
     {| constant a = true + false |}
 
+(* ── Sizeof expressions ────────────────────────────────────────────── *)
+
+let test_sizeof_displayable () =
+  expect_no_errors
+    {|
+    array A = [3] U16
+    type B = A
+    struct S { x: B, y: bool }
+    constant c = sizeof(S) + sizeof(U32)
+  |};
+  expect_error ~substr:"size of type 'T' is not known"
+    {|
+    type T
+    constant c = sizeof(T)
+  |};
+  expect_error ~substr:"size of type 'S' is not known"
+    {|
+    type T
+    type U = T
+    array A = [2] U
+    struct S { x: A }
+    constant c = sizeof(S)
+  |}
+
 let suite =
   ( "check_tu_env",
     [
@@ -251,4 +275,5 @@ let suite =
       Alcotest.test_case "array_common_type" `Quick test_array_common_type;
       Alcotest.test_case "string_concat" `Quick test_string_concat;
       Alcotest.test_case "binop_not_numeric" `Quick test_binop_not_numeric;
+      Alcotest.test_case "sizeof_displayable" `Quick test_sizeof_displayable;
     ] )

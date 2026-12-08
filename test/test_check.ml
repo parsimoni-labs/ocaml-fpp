@@ -56,7 +56,6 @@ let expected_failures =
     ("component_instance_def/shadowed_error", queue_size);
     ( "component_instance_def/conflicting_ids_record",
       "ID range of an instance ignores product record IDs" );
-    ("expr/sizeof_not_displayable", "sizeof of a type of unknown size accepted");
     ("state_machine/redef/state_enum", "implied State enum not a symbol");
     ( "template/constant_param_array_promote_bad_subscript",
       "subscript of a promoted array not range-checked" );
