@@ -160,45 +160,46 @@ let config ~warning_spec ~error_spec =
   let c = apply_warning_spec default warning_spec in
   apply_error_spec c error_spec
 
+type scope = Check_env.scope
+
 type diagnostic = Check_env.diagnostic = {
   severity : [ `Error | `Warning ];
   loc : Ast.loc;
-  sm_name : string;
+  scope : scope;
   msg : string;
 }
 
+let state_machine_of = Check_env.state_machine_of
 let pp_diagnostic = Check_env.pp_diagnostic
 
 let run_analysis config analysis f =
   Check_env.run_analysis (level_of config analysis) f
 
-(* The errors about the whole of [sm] are at [loc]. *)
-let state_machine_in ~tu_env ~loc config (sm : Ast.def_state_machine) =
-  let sm_name = sm.name.data in
-  match sm.members with
+(* The errors about the whole of [def], whose scope is [sm], are at [loc]. *)
+let state_machine_in ~sm ~tu_env ~loc config (def : Ast.def_state_machine) =
+  match def.members with
   | None -> []
   | Some members ->
       let env = Check_env.build_sm_env members in
-      let core = Check_core.run ~sm_name ~sm_loc:loc ~tu_env env members in
+      let core = Check_core.run ~sm ~sm_loc:loc ~tu_env env members in
       let coverage =
         run_analysis config Coverage (fun () ->
-            Check_warn.signal_coverage ~sm_name env members)
+            Check_warn.signal_coverage ~sm env members)
       in
       let live =
-        run_analysis config Liveness (fun () ->
-            Check_warn.liveness ~sm_name members)
+        run_analysis config Liveness (fun () -> Check_warn.liveness ~sm members)
       in
       let unused =
         run_analysis config Unused (fun () ->
-            Check_warn.unused_declarations ~sm_name env members)
+            Check_warn.unused_declarations ~sm env members)
       in
       let shadow =
         run_analysis config Shadowing (fun () ->
-            Check_warn.transition_shadowing ~sm_name members)
+            Check_warn.transition_shadowing ~sm members)
       in
       let dead =
         run_analysis config Deadlock (fun () ->
-            Check_warn.deadlock_states ~sm_name env members)
+            Check_warn.deadlock_states ~sm env members)
       in
       core @ coverage @ live @ unused @ shadow @ dead
 
@@ -241,13 +242,14 @@ let model tu =
    its scope. *)
 let state_machines ~keep config tu_env (tu : Ast.translation_unit) =
   Check_tu_env.in_scopes
-    (fun ~scope:_ ~path:_ tu_env (n : Ast.module_member Ast.node) ->
+    (fun ~scope tu_env (n : Ast.module_member Ast.node) ->
       match n.data with
-      | Ast.Def_state_machine sm when keep sm ->
-          let tu_env = Check_tu_env.enter_module tu_env sm.name.data in
-          state_machine_in ~tu_env ~loc:n.loc config sm
+      | Ast.Def_state_machine def when keep def ->
+          let sm = scope @ [ (`State_machine, def.name.data) ] in
+          let tu_env = Check_tu_env.enter_module tu_env def.name.data in
+          state_machine_in ~sm ~tu_env ~loc:n.loc config def
       | _ -> [])
-    ~scope:"" tu_env tu.tu_members
+    ~scope:[] tu_env tu.tu_members
 
 let state_machine config tu name =
   let tu, _, _, tu_env = model tu in
@@ -269,7 +271,7 @@ let run config (tu : Ast.translation_unit) =
       arguments
   in
   let implied =
-    Check_implied.run ~scope:"<tu>" tu_env ~type_args tu.Ast.tu_members
+    Check_implied.run ~scope:[] tu_env ~type_args tu.Ast.tu_members
   in
   let tu_diags =
     Check_tu.run ~unconnected:config.unconnected ~sync_cycle:config.sync_cycle

@@ -24,12 +24,13 @@
     This module is internal to the [fpp] library. *)
 
 val run :
-  sm_name:string ->
+  sm:Check_env.scope ->
   sm_loc:Ast.loc ->
   tu_env:Check_tu_env.tu_env ->
   Check_env.env ->
   Ast.state_machine_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
-(** [run ~sm_name ~sm_loc ~tu_env env members] is the errors of the state
-    machine body [members] in the name environment [env], grouped by check. Its
-    type names resolve in [tu_env], the scope of the state machine. *)
+(** [run ~sm ~sm_loc ~tu_env env members] is the errors of the state machine
+    body [members], whose scope is [sm], in the name environment [env], grouped
+    by check. Its type names resolve in [tu_env], the scope of the state
+    machine. *)

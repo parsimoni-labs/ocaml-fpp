@@ -56,8 +56,7 @@ let duplicates ~scope definitions members =
           match previous with
           | Some (space, (prev : Ast.loc)) ->
               Some
-                (errorf ~sm_name:scope n.Ast.loc
-                   "%s (previous definition at %a)"
+                (errorf ~scope n.Ast.loc "%s (previous definition at %a)"
                    (redefinition id.data space)
                    Ast.pp_loc prev)
           | None ->
@@ -77,7 +76,7 @@ let check_enum_constant_redefs ~scope (e : Ast.def_enum) =
       match Hashtbl.find_opt seen name with
       | Some (prev_loc : Ast.loc) ->
           diags :=
-            error ~sm_name:scope loc
+            error ~scope loc
               (Fmt.str "redefinition of symbol '%s' (previous definition at %a)"
                  name Ast.pp_loc prev_loc)
             :: !diags
@@ -96,7 +95,7 @@ let check_struct_member_redefs ~scope (s : Ast.def_struct) =
       match Hashtbl.find_opt seen name with
       | Some (prev_loc : Ast.loc) ->
           diags :=
-            error ~sm_name:scope loc
+            error ~scope loc
               (Fmt.str "duplicate struct member '%s' (first defined at %a)" name
                  Ast.pp_loc prev_loc)
             :: !diags
@@ -157,10 +156,10 @@ let rec check_redefinitions ~scope members =
         let n = Ast.unannotate ann in
         match n.Ast.data with
         | Ast.Def_module m ->
-            let scope = scope ^ "." ^ m.name.data in
+            let scope = scope @ [ (`Module, m.name.data) ] in
             check_redefinitions ~scope m.members
         | Ast.Def_component c ->
-            let scope = scope ^ "." ^ c.name.data in
+            let scope = scope @ [ (`Component, c.name.data) ] in
             check_component_member_redefs ~scope c
         | Ast.Def_enum e -> check_enum_constant_redefs ~scope e
         | Ast.Def_struct s -> check_struct_member_redefs ~scope s

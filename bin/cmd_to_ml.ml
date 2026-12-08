@@ -148,7 +148,11 @@ let sm_errors tu ~sm_name ~topologies =
     in
     List.filter
       (fun (d : Fpp.Check.diagnostic) ->
-        d.severity = `Error && List.mem d.sm_name names)
+        d.severity = `Error
+        &&
+        match Fpp.Check.state_machine_of d with
+        | Some sm -> List.mem sm names
+        | None -> false)
       (Fpp.Check.run config tu)
 
 let run ~output ~sm_name ~target ~topologies files =

@@ -1,8 +1,7 @@
 open Check_env
 open Check_tu_env
 
-let check_constant_exprs ~scope ~path:_ tu_env (n : Ast.module_member Ast.node)
-    =
+let check_constant_exprs ~scope tu_env (n : Ast.module_member Ast.node) =
   let default e =
     check_expr ~scope tu_env e @ check_struct_expr_dupes ~scope e
   in
@@ -22,7 +21,7 @@ let check_constant_exprs ~scope ~path:_ tu_env (n : Ast.module_member Ast.node)
 
 (* The names that the definition [n] uses, but the default of an enum, which
    {!check_enum_default} checks. *)
-let check_uses ~scope ~path:_ tu_env (n : Ast.module_member Ast.node) =
+let check_uses ~scope tu_env (n : Ast.module_member Ast.node) =
   let names = check_names ~scope tu_env in
   let sizes = check_size_names ~scope tu_env in
   match n.data with
@@ -108,7 +107,7 @@ let check_path ~scope (def : Ast.loc) (sl : Ast.spec_loc) =
   let actual = Ast.tu_loc def in
   if specified sl <> Path.normalize actual.file then
     [
-      error ~sm_name:scope sl.path.loc
+      error ~scope sl.path.loc
         (Fmt.str
            "location path '%s' does not name the file of the definition at %a"
            sl.path.data Ast.pp_loc actual);
@@ -147,23 +146,22 @@ let located : Ast.loc_spec_kind -> Ast.loc_spec_kind = function
   | Dictionary_constant -> Constant
   | kind -> kind
 
-(* As in the spec, a location specifier in the module [path] names a
+(* As in the spec, a location specifier in the module [scope] names a
    definition of that module, of its kind: its name is not resolved in the
    enclosing modules. The specifiers of a name agree on its path and on
    whether it is a dictionary definition, which [seen] checks against the
    first one; the definition, if this translation unit holds it, is checked at
    the first one, against [flags] for a dictionary definition. *)
-let check_spec_loc ~scope ~seen ~flags ~path ~root ~loc tu_env
-    (sl : Ast.spec_loc) =
+let check_spec_loc ~scope ~seen ~flags ~root ~loc tu_env (sl : Ast.spec_loc) =
   let name = Ast.string_of_qual_ident sl.name.data in
-  let qi = in_module path sl.name in
+  let qi = in_module (List.map snd scope) sl.name in
   let key = (located sl.kind, Ast.string_of_qual_ident qi) in
-  let misuse fmt = [ error ~sm_name:scope loc (Fmt.str fmt name) ] in
+  let misuse fmt = [ error ~scope loc (Fmt.str fmt name) ] in
   match Hashtbl.find_opt seen key with
   | Some (first : Ast.spec_loc) ->
       if specified first <> specified sl then
         [
-          error ~sm_name:scope sl.path.loc
+          error ~scope sl.path.loc
             (Fmt.str "inconsistent location path '%s' (also located at '%s')"
                sl.path.data first.path.data);
         ]
@@ -219,24 +217,23 @@ let check_spec_loc ~scope ~seen ~flags ~path ~root ~loc tu_env
 let check_spec_locs ~scope tu_env root =
   let seen = Hashtbl.create 16 in
   let flags = module_dictionary_flags root in
-  let rec go ~scope ~path tu_env members =
+  let rec go ~scope tu_env members =
     List.concat_map
       (fun ann ->
         let n = Ast.unannotate ann in
         match n.Ast.data with
         | Ast.Spec_loc sl ->
-            check_spec_loc ~scope ~seen ~flags ~path ~root ~loc:n.loc tu_env sl
+            check_spec_loc ~scope ~seen ~flags ~root ~loc:n.loc tu_env sl
         | Ast.Def_module m ->
             go
-              ~scope:(scope ^ "." ^ m.name.data)
-              ~path:(path @ [ m.name.data ])
+              ~scope:(scope @ [ (`Module, m.name.data) ])
               (enter_module tu_env m.name.data)
               m.members
-        | Ast.Def_module_template t -> go ~scope ~path tu_env t.members
+        | Ast.Def_module_template t -> go ~scope tu_env t.members
         | _ -> [])
       members
   in
-  go ~scope ~path:[] tu_env root
+  go ~scope tu_env root
 
 let check_type_string_size ~scope tu_env (type_node : Ast.type_name Ast.node) =
   match type_node.data with
@@ -246,14 +243,11 @@ let check_type_string_size ~scope tu_env (type_node : Ast.type_name Ast.node) =
       @
       match v with
       | Int n when n < 0 ->
-          [ error ~sm_name:scope sz.loc "string size must be non-negative" ]
+          [ error ~scope sz.loc "string size must be non-negative" ]
       | Int n when n > 0x7FFFFFFF ->
-          [ error ~sm_name:scope sz.loc "string size too large" ]
+          [ error ~scope sz.loc "string size too large" ]
       | String _ ->
-          [
-            error ~sm_name:scope sz.loc
-              "string size must be a numeric expression";
-          ]
+          [ error ~scope sz.loc "string size must be a numeric expression" ]
       | _ -> [])
   | _ -> []
 
@@ -274,7 +268,7 @@ let check_array_default ~scope tu_env (a : Ast.def_array) size_val =
         match dv with
         | String _ when not elt_is_string ->
             [
-              error ~sm_name:scope def.loc
+              error ~scope def.loc
                 (Fmt.str
                    "array '%s' default must be an array expression, got string"
                    a.name.data);
@@ -287,7 +281,7 @@ let check_array_default ~scope tu_env (a : Ast.def_array) size_val =
             let actual = List.length elts in
             if actual <> expected_size then
               [
-                error ~sm_name:scope def.loc
+                error ~scope def.loc
                   (Fmt.str
                      "array default has %d element%s but declared size is %d"
                      actual
@@ -310,11 +304,11 @@ let check_array_def ~scope tu_env (a : Ast.def_array) =
   | Int n when n <= 0 ->
       add
         [
-          error ~sm_name:scope a.size.loc
+          error ~scope a.size.loc
             (Fmt.str "array size must be positive (got %d)" n);
         ]
   | Int n when n > 0x7FFFFFFF ->
-      add [ error ~sm_name:scope a.size.loc "array size too large" ]
+      add [ error ~scope a.size.loc "array size too large" ]
   | _ -> ());
   add (check_type_string_size ~scope tu_env a.elt_type);
   add (check_format_against_type ~scope tu_env a.format a.elt_type);
@@ -331,7 +325,7 @@ let check_enum_constant_types ~scope tu_env (e : Ast.def_enum) =
           match v with
           | String _ | Bool _ ->
               [
-                error ~sm_name:scope expr.loc
+                error ~scope expr.loc
                   (Fmt.str "enum constant '%s' value must be numeric"
                      c.name.data);
               ]
@@ -365,7 +359,7 @@ let check_enum_duplicate_values ~scope tu_env (e : Ast.def_enum) =
           match Hashtbl.find_opt values n with
           | Some prev_name ->
               diags :=
-                error ~sm_name:scope c.name.loc
+                error ~scope c.name.loc
                   (Fmt.str "enum constant '%s' has same value %d as '%s'"
                      c.name.data n prev_name)
                 :: !diags
@@ -380,11 +374,7 @@ let check_enum_mixed_values ~scope ~loc (e : Ast.def_enum) =
     Option.is_some c.value
   in
   if List.exists explicit e.constants && not (List.for_all explicit e.constants)
-  then
-    [
-      error ~sm_name:scope loc
-        "enum constants must be all explicit or all implied";
-    ]
+  then [ error ~scope loc "enum constants must be all explicit or all implied" ]
   else []
 
 (* The type of the value [v], as fpp-check spells it. *)
@@ -407,7 +397,7 @@ let check_enum_default ~scope tu_env (e : Ast.def_enum) =
   match e.default with
   | None -> []
   | Some d -> (
-      let err fmt = Fmt.kstr (fun m -> [ error ~sm_name:scope d.loc m ]) fmt in
+      let err fmt = Fmt.kstr (fun m -> [ error ~scope d.loc m ]) fmt in
       match ((strip d).data, fst (eval_typed ~scope tu_env d)) with
       | Ast.Ident id, _ when enum_has_constant e id.data -> []
       | _, Enum { at; _ } when at = e.name.loc -> []
@@ -428,10 +418,7 @@ let check_enum_default ~scope tu_env (e : Ast.def_enum) =
 let check_enum_def ~scope ~loc tu_env (e : Ast.def_enum) =
   let empty =
     if e.constants = [] then
-      [
-        error ~sm_name:scope loc
-          (Fmt.str "enum '%s' has no constants" e.name.data);
-      ]
+      [ error ~scope loc (Fmt.str "enum '%s' has no constants" e.name.data) ]
     else []
   in
   let rep_type =
@@ -440,7 +427,7 @@ let check_enum_def ~scope ~loc tu_env (e : Ast.def_enum) =
         if not (is_integer_type t.data) then
           if not (is_integer_type_resolved tu_env t) then
             [
-              error ~sm_name:scope t.loc
+              error ~scope t.loc
                 (Fmt.str "enum rep type must be an integer type");
             ]
           else []
@@ -463,12 +450,12 @@ let check_struct_mem_size ~scope tu_env (m : Ast.struct_type_member) =
       match v with
       | Int n when n <= 0 ->
           [
-            error ~sm_name:scope sz.loc
+            error ~scope sz.loc
               (Fmt.str "struct member array size must be positive (got %d)" n);
           ]
       | String _ ->
           [
-            error ~sm_name:scope sz.loc
+            error ~scope sz.loc
               "struct member array size must be a numeric expression";
           ]
       | _ -> [])
@@ -503,7 +490,7 @@ let check_struct_def ~scope tu_env (s : Ast.def_struct) =
               (fun (m : Ast.struct_member Ast.node) ->
                 if not (List.mem m.data.name.data known) then
                   [
-                    error ~sm_name:scope e.loc
+                    error ~scope e.loc
                       (Fmt.str "unknown member '%s' in struct '%s' default"
                          m.data.name.data s.name.data);
                   ]
@@ -519,7 +506,7 @@ let check_struct_def ~scope tu_env (s : Ast.def_struct) =
   in
   member_diags @ default_diags @ conversion_diags
 
-let check_definitions ~scope ~path:_ tu_env (n : Ast.module_member Ast.node) =
+let check_definitions ~scope tu_env (n : Ast.module_member Ast.node) =
   match n.data with
   | Ast.Def_alias_type t -> check_type_string_size ~scope tu_env t.type_
   | Ast.Def_array a -> check_array_def ~scope tu_env a
@@ -527,15 +514,14 @@ let check_definitions ~scope ~path:_ tu_env (n : Ast.module_member Ast.node) =
   | Ast.Def_struct s -> check_struct_def ~scope tu_env s
   | _ -> []
 
-let check_dictionary_defs ~scope ~path:_ tu_env (n : Ast.module_member Ast.node)
-    =
+let check_dictionary_defs ~scope tu_env (n : Ast.module_member Ast.node) =
   let not_displayable (tn : Ast.type_name Ast.node) =
     not (displayable tu_env tn.data)
   in
   match n.data with
   | Ast.Def_array a when a.dictionary && not_displayable a.elt_type ->
       [
-        error ~sm_name:scope n.loc
+        error ~scope n.loc
           (Fmt.str "dictionary array '%s' element type is not displayable"
              a.name.data);
       ]
@@ -545,7 +531,7 @@ let check_dictionary_defs ~scope ~path:_ tu_env (n : Ast.module_member Ast.node)
           let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
           if not_displayable m.type_ then
             Some
-              (error ~sm_name:scope n.loc
+              (error ~scope n.loc
                  (Fmt.str
                     "dictionary struct '%s' member '%s' type is not displayable"
                     s.name.data m.name.data))
@@ -553,7 +539,7 @@ let check_dictionary_defs ~scope ~path:_ tu_env (n : Ast.module_member Ast.node)
         s.members
   | Ast.Def_alias_type t when t.dictionary && not_displayable t.type_ ->
       [
-        error ~sm_name:scope n.loc
+        error ~scope n.loc
           (Fmt.str "dictionary type '%s' aliases a non-displayable type"
              t.name.data);
       ]
@@ -561,7 +547,7 @@ let check_dictionary_defs ~scope ~path:_ tu_env (n : Ast.module_member Ast.node)
       match fst (eval_expr ~scope tu_env c.value) with
       | Array _ | Struct _ ->
           [
-            error ~sm_name:scope n.loc
+            error ~scope n.loc
               (Fmt.str
                  "dictionary constant '%s' must have a numeric, Boolean, \
                   string or enum type"

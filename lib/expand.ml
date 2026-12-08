@@ -732,7 +732,8 @@ let rec value full ~listed ~seen path (e : expr node) =
           absolute full at (value full ~listed ~seen:(p :: seen) at c.value)
       | _ -> e)
 
-let scope_name path = String.concat "." ("<tu>" :: path)
+(* The scope of the module [path], for diagnostics. *)
+let diagnostic_scope path = List.map (fun m -> (`Module, m)) path
 
 let param_kind : template_param -> _ = function
   | Constant_param p -> ("constant", p.name)
@@ -759,8 +760,7 @@ let check_args ~scope loc (t : def_module_template) args =
   let n = List.length t.params and m = List.length args in
   if n <> m then
     [
-      Check_env.errorf ~sm_name:scope loc
-        "expected %d template argument%s, got %d" n
+      Check_env.errorf ~scope loc "expected %d template argument%s, got %d" n
         (if n = 1 then "" else "s")
         m;
     ]
@@ -772,7 +772,7 @@ let check_args ~scope loc (t : def_module_template) args =
            if kind = arg_kind a.data then []
            else
              [
-               Check_env.errorf ~sm_name:scope a.loc
+               Check_env.errorf ~scope a.loc
                  "invalid argument for template parameter '%s': expected a %s \
                   argument, got a %s argument"
                  name.data kind (arg_kind a.data);
@@ -787,7 +787,7 @@ let rec forbidden ~scope context ms =
   List.concat_map
     (fun (_, (m : module_member node), _) ->
       let err fmt =
-        Fmt.kstr (fun msg -> [ errorf ~sm_name:scope m.loc "%s" msg ]) fmt
+        Fmt.kstr (fun msg -> [ errorf ~scope m.loc "%s" msg ]) fmt
       in
       let inside =
         match context with
@@ -817,8 +817,7 @@ let rec forbidden ~scope context ms =
 let check_params full ~scope ~at (t : def_module_template) =
   let undefined what (q : qual_ident node) =
     [
-      errorf ~sm_name:scope q.loc "undefined %s '%s'" what
-        (string_of_qual_ident q.data);
+      errorf ~scope q.loc "undefined %s '%s'" what (string_of_qual_ident q.data);
     ]
   in
   List.concat_map
@@ -845,7 +844,7 @@ let rec templates path ms =
     ms
 
 let check_template full (at, (t : def_module_template)) =
-  let scope = scope_name at in
+  let scope = diagnostic_scope at in
   forbidden ~scope `Template t.members @ check_params full ~scope ~at t
 
 (* The names of the ports of the interface [i], defined at [path]. *)
@@ -873,7 +872,7 @@ let rec check_param_ports ~scope local params inner ms =
         | Some ((iface : qual_ident node), ports)
           when not (List.mem pid.data.port.data ports) ->
             [
-              errorf ~sm_name:scope pid.data.port.loc
+              errorf ~scope pid.data.port.loc
                 "'%s' is not a port instance of interface '%s'"
                 pid.data.port.data
                 (string_of_qual_ident iface.data);
@@ -923,7 +922,7 @@ let check_param_names ~scope local pairs =
           match List.assoc_opt (g, name.data) seen with
           | Some (first : loc) ->
               [
-                errorf ~sm_name:scope (arg_loc a.data)
+                errorf ~scope (arg_loc a.data)
                   "redefinition of symbol '%s' (previous definition at %a)"
                   name.data Ast.pp_loc first;
               ]
@@ -933,7 +932,7 @@ let check_param_names ~scope local pairs =
           match entry local g name.data with
           | Some e ->
               [
-                errorf ~sm_name:scope p.loc
+                errorf ~scope p.loc
                   "template parameter '%s' conflicts with a definition in the \
                    template body (at %a)"
                   name.data Ast.pp_loc e.loc;
@@ -967,13 +966,13 @@ type pending = {
 
 type argument =
   | Constant of {
-      scope : string;
+      scope : Check_env.scope;
       name : string;
       type_ : type_name node;
       value : expr node;
     }
   | Instance of {
-      scope : string;
+      scope : Check_env.scope;
       name : string;
       interface : qual_ident node;
       instance : qual_ident node;
@@ -983,7 +982,7 @@ type argument =
 (* The checks of an expansion [p] once the model [full] is known, and the
    arguments that are checked once it is expanded. *)
 let check_expansion full p =
-  let scope = scope_name p.site in
+  let scope = diagnostic_scope p.site in
   let local = module_scope p.members in
   let instance_params =
     List.filter_map
@@ -1060,7 +1059,7 @@ let rec list_constants listed ms =
    member list, and [report] its errors. *)
 let splice source queue listed report path (m : module_member node)
     (e : spec_template_expand) =
-  let scope = scope_name path in
+  let scope = diagnostic_scope path in
   Option.iter (fun ms -> report (forbidden ~scope `Expansion ms)) e.members;
   match resolve_qi source path Template e.template.data with
   | Some (p, { def = Template_def t; _ }) -> (
@@ -1091,7 +1090,7 @@ let splice source queue listed report path (m : module_member node)
       Queue.add None queue;
       report
         [
-          errorf ~sm_name:scope e.template.loc "undefined template '%s'"
+          errorf ~scope e.template.loc "undefined template '%s'"
             (string_of_qual_ident e.template.data);
         ];
       []

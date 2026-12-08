@@ -12,41 +12,50 @@ module SSet : Set.S with type elt = string
 
 (** {1:diagnostics Diagnostics}
 
-    A diagnostic has a severity, a source location, a scope and a message. The
-    scope is the state machine the diagnostic is about or, for a definition
-    check, its module scope (["<tu>"] at top level). *)
+    A diagnostic has a severity, a source location, a scope and a message. *)
+
+type scope =
+  ([ `Module | `Component | `State_machine | `Topology ] * string) list
+(** The type for scopes: the kind and the name of each module, component, state
+    machine or topology that encloses a definition, outermost first. The top
+    level is [[]]. *)
 
 type diagnostic = {
   severity : [ `Error | `Warning ];
   loc : Ast.loc;
-  sm_name : string;
+  scope : scope;  (** The scope that the diagnostic is in. *)
   msg : string;
 }
 
+val state_machine_of : diagnostic -> string option
+(** [state_machine_of d] is the name of the state machine that [d] is in, if
+    any. *)
+
 val pp_diagnostic : diagnostic Fmt.t
 (** [pp_diagnostic] formats a diagnostic as
-    [location: severity in SM 'sm_name': msg], the location as {!Ast.pp_loc}
-    formats it. *)
+    [location: severity in SM 'name': msg] in a state machine [name], and as
+    [location: severity: msg] elsewhere, the location as {!Ast.pp_loc} formats
+    it. *)
 
-val error : sm_name:string -> Ast.loc -> string -> diagnostic
-(** [error ~sm_name loc msg] is an error diagnostic. *)
+val error : scope:scope -> Ast.loc -> string -> diagnostic
+(** [error ~scope loc msg] is an error diagnostic. *)
 
 val errorf :
-  sm_name:string ->
+  scope:scope ->
   Ast.loc ->
   ('a, Format.formatter, unit, diagnostic) format4 ->
   'a
-(** [errorf ~sm_name loc fmt] is [error ~sm_name loc (Fmt.str fmt ...)]. *)
+(** [errorf ~scope loc fmt] is [error ~scope loc (Fmt.str fmt ...)]. *)
 
-val warning : sm_name:string -> Ast.loc -> string -> diagnostic
-(** [warning ~sm_name loc msg] is a warning diagnostic. *)
+val warning : scope:scope -> Ast.loc -> string -> diagnostic
+(** [warning ~scope loc msg] is a warning diagnostic. *)
 
 val warningf :
-  sm_name:string ->
+  scope:scope ->
   Ast.loc ->
   ('a, Format.formatter, unit, diagnostic) format4 ->
   'a
-(** [warningf ~sm_name loc fmt] is [warning ~sm_name loc (Fmt.str fmt ...)]. *)
+(** [warningf ~scope loc fmt] is [warning ~scope loc (Fmt.str fmt ...)]. *)
 
 (** {1:levels Severity levels} *)
 

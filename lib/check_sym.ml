@@ -11,13 +11,13 @@ let check_as_constant ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   | Some (Constant, _) -> []
   | Some (Type, _) ->
       [
-        error ~sm_name:scope qi.loc
+        error ~scope qi.loc
           (Fmt.str "'%s' is a type, not a constant"
              (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
-        error ~sm_name:scope qi.loc
+        error ~scope qi.loc
           (Fmt.str "'%s' is %s %s, not a constant"
              (Ast.string_of_qual_ident qi.data)
              (article kind)
@@ -30,7 +30,7 @@ let check_as_component ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   | Some (Component, _) -> []
   | Some (kind, _) ->
       [
-        error ~sm_name:scope qi.loc
+        error ~scope qi.loc
           (Fmt.str "'%s' is %s %s, not a component"
              (Ast.string_of_qual_ident qi.data)
              (article kind)
@@ -88,7 +88,7 @@ let rec check_expr_symbol_kinds ~scope tu_env (e : Ast.expr Ast.node) =
 
 (* The specifiers of a component are checked in its scope, and its definitions
    as those of any scope. *)
-let check_symbol_kinds ~scope ~path:_ tu_env (n : Ast.module_member Ast.node) =
+let check_symbol_kinds ~scope tu_env (n : Ast.module_member Ast.node) =
   match n.data with
   | ( Ast.Def_alias_type _ | Ast.Def_array _ | Ast.Def_enum _ | Ast.Def_struct _
     | Ast.Def_port _ ) as d ->
@@ -96,7 +96,7 @@ let check_symbol_kinds ~scope ~path:_ tu_env (n : Ast.module_member Ast.node) =
   | Ast.Def_constant c -> check_expr_symbol_kinds ~scope tu_env c.value
   | Ast.Def_component_instance i -> check_as_component ~scope tu_env i.component
   | Ast.Def_component c ->
-      let scope = scope ^ "." ^ c.name.data in
+      let scope = scope @ [ (`Component, c.name.data) ] in
       let inside = enter_module tu_env c.name.data in
       List.concat_map
         (fun ann ->
@@ -154,9 +154,9 @@ let dep env (kind, qi) =
 (* The definitions of [module_member] [n], each keyed by its name group and its
    qualified name, with its location and the definitions that its uses resolve
    to in [env]. An enum defines its type and its constants. *)
-let def_deps ~path env (n : Ast.module_member Ast.node) =
+let def_deps ~scope env (n : Ast.module_member Ast.node) =
   let at loc kind name uses =
-    ((kind, qualified path name), loc, List.filter_map (dep env) uses)
+    ((kind, qualified scope name), loc, List.filter_map (dep env) uses)
   in
   let def kind (id : Ast.ident Ast.node) uses =
     [ at n.Ast.loc kind id.data uses ]
@@ -208,9 +208,7 @@ let def_deps ~path env (n : Ast.module_member Ast.node) =
 let build_dep_graph env members =
   let graph = Hashtbl.create 32 in
   let order = ref [] in
-  in_scopes
-    (fun ~scope:_ ~path env n -> def_deps ~path env n)
-    ~scope:"" env members
+  in_scopes def_deps ~scope:[] env members
   |> List.iter (fun (key, loc, deps) ->
       if not (Hashtbl.mem graph key) then order := key :: !order;
       Hashtbl.replace graph key (loc, deps));
@@ -229,7 +227,7 @@ let check_cycles ~scope env members =
     let loc, deps = Hashtbl.find graph node in
     if Hashtbl.mem in_stack node then
       diags :=
-        error ~sm_name:scope loc
+        error ~scope loc
           (Fmt.str "definition '%s' is part of a dependency cycle" name)
         :: !diags
     else if not (Hashtbl.mem visited node) then (

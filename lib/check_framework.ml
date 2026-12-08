@@ -78,7 +78,7 @@ let signed = function
 
 let check_type ~scope ~loc env name def rule =
   let fail what =
-    [ errorf ~sm_name:scope loc "framework type '%s' must be %s" name what ]
+    [ errorf ~scope loc "framework type '%s' must be %s" name what ]
   in
   let alias what ok =
     match def with
@@ -105,7 +105,7 @@ let constant_rule = function
 let check_constant ~scope ~loc env name (c : Ast.def_constant) rule =
   let invalid what n =
     [
-      errorf ~sm_name:scope c.value.loc
+      errorf ~scope c.value.loc
         "invalid %s %d: framework definition '%s' must be %s" what n name
         (constant_rule rule);
     ]
@@ -117,47 +117,52 @@ let check_constant ~scope ~loc env name (c : Ast.def_constant) rule =
   | (Int _ | Unknown), _ -> []
   | (Float _ | String _ | Bool _ | Enum _ | Array _ | Struct _), _ ->
       [
-        errorf ~sm_name:scope loc
-          "framework constant '%s' must have an integer type" name;
+        errorf ~scope loc "framework constant '%s' must have an integer type"
+          name;
       ]
 
 (* The error that the framework definition [name] at [loc] is inside a scope
-   of [path] that is not a module: the innermost one. *)
-let check_qualifiers ~scope ~loc ~path name =
+   of [scope] that is not a module: the innermost one. *)
+let check_qualifiers ~scope ~loc name =
   let outer, _ =
     List.fold_left
       (fun (outer, prefix) (kind, id) ->
         let prefix = prefix @ [ id ] in
-        ((if kind = Module then outer else Some (kind, prefix)), prefix))
-      (None, []) path
+        ((if kind = `Module then outer else Some (kind, prefix)), prefix))
+      (None, []) scope
   in
   match outer with
   | None -> []
   | Some (kind, prefix) ->
       [
-        errorf ~sm_name:scope loc
+        errorf ~scope loc
           "framework definition '%s' must have module qualifiers, but '%s' is \
            a %s"
           name (String.concat "." prefix)
-          (string_of_symbol_kind kind);
+          (string_of_symbol_kind
+             (match kind with
+             | `Module -> Module
+             | `Component -> Component
+             | `State_machine -> State_machine
+             | `Topology -> Topology));
       ]
 
-let check_member ~scope ~path env (n : Ast.module_member Ast.node) =
+let check_member ~scope env (n : Ast.module_member Ast.node) =
   let loc = n.loc in
   match (n.data, type_def n.data) with
   | _, Some (id, def) -> (
-      let name = qualified path id.data in
+      let name = qualified scope id.data in
       match List.assoc_opt name type_rules with
       | Some rule ->
           check_type ~scope ~loc env name def rule
-          @ check_qualifiers ~scope ~loc ~path name
+          @ check_qualifiers ~scope ~loc name
       | None -> [])
   | Ast.Def_constant c, None -> (
-      let name = qualified path c.name.data in
+      let name = qualified scope c.name.data in
       match List.assoc_opt name constant_rules with
       | Some rule ->
           check_constant ~scope ~loc env name c rule
-          @ check_qualifiers ~scope ~loc ~path name
+          @ check_qualifiers ~scope ~loc name
       | None -> [])
   | _ -> []
 

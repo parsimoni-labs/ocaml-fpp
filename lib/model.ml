@@ -141,7 +141,7 @@ let lookup root field full =
   find root field (Ast.qual_ident_of_list ids)
 
 let eval_int env (e : Ast.expr Ast.node) =
-  match eval_expr ~scope:"" env e with
+  match eval_expr ~scope:[] env e with
   | Int n, [] -> Some n
   | Float f, [] when Float.is_integer f -> Some (int_of_float f)
   | _ -> None
@@ -621,9 +621,15 @@ let v (tu : Ast.translation_unit) name =
   | None -> Fmt.kstr Result.error "%s: no such topology" name
   | Some (env, topo) -> (
       let ctx = Topology.ctx root in
+      let scope =
+        match List.rev (String.split_on_char '.' name) with
+        | t :: ms ->
+            List.rev_map (fun m -> (`Module, m)) ms @ [ (`Topology, t) ]
+        | [] -> []
+      in
       let errors =
-        Check_topo.check_topology ~scope:name ~unconnected:Off ~sync_cycle:Off
-          ctx env topo ~full_name:name
+        Check_topo.check_topology ~scope ~unconnected:Off ~sync_cycle:Off ctx
+          env topo
         |> List.filter (fun (d : Check_env.diagnostic) -> d.severity = `Error)
       in
       match errors with

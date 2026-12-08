@@ -288,7 +288,7 @@ Section 7.8 Product get port does NOT allow input kind prefix
   > }
   > EOF
   $ ofpp check t.fpp
-  ✗ t.fpp:3:3: error in SM '<tu>.Bad': input kind not allowed on product get port
+  ✗ t.fpp:3:3: error: input kind not allowed on product get port
   
   ✗ 1/1 file failed
   [1]
