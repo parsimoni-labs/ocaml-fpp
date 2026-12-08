@@ -355,6 +355,8 @@ let unreachable ~sm_name members =
 
 (* ── Choice cycle detection ─────────────────────────────────────────── *)
 
+(* The choices are visited in source order, and a cycle is reported at the
+   first of its choices that the visit reaches. *)
 let choice_cycles ~sm_name members =
   let names = sm_names members in
   let visited = Hashtbl.create 16 in
@@ -377,11 +379,23 @@ let choice_cycles ~sm_name members =
         (choice_transitions c);
       Hashtbl.remove in_stack name)
   in
-  Hashtbl.iter
-    (fun name (node : sm_node) ->
-      match node with Choice (scope, c) -> dfs name scope c | State _ -> ())
-    names;
-  !diags
+  let rec visit scope members =
+    List.iter
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
+        match (Ast.unannotate ann).Ast.data with
+        | Ast.Def_choice c -> dfs (qualify_name scope c.name.data) scope c
+        | Ast.Def_state st -> visit (qualify_name scope st.name.data) st.members
+        | _ -> ())
+      members
+  in
+  List.iter
+    (fun ann ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Def_choice c -> dfs c.name.data "" c
+      | Ast.Def_state st -> visit st.name.data st.members
+      | _ -> ())
+    members;
+  List.rev !diags
 
 (* ── Undefined type references ──────────────────────────────────────── *)
 

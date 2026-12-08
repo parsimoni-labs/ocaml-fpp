@@ -124,6 +124,10 @@ type sm_names = (string, sm_node) Hashtbl.t
     enclosing states, since two states can each have a choice of the same name.
 *)
 
+val qualify_name : string -> string -> string
+(** [qualify_name scope name] is the key of {!sm_names} for [name] defined in
+    the state [scope], or at the top level if [scope] is [""]. *)
+
 val sm_names : Ast.state_machine_member Ast.node Ast.annotated list -> sm_names
 (** [sm_names members] is the names in the body of a state machine. *)
 
