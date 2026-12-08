@@ -142,6 +142,38 @@ let test_locate_own_module () =
         module N { locate constant M.c at "wrong.fpp" }|};
     ]
 
+(* A specifier is a dictionary one exactly when the module-level definition
+   that it names, if any, is a dictionary definition, and the specifiers of a
+   name agree on that and on their path. *)
+let test_locate_dictionary () =
+  List.iter expect_no_errors
+    [
+      {|module M { dictionary type T = U32 }
+        locate dictionary type M.T at "<string>"|};
+      {|module M { dictionary constant c = 1 }
+        module N { locate dictionary constant M.c at "<string>" }|};
+      {|locate dictionary type T at "other.fpp"|};
+      {|module M { dictionary constant c = 1 }
+        module N { locate dictionary constant c at "other.fpp" }|};
+      {|passive component C { dictionary type T = U32 }
+        locate type C.T at "<string>"|};
+    ];
+  expect_error ~substr:"is a dictionary type"
+    {|module M { dictionary type T = U32 }
+      locate type M.T at "<string>"|};
+  expect_error ~substr:"is a dictionary constant"
+    {|module M { dictionary constant c = 1 }
+      module M { locate constant c at "<string>" }|};
+  expect_error ~substr:"does not match a dictionary definition"
+    {|module M { type T = U32 }
+      locate dictionary type M.T at "<string>"|};
+  expect_error ~substr:"one specifies dictionary and one does not"
+    {|locate type T at "other.fpp"
+      locate dictionary type T at "other.fpp"|};
+  expect_error ~substr:"inconsistent location path"
+    {|locate constant c at "a.fpp"
+      locate constant c at "b.fpp"|}
+
 (* ── Array pass cases ────────────────────────────────────────────────── *)
 
 let test_array_valid () = expect_no_errors {| array A = [3] U32 |}
@@ -443,6 +475,7 @@ let suite =
       Alcotest.test_case "locate_file" `Quick test_locate_file;
       Alcotest.test_case "locate_included" `Quick test_locate_included;
       Alcotest.test_case "locate_own_module" `Quick test_locate_own_module;
+      Alcotest.test_case "locate_dictionary" `Quick test_locate_dictionary;
       Alcotest.test_case "array_valid" `Quick test_array_valid;
       Alcotest.test_case "array_with_default" `Quick test_array_with_default;
       Alcotest.test_case "array_negative_size" `Quick test_array_negative_size;
