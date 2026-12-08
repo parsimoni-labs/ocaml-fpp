@@ -36,7 +36,6 @@ let expected_failures : (string * string) list =
   [
     ( "connection_direct/invalid_port_instance",
       "ofpp reports the instance, not the missing port" );
-    ("cycle/enum_constant", "ofpp reports an undefined symbol, not the cycle");
   ]
 
 (* ── Running ofpp ─────────────────────────────────────────────────── *)

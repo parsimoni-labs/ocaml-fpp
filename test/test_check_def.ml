@@ -278,6 +278,26 @@ let test_enum_duplicate_value () =
     enum E { X = a, Y = b + 1 }
   |}
 
+(* In the body of an enum, the name of one of its constants refers to it,
+   wherever it is defined and whatever the enclosing scopes define. *)
+let test_enum_constant_scope () =
+  expect_no_errors {| enum E { A = B + 1, B = 1 } |};
+  expect_no_errors {| passive component C { enum E { A = B + 1, B = 1 } } |};
+  expect_error ~substr:"same value" {| enum E { b = 2, c = b } |};
+  expect_error ~substr:"same value"
+    {|
+    module M {
+      constant b = 5
+      enum E { b = 2, c = b }
+    }
+  |};
+  expect_error ~substr:"dependency cycle" {| enum E { A = B, B = A } |};
+  expect_error ~substr:"dependency cycle"
+    {|
+    constant c = E.A
+    enum E { A = c }
+  |}
+
 let test_enum_bad_default () =
   expect_error ~substr:"not a valid enumerator" {| enum E { A, B } default C |}
 
@@ -490,6 +510,7 @@ let suite =
       Alcotest.test_case "enum_explicit_values" `Quick test_enum_explicit_values;
       Alcotest.test_case "enum_string_constant" `Quick test_enum_string_constant;
       Alcotest.test_case "enum_duplicate_value" `Quick test_enum_duplicate_value;
+      Alcotest.test_case "enum_constant_scope" `Quick test_enum_constant_scope;
       Alcotest.test_case "enum_bad_default" `Quick test_enum_bad_default;
       Alcotest.test_case "enum_default_constant" `Quick
         test_enum_default_constant;
