@@ -1,8 +1,8 @@
-(** Symbol kind validation and dependency cycle detection.
+(** Symbol kinds and definition cycles.
 
-    Checks that referenced symbols have the expected kind (type, constant,
-    component, etc.) and detects definition cycles. This module is internal to
-    the [fpp] library. *)
+    [Check_sym] checks that each reference names a symbol of the expected kind
+    (type, constant, component, ...), and finds the cycles between definitions.
+    This module is internal to the [fpp] library. *)
 
 val run :
   scope:string ->

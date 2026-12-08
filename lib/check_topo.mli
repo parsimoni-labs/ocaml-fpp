@@ -1,8 +1,9 @@
-(** Component instance and topology validation.
+(** Component instance and topology checks.
 
-    Validates component instances (property requirements by component kind),
-    instance ID conflicts, and topology members (imports, connection patterns,
-    instance references). This module is internal to the [fpp] library. *)
+    [Check_topo] checks component instances (the specifiers that the kind of
+    their component requires) and the conflicts between their identifiers, and
+    topology members (imports, connection patterns, instance references). This
+    module is internal to the [fpp] library. *)
 
 val check_topology :
   scope:string ->

@@ -38,8 +38,8 @@ val topology_has_output : Ast.translation_unit -> Ast.def_topology -> bool
 val topology_active_instance_names :
   Ast.translation_unit -> Ast.def_topology -> (string * string) list
 (** [topology_active_instance_names tu topo] is [(name, name)] for each lazy
-    group binding of [topo], in emission order. {!val-pp_entry_point} forces the
-    last one. *)
+    group binding of [topo], in the order that {!pp_topology} formats them.
+    {!val-pp_entry_point} forces the last one. *)
 
 val pp_entry_point :
   Format.formatter ->

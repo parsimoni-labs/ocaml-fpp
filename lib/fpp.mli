@@ -138,6 +138,7 @@ val flatten : Ast.translation_unit -> (string * connection list) list
 
 (** {2:queues Message queues} *)
 
+(** The type for kinds of asynchronous inputs. *)
 type async_kind = Topology.async_kind =
   | Port  (** An asynchronous input port, general or special. *)
   | Command  (** An asynchronous command. *)

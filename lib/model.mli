@@ -12,7 +12,7 @@
 
 (** {1:types Types} *)
 
-(** A data type. *)
+(** The type for data types. *)
 type ty =
   | Bool
   | Int of Ast.type_int
@@ -25,9 +25,9 @@ type member = {
   type_ : ty;
   size : int option;  (** The size of a member that is an array. *)
 }
-(** A member of a structure. *)
+(** The type for members of a structure. *)
 
-(** A type definition. *)
+(** The type for type definitions. *)
 type typedef =
   | Alias of ty
   | Enum of { rep : ty; constants : (string * int) list }
@@ -43,10 +43,10 @@ val pp_ty : ty Fmt.t
 (** {1:ports Ports} *)
 
 type param = { name : string; type_ : ty; ref_ : bool }
-(** A formal parameter. *)
+(** The type for formal parameters. *)
 
 type port_def = { name : string; params : param list; return : ty option }
-(** A port definition. *)
+(** The type for port definitions. *)
 
 type port = {
   name : string;
@@ -59,7 +59,7 @@ type port = {
           [Fw.Log], [Fw.Time], ... *)
   size : int;
 }
-(** A port of a component. *)
+(** The type for ports of a component. *)
 
 (** {1:instances Instances} *)
 
@@ -69,6 +69,7 @@ type command = {
   kind : Ast.command_kind;
   params : param list;
 }
+(** The type for commands. *)
 
 type event = {
   name : string;
@@ -76,8 +77,10 @@ type event = {
   severity : Ast.event_severity;
   params : param list;
 }
+(** The type for events. *)
 
 type channel = { name : string; id : int;  (** Absolute. *) type_ : ty }
+(** The type for telemetry channels. *)
 
 type parameter = {
   name : string;
@@ -86,9 +89,10 @@ type parameter = {
   set_opcode : int;  (** Absolute. *)
   save_opcode : int;  (** Absolute. *)
 }
+(** The type for parameters. *)
 
 type signal = { name : string; type_ : ty option }
-(** A signal of a state machine, with the type of its argument. *)
+(** The type for signals of a state machine, with the type of their argument. *)
 
 type state_machine = {
   name : string;  (** The name of the instance in its component. *)
@@ -99,7 +103,7 @@ type state_machine = {
       (** In the order of their definitions; [None] for an external state
           machine, whose signals FPP does not give. *)
 }
-(** A state machine instance of a component. *)
+(** The type for state machine instances of a component. *)
 
 type instance = {
   name : string;  (** The full name. *)
@@ -125,19 +129,19 @@ type instance = {
   params : parameter list;
   state_machines : state_machine list;
 }
-(** A component instance. Commands, events, channels and parameters are numbered
-    as the FPP specification says: the identifier given, or one more than the
-    one before. The set and save opcodes of a parameter take their place in the
-    sequence of command opcodes. *)
+(** The type for component instances. Commands, events, channels and parameters
+    are numbered as the FPP specification says: the identifier given, or one
+    more than the one before. The set and save opcodes of a parameter take their
+    place in the sequence of command opcodes. *)
 
 (** {1:topologies Topologies} *)
 
 type t
-(** A resolved topology. *)
+(** The type for resolved topologies. *)
 
 val v : Ast.translation_unit -> string -> (t, string) result
 (** [v tu name] is the topology of [tu] whose full name is [name], resolved. It
-    is an error when there is no such topology, when the topology checks of
+    is [Error msg] when there is no such topology, when the topology checks of
     {!Fpp.Check} find an error in it, when the component of an instance, a state
     machine or a type that an instance uses cannot be found, when a constant
     cannot be evaluated, or when a connection has no port number left. *)
