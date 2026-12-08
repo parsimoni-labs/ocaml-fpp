@@ -109,15 +109,6 @@ val pp_diagnostic : diagnostic Fmt.t
 
 (** {1:running Running checks} *)
 
-val state_machine : config -> Ast.translation_unit -> string -> diagnostic list
-(** [state_machine config tu name] is the diagnostics of each state machine
-    named [name] in [tu], its modules and its components, once the templates of
-    [tu] are expanded: its errors, with its names resolved in its enclosing
-    scopes, then those of each enabled state machine analysis. A state machine
-    with no body has none. The errors about the whole of a state machine are at
-    the location of its definition. These are the state machine diagnostics that
-    {!run} reports, without those of the definitions in [tu]. *)
-
 val unconnected : Ast.translation_unit -> (string * string list) list
 (** [unconnected tu] is, for each topology of [tu] once its templates are
     expanded, its full name and its unconnected ports, as [fpp-check -u] writes
@@ -128,4 +119,11 @@ val unconnected : Ast.translation_unit -> (string * string list) list
 val run : config -> Ast.translation_unit -> diagnostic list
 (** [run config tu] is the diagnostics of [tu] once its templates are expanded
     (see {!Fpp.expand}): those of its expansions, of its definitions, then of
-    each state machine in [tu], its modules and its components. *)
+    each state machine in [tu], its modules and its components. The errors about
+    the whole of a state machine are at the location of its definition. *)
+
+val state_machines :
+  config -> Ast.translation_unit -> string list -> diagnostic list
+(** [state_machines config tu names] is the diagnostics of {!run} that are in a
+    state machine whose name is in [names]: those of its body and of its
+    definitions, with its names resolved in its enclosing scopes. *)

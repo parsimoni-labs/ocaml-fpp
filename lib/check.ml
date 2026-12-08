@@ -238,24 +238,18 @@ let model tu =
   let tu = { Ast.tu_members = Check_tu_env.merge_modules tu.tu_members } in
   (tu, expansions, arguments, Check_tu_env.build_tu_env tu.Ast.tu_members)
 
-(* The diagnostics of the state machines of [tu] that [keep] selects, each in
-   its scope. *)
-let state_machines ~keep config tu_env (tu : Ast.translation_unit) =
+(* The diagnostics of the bodies of the state machines of [tu], each in its
+   scope. *)
+let state_machine_bodies config tu_env (tu : Ast.translation_unit) =
   Check_tu_env.in_scopes
     (fun ~scope tu_env (n : Ast.module_member Ast.node) ->
       match n.data with
-      | Ast.Def_state_machine def when keep def ->
+      | Ast.Def_state_machine def ->
           let sm = scope @ [ (`State_machine, def.name.data) ] in
           let tu_env = Check_tu_env.enter_module tu_env def.name.data in
           state_machine_in ~sm ~tu_env ~loc:n.loc config def
       | _ -> [])
     ~scope:[] tu_env tu.tu_members
-
-let state_machine config tu name =
-  let tu, _, _, tu_env = model tu in
-  state_machines
-    ~keep:(fun (sm : Ast.def_state_machine) -> sm.name.data = name)
-    config tu_env tu
 
 let unconnected tu =
   let tu, _, _, tu_env = model tu in
@@ -277,5 +271,13 @@ let run config (tu : Ast.translation_unit) =
     Check_tu.run ~unconnected:config.unconnected ~sync_cycle:config.sync_cycle
       tu_env tu.Ast.tu_members
   in
-  let sm_diags = state_machines ~keep:(fun _ -> true) config tu_env tu in
+  let sm_diags = state_machine_bodies config tu_env tu in
   expansions @ argument_errors tu_env arguments @ implied @ tu_diags @ sm_diags
+
+let state_machines config tu names =
+  List.filter
+    (fun d ->
+      match state_machine_of d with
+      | Some sm -> List.mem sm names
+      | None -> false)
+    (run config tu)
