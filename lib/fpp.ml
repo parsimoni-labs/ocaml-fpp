@@ -80,22 +80,6 @@ let error_of_pos msg pos =
 
 let parse_error pos msg = raise (Parse_error (error_of_pos msg pos))
 
-(* [path] without its [.] segments and with each [..] cancelling the segment
-   before it, so that two spellings of one file compare equal. *)
-let normalize path =
-  let rec go acc = function
-    | [] -> List.rev acc
-    | ("" | ".") :: rest -> go acc rest
-    | ".." :: rest -> (
-        match acc with
-        | s :: acc when s <> ".." -> go acc rest
-        | _ -> go (".." :: acc) rest)
-    | s :: rest -> go (s :: acc) rest
-  in
-  let segments = go [] (String.split_on_char '/' path) in
-  (if String.starts_with ~prefix:"/" path then "/" else "")
-  ^ String.concat "/" segments
-
 (* The cycle that the inclusion of [key] closes in [stack], the files being
    included, outermost first. *)
 let include_cycle stack key =
@@ -106,27 +90,46 @@ let include_cycle stack key =
   in
   from stack
 
+(* Fails at [pos] if the inclusion of [key] closes a cycle in [stack]. *)
+let check_cycle pos stack key =
+  Option.iter
+    (fun cycle ->
+      parse_error pos
+        (Fmt.str "include cycle: %s" (String.concat " includes " cycle)))
+    (include_cycle stack key)
+
+(* The location of the include specifier at [pos], in the inclusion that
+   [sites] maps its file to. *)
+let site sites pos =
+  {
+    Ast.file = pos.Lexing.pos_fname;
+    line = pos.pos_lnum;
+    col = pos.pos_cnum - pos.pos_bol;
+    included_at = List.assq_opt pos.pos_fname sites;
+    expanded_at = None;
+  }
+
 (* Replace [include "file"] by the tokens of the file, whose path is relative to
    the including file. The parser takes its locations from the main [lexbuf], so
-   that one is given the positions of each included token. *)
+   that one is given the positions of each included token. Each inclusion names
+   its file with a string of its own, which [sites] maps, by physical equality,
+   to the location of its include specifier. *)
 let including_lexer base_lexer =
   (* The files being included, innermost first: normalized path, channel,
      lexbuf, and the position of the main lexbuf to go back to. *)
   let files = ref [] in
   let root = ref "" in
+  let sites = ref [] in
   let enter main pos name =
     (match !files with
-    | [] -> root := normalize pos.Lexing.pos_fname
+    | [] -> root := Path.normalize pos.Lexing.pos_fname
     | _ :: _ -> ());
     let path = Filename.concat (Filename.dirname pos.Lexing.pos_fname) name in
-    let key = normalize path in
+    let key = Path.normalize path in
     let stack = !root :: List.rev_map (fun (p, _, _, _) -> p) !files in
-    (match include_cycle stack key with
-    | Some cycle ->
-        parse_error pos
-          (Fmt.str "include cycle: %s" (String.concat " includes " cycle))
-    | None -> ());
+    check_cycle pos stack key;
     let ic = try open_in path with Sys_error e -> parse_error pos e in
+    sites := (path, site !sites pos) :: !sites;
     let lexbuf = Lexing.from_channel ic in
     lexbuf.Lexing.lex_curr_p <-
       { lexbuf.Lexing.lex_curr_p with Lexing.pos_fname = path };
@@ -157,14 +160,30 @@ let including_lexer base_lexer =
         tok
   in
   let close () = List.iter (fun (_, ic, _, _) -> close_in ic) !files in
-  (next, close)
+  (next, close, sites)
+
+(* [tu] with each location in an included file at its include specifier. *)
+let included sites tu =
+  match sites with
+  | [] -> tu
+  | _ ->
+      let module I = Noloc.Map (struct
+        let loc (l : Ast.loc) =
+          match List.assq_opt l.file sites with
+          | Some site -> { l with included_at = Some site }
+          | None -> l
+      end) in
+      I.translation_unit tu
 
 let parse_lexbuf ?(includes = false) lexbuf =
-  let token, close =
-    if includes then including_lexer Lexer.token else (Lexer.token, ignore)
+  let token, close, sites =
+    if includes then including_lexer Lexer.token
+    else (Lexer.token, ignore, ref [])
   in
   Fun.protect ~finally:close @@ fun () ->
-  try Parser.translation_unit (newline_aware_lexer token) lexbuf with
+  try
+    included !sites (Parser.translation_unit (newline_aware_lexer token) lexbuf)
+  with
   | Lexer.Error (msg, pos) -> raise (Parse_error (error_of_pos msg pos))
   | Parser.Error ->
       raise (Parse_error (error_of_pos "syntax error" lexbuf.Lexing.lex_curr_p))

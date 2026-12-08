@@ -225,19 +225,26 @@ let rec def_loc name members (qi : Ast.qual_ident) =
       in
       go members (modules q.data)
 
+(* The file that the path of [sl] names: relative to the file of [sl]. *)
+let specified (sl : Ast.spec_loc) =
+  let path = sl.path.data in
+  Path.normalize
+    (if Filename.is_relative path then
+       Filename.concat (Filename.dirname sl.path.loc.file) path
+     else path)
+
 (* The path of the first specifier [sl] of the definition [def], if this
-   translation unit holds it, names the file that holds [def]; the others give
-   the same path. [seen] records the first path of each definition. *)
+   translation unit holds it, names the file that holds [def], or the
+   expansion that [def] is in; the others name the same file. [seen] records
+   the first path of each definition. *)
 let check_path ~scope ~seen def (sl : Ast.spec_loc) =
   let path = sl.path.data in
-  let source_base = Filename.basename sl.path.loc.file in
-  let declared_base = Filename.basename path in
   match def with
   | None -> []
   | Some (def : Ast.loc) -> (
-      let key = (sl.kind, def.file, def.line, def.col) in
+      let key = (sl.kind, def) in
       match Hashtbl.find_opt seen key with
-      | Some first when first <> path ->
+      | Some (file, first) when file <> specified sl ->
           [
             error ~sm_name:scope sl.path.loc
               (Fmt.str "inconsistent location path '%s' (also located at '%s')"
@@ -245,12 +252,15 @@ let check_path ~scope ~seen def (sl : Ast.spec_loc) =
           ]
       | Some _ -> []
       | None ->
-          Hashtbl.add seen key path;
-          if source_base <> declared_base && declared_base <> "" then
+          Hashtbl.add seen key (specified sl, path);
+          let actual = Ast.tu_loc def in
+          if specified sl <> Path.normalize actual.file then
             [
               error ~sm_name:scope sl.path.loc
-                (Fmt.str "location path '%s' does not match source file '%s'"
-                   path source_base);
+                (Fmt.str
+                   "location path '%s' does not name the file of the \
+                    definition at %a"
+                   path Ast.pp_loc actual);
             ]
           else [])
 

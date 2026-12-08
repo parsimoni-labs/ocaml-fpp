@@ -7,17 +7,29 @@
 
 (** {1:loc Locations} *)
 
-type loc = { file : string; line : int; col : int; expanded_at : loc option }
-(** The type for source locations. A node copied from a module template into an
-    expansion is at its place in the template, [expanded_at] the location of the
-    expansion. *)
+type loc = {
+  file : string;
+  line : int;
+  col : int;
+  included_at : loc option;
+  expanded_at : loc option;
+}
+(** The type for source locations. A node of an included file is at its place in
+    that file, [included_at] the location of the include specifier. A node
+    copied from a module template into an expansion is at its place in the
+    template, [expanded_at] the location of the expansion. *)
 
 val dummy_loc : loc
 (** [dummy_loc] is the location of synthesised nodes. *)
 
 val pp_loc : loc Fmt.t
 (** [pp_loc] formats a location as [file:line:col], followed by
+    [, included at file:line:col] for each include and
     [, expanded at file:line:col] for each expansion that it is in. *)
+
+val tu_loc : loc -> loc
+(** [tu_loc l] is the location in a translation unit that [l] is in: that of the
+    expansion or of the include of [l], if any, and [l] otherwise. *)
 
 type 'a node = { loc : loc; data : 'a }
 (** The type for nodes: [data] at [loc]. *)

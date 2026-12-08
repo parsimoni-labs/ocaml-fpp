@@ -11,6 +11,7 @@ let mk_loc startpos =
   { Ast.file = startpos.pos_fname;
     line = startpos.pos_lnum;
     col = startpos.pos_cnum - startpos.pos_bol;
+    included_at = None;
     expanded_at = None }
 
 let node startpos data = { Ast.loc = mk_loc startpos; data }

@@ -16,7 +16,8 @@
   check_implied
   check_comp
   check_topo
-  topology))
+  topology
+  path))
 
 (mdx
  (package fpp)

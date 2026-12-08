@@ -6,13 +6,27 @@
 
 (** {1 Location Tracking} *)
 
-type loc = { file : string; line : int; col : int; expanded_at : loc option }
+type loc = {
+  file : string;
+  line : int;
+  col : int;
+  included_at : loc option;
+  expanded_at : loc option;
+}
 
-let dummy_loc = { file = "<none>"; line = 0; col = 0; expanded_at = None }
+let dummy_loc =
+  { file = "<none>"; line = 0; col = 0; included_at = None; expanded_at = None }
 
 let rec pp_loc ppf l =
   Fmt.pf ppf "%s:%d:%d" l.file l.line l.col;
+  Option.iter (Fmt.pf ppf ", included at %a" pp_loc) l.included_at;
   Option.iter (Fmt.pf ppf ", expanded at %a" pp_loc) l.expanded_at
+
+let rec tu_loc l =
+  match (l.expanded_at, l.included_at) with
+  | Some e, _ -> tu_loc e
+  | None, Some i -> tu_loc i
+  | None, None -> l
 
 type 'a node = { loc : loc; data : 'a }
 

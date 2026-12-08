@@ -9,6 +9,10 @@
 module Map (_ : sig
   val loc : Ast.loc -> Ast.loc
 end) : sig
+  val translation_unit : Ast.translation_unit -> Ast.translation_unit
+  (** [translation_unit tu] is [tu] with every location [l] replaced by
+      [L.loc l]. *)
+
   val module_member :
     Ast.module_member Ast.node Ast.annotated ->
     Ast.module_member Ast.node Ast.annotated
