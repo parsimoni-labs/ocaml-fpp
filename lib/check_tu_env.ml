@@ -729,39 +729,127 @@ let check_nonneg_id ~scope tu_env (e : Ast.expr Ast.node) what =
         ]
   | _ -> diags
 
-let check_array_mixed_elements ~scope tu_env (es : Ast.expr Ast.node list) loc =
-  let has_struct = ref false in
-  let has_array = ref false in
-  List.iter
-    (fun e ->
-      let v, _ = eval_expr ~scope tu_env e in
-      match v with
-      | Struct _ -> has_struct := true
-      | Array _ -> has_array := true
-      | _ -> ())
-    es;
-  if !has_struct && !has_array then
-    [
-      error ~sm_name:scope loc
-        "array expression mixes struct and array elements";
-    ]
-  else []
+(* The type of a value, as far as the value tells it: [Any] when it cannot. *)
+type value_type =
+  | Integer
+  | F64
+  | Bool_type
+  | String_type
+  | Array_type of int * value_type
+  | Struct_type of (string * value_type) list
+  | Any
+
+let rec pp_value_type ppf = function
+  | Integer -> Fmt.string ppf "Integer"
+  | F64 -> Fmt.string ppf "F64"
+  | Bool_type -> Fmt.string ppf "bool"
+  | String_type -> Fmt.string ppf "string"
+  | Array_type (n, t) -> Fmt.pf ppf "[%d] %a" n pp_value_type t
+  | Struct_type ms ->
+      let pp_member ppf (name, t) = Fmt.pf ppf "%s: %a" name pp_value_type t in
+      Fmt.pf ppf "{ %a }" Fmt.(list ~sep:(any ", ") pp_member) ms
+  | Any -> Fmt.string ppf "?"
+
+let is_scalar = function
+  | Array_type _ | Struct_type _ -> false
+  | Integer | F64 | Bool_type | String_type | Any -> true
+
+(* The common type of [a] and [b], by the rules of the FPP specification. *)
+let rec common a b =
+  let ( let* ) = Option.bind in
+  match (a, b) with
+  | Any, t | t, Any -> Some t
+  | (Integer | F64), (Integer | F64) ->
+      Some (if a = F64 || b = F64 then F64 else Integer)
+  | Bool_type, Bool_type -> Some Bool_type
+  | String_type, String_type -> Some String_type
+  | Array_type (n, t1), Array_type (m, t2) ->
+      if n <> m then None
+      else
+        let* t = common t1 t2 in
+        Some (Array_type (n, t))
+  | Array_type (n, t), s | s, Array_type (n, t) ->
+      if not (is_scalar s) then None
+      else
+        let* t = common s t in
+        Some (Array_type (n, t))
+  | Struct_type m1, Struct_type m2 ->
+      let member (name, t1) =
+        match List.assoc_opt name m2 with
+        | Some t2 -> Option.map (fun t -> (name, t)) (common t1 t2)
+        | None -> Some (name, t1)
+      in
+      let only2 =
+        List.filter (fun (name, _) -> not (List.mem_assoc name m1)) m2
+      in
+      let ms = List.map member m1 in
+      if List.mem None ms then None
+      else Some (Struct_type (List.filter_map Fun.id ms @ only2))
+  | Struct_type ms, s | s, Struct_type ms ->
+      let member (name, t) = Option.map (fun t -> (name, t)) (common s t) in
+      let ms = List.map member ms in
+      if (not (is_scalar s)) || List.mem None ms then None
+      else Some (Struct_type (List.filter_map Fun.id ms))
+  | _ -> None
+
+(* The common type of [ts], or the first pair of types that has none, with the
+   index of the second one. *)
+let common_list ts =
+  let rec go acc i = function
+    | [] -> Ok acc
+    | t :: rest -> (
+        match common acc t with
+        | Some acc -> go acc (i + 1) rest
+        | None -> Error (acc, t, i))
+  in
+  match ts with [] -> Ok Any | t :: rest -> go t 1 rest
+
+let rec value_type = function
+  | Int _ -> Integer
+  | Float _ -> F64
+  | Bool _ -> Bool_type
+  | String _ -> String_type
+  | Array vs -> (
+      match common_list (List.map value_type vs) with
+      | Ok t -> Array_type (List.length vs, t)
+      | Error _ -> Any)
+  | Struct ms ->
+      Struct_type (List.map (fun (name, v) -> (name, value_type v)) ms)
+  | Unknown -> Any
+
+(* The array expressions of [e] whose elements have no common type. *)
+let check_common_types ~scope tu_env (e : Ast.expr Ast.node) =
+  let rec walk (e : Ast.expr Ast.node) =
+    match e.data with
+    | Ast.Array es -> (
+        let types =
+          List.map (fun e -> value_type (fst (eval_expr ~scope tu_env e))) es
+        in
+        List.concat_map walk es
+        @
+        match common_list types with
+        | Ok _ -> []
+        | Error (a, b, i) ->
+            [
+              error ~sm_name:scope (List.nth es i).loc
+                (Fmt.str "cannot compute common type of %a and %a" pp_value_type
+                   a pp_value_type b);
+            ])
+    | Ast.Struct ms ->
+        List.concat_map
+          (fun (m : Ast.struct_member Ast.node) -> walk m.data.value)
+          ms
+    | Ast.Paren e | Ast.Unop (_, e) | Ast.Dot (e, _) -> walk e
+    | Ast.Binop (l, _, r) | Ast.Subscript (l, r) -> walk l @ walk r
+    | Ast.Literal _ | Ast.Ident _ | Ast.Absolute_ident _ | Ast.Sizeof _ -> []
+  in
+  walk e
 
 let check_array_expr ~scope tu_env (e : Ast.expr Ast.node) =
+  let _, diags = eval_expr ~scope tu_env e in
   match e.data with
   | Ast.Array [] -> [ error ~sm_name:scope e.loc "empty array expression" ]
-  | Ast.Array es ->
-      let v_diags =
-        let _, diags = eval_expr ~scope tu_env e in
-        diags
-      in
-      v_diags @ check_array_mixed_elements ~scope tu_env es e.loc
-  | Ast.Struct _ ->
-      let _, diags = eval_expr ~scope tu_env e in
-      diags
-  | _ ->
-      let _, diags = eval_expr ~scope tu_env e in
-      diags
+  | _ -> diags @ check_common_types ~scope tu_env e
 
 let check_struct_expr_dupes ~scope (e : Ast.expr Ast.node) =
   match e.data with
