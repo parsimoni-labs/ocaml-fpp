@@ -561,6 +561,37 @@ let test_qualified_not_a_type () =
     }
   |}
 
+(* A component is a scope of its types, as a module is. *)
+let test_component_qualified_alias () =
+  expect_no_errors
+    {|
+    passive component C {
+      type T = U32
+      state machine S {
+        action a: C.T
+        signal s: U32
+        initial enter A
+        state A { on s do { a } }
+      }
+    }
+  |}
+
+let test_component_qualified_alias_in_module () =
+  expect_no_errors
+    {|
+    module M {
+      passive component C {
+        type T = U32
+      }
+      state machine S {
+        action a: M.C.T
+        signal s: C.T
+        initial enter A
+        state A { on s do { a } }
+      }
+    }
+  |}
+
 let suite =
   ( "check_core",
     [
@@ -619,4 +650,8 @@ let suite =
       Alcotest.test_case "qualified_undefined" `Quick test_qualified_undefined;
       Alcotest.test_case "qualified_mismatch" `Quick test_qualified_mismatch;
       Alcotest.test_case "qualified_not_a_type" `Quick test_qualified_not_a_type;
+      Alcotest.test_case "component_qualified_alias" `Quick
+        test_component_qualified_alias;
+      Alcotest.test_case "component_qualified_alias_in_module" `Quick
+        test_component_qualified_alias_in_module;
     ] )

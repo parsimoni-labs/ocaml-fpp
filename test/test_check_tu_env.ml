@@ -90,6 +90,23 @@ let test_explicit_enum_constant_value () =
     array X = [E.B - 4] U8
   |}
 
+(* A component is a scope of its types, as a module is. *)
+let test_component_qualified_type () =
+  expect_no_errors
+    {|
+    passive component C {
+      type T = U32
+      struct S { x: C.T }
+    }
+  |}
+
+let test_component_qualified_alias_format () =
+  expect_no_errors
+    {|
+    passive component C { type T = U32 }
+    array A = [2] C.T format "{x}"
+  |}
+
 let suite =
   ( "check_tu_env",
     [
@@ -111,4 +128,8 @@ let suite =
       Alcotest.test_case "enum_constant_value" `Quick test_enum_constant_value;
       Alcotest.test_case "explicit_enum_constant_value" `Quick
         test_explicit_enum_constant_value;
+      Alcotest.test_case "component_qualified_type" `Quick
+        test_component_qualified_type;
+      Alcotest.test_case "component_qualified_alias_format" `Quick
+        test_component_qualified_alias_format;
     ] )
