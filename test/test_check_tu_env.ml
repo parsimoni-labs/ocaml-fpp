@@ -298,6 +298,27 @@ let test_enum_as_number () =
   |}
     )
 
+(* Every expression position computes the common type of its array
+   expressions, not only constant definitions. *)
+let test_default_common_type () =
+  List.iter
+    (expect_error ~substr:"cannot compute common type of Integer and bool")
+    [
+      "array A = [2] U8 default [ 1, true ]";
+      "module M { array A = [2] U8 default [ 1, true ] }";
+      "passive component C { array A = [2] U8 default [ 1, true ] }";
+      "struct S { x: [2] U8 } default { x = [ 1, true ] }";
+      "array A = [3] U8\n\
+       array B = [2] A default [ [ 1, 2, 3 ], [ 1, true, 3 ] ]";
+      "array A = [2] U8\npassive component C { param P: A default [ 1, true ] }";
+      "enum E { A = [ 1, true ][0] }";
+      "array A = [[ 1, true ][0]] U8";
+      "passive component C { output port p: [[ 1, true ][0]] serial }";
+    ];
+  expect_error ~substr:"cannot compute common type of [2] Integer and bool"
+    "array A = [2] U8 default [ [ 1, 2 ], true ]";
+  expect_no_errors "array A = [2] F32 default [ 1, 2.5 ]"
+
 let suite =
   ( "check_tu_env",
     [
@@ -332,4 +353,5 @@ let suite =
       Alcotest.test_case "array_promotion" `Quick test_array_promotion;
       Alcotest.test_case "enum_conversion" `Quick test_enum_conversion;
       Alcotest.test_case "enum_as_number" `Quick test_enum_as_number;
+      Alcotest.test_case "default_common_type" `Quick test_default_common_type;
     ] )
