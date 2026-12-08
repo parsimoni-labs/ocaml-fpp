@@ -88,22 +88,8 @@ let check_init_phase_validity ~scope tu_env init_specs =
   List.concat_map
     (fun ann ->
       let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
-      let nonneg = check_nonneg_id ~scope tu_env si.phase "init phase" in
-      let undef =
-        match si.phase.data with
-        | Ast.Ident id ->
-            if
-              Option.is_none (SMap.find_opt id.data tu_env.constants)
-              && Option.is_none (resolve_symbol tu_env (Ast.Unqualified id))
-            then
-              [
-                error ~sm_name:scope id.loc
-                  (Fmt.str "undefined symbol '%s'" id.data);
-              ]
-            else []
-        | _ -> []
-      in
-      nonneg @ undef)
+      check_nonneg_id ~scope tu_env si.phase "init phase"
+      @ check_names ~scope tu_env si.phase)
     init_specs
 
 let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)
@@ -1424,18 +1410,13 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
   core @ unc @ sync
 
 (* A model has at most one system definition. *)
-let check_one_system ~scope members =
-  let rec systems members =
-    List.concat_map
-      (fun ann ->
-        let n = Ast.unannotate ann in
-        match n.Ast.data with
-        | Ast.Def_system (s : Ast.def_system) -> [ (n.loc, s.name.data) ]
-        | Ast.Def_module m -> systems m.members
-        | _ -> [])
-      members
+let check_one_system ~scope tu_env members =
+  let system ~scope:_ ~path:_ _ (n : Ast.module_member Ast.node) =
+    match n.data with
+    | Ast.Def_system (s : Ast.def_system) -> [ (n.loc, s.name.data) ]
+    | _ -> []
   in
-  match systems members with
+  match in_scopes system ~scope tu_env members with
   | [] -> []
   | (first, _) :: rest ->
       List.map
@@ -1446,27 +1427,12 @@ let check_one_system ~scope members =
             name Ast.pp_loc first)
         rest
 
-(* [check] of each definition of [members] and of their modules, with the
-   scope and the path of its module. *)
-let rec walk check ~scope ~path env members =
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Def_module m ->
-          let name = m.name.data in
-          walk check
-            ~scope:(scope ^ "." ^ name)
-            ~path:(path ^ name ^ ".")
-            (enter_module env name) m.members
-      | def -> check ~scope ~path ~loc:n.loc env def)
-    members
-
 let unconnected tu_env members =
   let ctx = Topology.ctx tu_env in
-  let topology ~scope:_ ~path ~loc:_ env = function
+  let topology ~scope:_ ~path env (n : Ast.module_member Ast.node) =
+    match n.data with
     | Ast.Def_topology t ->
-        let full_name = path ^ t.name.data in
+        let full_name = qualified path t.name.data in
         let x = Topology.expand ctx full_name env t in
         let ports =
           unconnected_ports x.env (collect_topo_instances x.members) x.members
@@ -1474,32 +1440,35 @@ let unconnected tu_env members =
         [ (full_name, List.map fst ports) ]
     | _ -> []
   in
-  walk topology ~scope:"" ~path:"" tu_env members
+  in_scopes topology ~scope:"" tu_env members
 
 let run ~scope ~unconnected ~sync_cycle tu_env members =
   let ctx = Topology.ctx tu_env in
-  let instance ~scope ~path:_ ~loc env = function
-    | Ast.Def_component_instance i -> check_component_instance ~scope ~loc env i
+  let instance ~scope ~path:_ env (n : Ast.module_member Ast.node) =
+    match n.data with
+    | Ast.Def_component_instance i ->
+        check_component_instance ~scope ~loc:n.loc env i
     | _ -> []
   in
-  let topology ~scope ~path ~loc env = function
+  let topology ~scope ~path env (n : Ast.module_member Ast.node) =
+    match n.data with
     | Ast.Def_topology t ->
         let name = t.name.data in
         check_topology
           ~scope:(scope ^ "." ^ name)
-          ~unconnected ~sync_cycle ctx env t ~full_name:(path ^ name)
+          ~unconnected ~sync_cycle ctx env t ~full_name:(qualified path name)
     | Ast.Def_system s -> (
         let qi = s.topology in
         match find env (fun env -> env.topologies) qi.data with
         | Some (_, t) when not t.deployment ->
             [
-              errorf ~sm_name:scope loc "'%s' is not a deployment topology"
+              errorf ~sm_name:scope n.loc "'%s' is not a deployment topology"
                 (Ast.string_of_qual_ident qi.data);
             ]
         | _ -> check_symbol_as_topology ~scope env qi)
     | _ -> []
   in
-  walk instance ~scope ~path:"" tu_env members
+  in_scopes instance ~scope tu_env members
   @ check_instance_id_conflicts ~scope tu_env members
-  @ walk topology ~scope ~path:"" tu_env members
-  @ check_one_system ~scope members
+  @ in_scopes topology ~scope tu_env members
+  @ check_one_system ~scope tu_env members

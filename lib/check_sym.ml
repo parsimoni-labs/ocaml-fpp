@@ -6,14 +6,8 @@ let article kind =
   | 'a' | 'e' | 'i' | 'o' | 'u' -> "an"
   | _ -> "a"
 
-let resolve_in ~want ~tu_env ~root_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want tu_env qi.data with
-  | Some _ as r -> r
-  | None -> resolve_symbol ~want root_env qi.data
-
-let check_as_constant_with_root ~scope tu_env root_env
-    (qi : Ast.qual_ident Ast.node) =
-  match resolve_in ~want:[ Constant ] ~tu_env ~root_env qi with
+let check_as_constant ~scope tu_env (qi : Ast.qual_ident Ast.node) =
+  match resolve_symbol ~want:[ Constant ] tu_env qi.data with
   | Some (Constant, _) -> []
   | Some (Type, _) ->
       [
@@ -31,9 +25,8 @@ let check_as_constant_with_root ~scope tu_env root_env
       ]
   | None -> []
 
-let check_as_component_with_root ~scope tu_env root_env
-    (qi : Ast.qual_ident Ast.node) =
-  match resolve_in ~want:[ Component ] ~tu_env ~root_env qi with
+let check_as_component ~scope tu_env (qi : Ast.qual_ident Ast.node) =
+  match resolve_symbol ~want:[ Component ] tu_env qi.data with
   | Some (Component, _) -> []
   | Some (kind, _) ->
       [
@@ -78,54 +71,38 @@ let check_component_member ~scope tu_env : Ast.component_member -> _ = function
   | Spec_param p -> check_type_name ~scope tu_env p.type_
   | Spec_tlm_channel t -> check_type_name ~scope tu_env t.type_
   | Spec_record r -> check_type_name ~scope tu_env r.type_
-  | m -> (
-      match component_def m with
-      | Some d -> check_def_types ~scope tu_env d
-      | None -> [])
-
-let rec check_expr_symbol_kinds ~scope ~root_env tu_env (e : Ast.expr Ast.node)
-    =
-  match e.data with
-  | Ast.Ident id ->
-      let qi = Ast.node id.loc (Ast.Unqualified id) in
-      check_as_constant_with_root ~scope tu_env root_env qi
-  | Ast.Absolute_ident id ->
-      let qi = Ast.node id.loc (Ast.Absolute id) in
-      check_as_constant_with_root ~scope tu_env root_env qi
-  | Ast.Paren inner -> check_expr_symbol_kinds ~scope ~root_env tu_env inner
-  | Ast.Unop (_, inner) -> check_expr_symbol_kinds ~scope ~root_env tu_env inner
-  | Ast.Binop (l, _, r) ->
-      check_expr_symbol_kinds ~scope ~root_env tu_env l
-      @ check_expr_symbol_kinds ~scope ~root_env tu_env r
   | _ -> []
 
-let rec check_symbol_kinds ~scope ~root_env tu_env members =
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | ( Ast.Def_alias_type _ | Ast.Def_array _ | Ast.Def_enum _
-        | Ast.Def_struct _ | Ast.Def_port _ ) as d ->
-          check_def_types ~scope tu_env d
-      | Ast.Def_constant c ->
-          check_expr_symbol_kinds ~scope ~root_env tu_env c.value
-      | Ast.Def_component_instance i ->
-          check_as_component_with_root ~scope tu_env root_env i.component
-      | Ast.Def_module m ->
-          let sub_env = enter_module tu_env m.name.data in
-          check_symbol_kinds
-            ~scope:(scope ^ "." ^ m.name.data)
-            ~root_env sub_env m.members
-      | Ast.Def_component c ->
-          let scope = scope ^ "." ^ c.name.data in
-          let sub_env = enter_module tu_env c.name.data in
-          List.concat_map
-            (fun ann ->
-              check_component_member ~scope sub_env
-                (Ast.unannotate ann).Ast.data)
-            c.members
-      | _ -> [])
-    members
+let rec check_expr_symbol_kinds ~scope tu_env (e : Ast.expr Ast.node) =
+  match e.data with
+  | Ast.Ident id ->
+      check_as_constant ~scope tu_env (Ast.node id.loc (Ast.Unqualified id))
+  | Ast.Absolute_ident id ->
+      check_as_constant ~scope tu_env (Ast.node id.loc (Ast.Absolute id))
+  | Ast.Paren inner -> check_expr_symbol_kinds ~scope tu_env inner
+  | Ast.Unop (_, inner) -> check_expr_symbol_kinds ~scope tu_env inner
+  | Ast.Binop (l, _, r) ->
+      check_expr_symbol_kinds ~scope tu_env l
+      @ check_expr_symbol_kinds ~scope tu_env r
+  | _ -> []
+
+(* The specifiers of a component are checked in its scope, and its definitions
+   as those of any scope. *)
+let check_symbol_kinds ~scope ~path:_ tu_env (n : Ast.module_member Ast.node) =
+  match n.data with
+  | ( Ast.Def_alias_type _ | Ast.Def_array _ | Ast.Def_enum _ | Ast.Def_struct _
+    | Ast.Def_port _ ) as d ->
+      check_def_types ~scope tu_env d
+  | Ast.Def_constant c -> check_expr_symbol_kinds ~scope tu_env c.value
+  | Ast.Def_component_instance i -> check_as_component ~scope tu_env i.component
+  | Ast.Def_component c ->
+      let scope = scope ^ "." ^ c.name.data in
+      let inside = enter_module tu_env c.name.data in
+      List.concat_map
+        (fun ann ->
+          check_component_member ~scope inside (Ast.unannotate ann).Ast.data)
+        c.members
+  | _ -> []
 
 (* The uses of [tn] and [e], implied ones included: the name group of each
    one and its name. *)
@@ -179,7 +156,7 @@ let dep env (kind, qi) =
    to in [env]. An enum defines its type and its constants. *)
 let def_deps ~path env (n : Ast.module_member Ast.node) =
   let at loc kind name uses =
-    ((kind, path ^ name), loc, List.filter_map (dep env) uses)
+    ((kind, qualified path name), loc, List.filter_map (dep env) uses)
   in
   let def kind (id : Ast.ident Ast.node) uses =
     [ at n.Ast.loc kind id.data uses ]
@@ -231,27 +208,12 @@ let def_deps ~path env (n : Ast.module_member Ast.node) =
 let build_dep_graph env members =
   let graph = Hashtbl.create 32 in
   let order = ref [] in
-  let rec walk ~path env members =
-    List.iter
-      (fun ann ->
-        let n = Ast.unannotate ann in
-        let scope (id : Ast.ident Ast.node) members =
-          walk ~path:(path ^ id.data ^ ".") (enter_module env id.data) members
-        in
-        match n.Ast.data with
-        | Ast.Def_module m -> scope m.name m.members
-        | Ast.Def_component c -> scope c.name (defs component_def c.members)
-        | Ast.Def_state_machine ({ members = Some ms; _ } as sm) ->
-            scope sm.name (defs state_machine_def ms)
-        | _ ->
-            List.iter
-              (fun (key, loc, deps) ->
-                if not (Hashtbl.mem graph key) then order := key :: !order;
-                Hashtbl.replace graph key (loc, deps))
-              (def_deps ~path env n))
-      members
-  in
-  walk ~path:"" env members;
+  in_scopes
+    (fun ~scope:_ ~path env n -> def_deps ~path env n)
+    ~scope:"" env members
+  |> List.iter (fun (key, loc, deps) ->
+      if not (Hashtbl.mem graph key) then order := key :: !order;
+      Hashtbl.replace graph key (loc, deps));
   (graph, List.rev !order)
 
 (* Spec: no definition depends on itself. As fpp-check, the definitions are
@@ -280,6 +242,6 @@ let check_cycles ~scope env members =
   List.rev !diags
 
 let run ~scope tu_env members =
-  let sym_kinds = check_symbol_kinds ~scope ~root_env:tu_env tu_env members in
+  let sym_kinds = in_scopes check_symbol_kinds ~scope tu_env members in
   let cycles = check_cycles ~scope tu_env members in
   sym_kinds @ cycles

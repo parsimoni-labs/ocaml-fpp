@@ -62,10 +62,10 @@ val run_analysis : level -> (unit -> diagnostic list) -> diagnostic list
 
 (** {1:env Name environment}
 
-    The environment maps each declared name (action, guard, signal, state,
-    choice, type, constant) to its source location. It also records optional
-    type annotations on actions, guards, and signals for typed element checking,
-    and type alias definitions for format validation. *)
+    The environment maps each action, guard, signal, state and choice of a state
+    machine to its source location. It also records the optional types of the
+    actions, guards and signals. The other definitions of a state machine are
+    those of its scope, in {!Check_tu_env}. *)
 
 type env = {
   actions : Ast.loc SMap.t;
@@ -73,26 +73,14 @@ type env = {
   signals : Ast.loc SMap.t;
   states : Ast.loc SMap.t;
   choices : Ast.loc SMap.t;
-  types : Ast.loc SMap.t;
-  constants : Ast.loc SMap.t;
   action_types : Ast.type_name Ast.node option SMap.t;
   guard_types : Ast.type_name Ast.node option SMap.t;
   signal_types : Ast.type_name Ast.node option SMap.t;
-  type_aliases : Ast.type_name Ast.node SMap.t;
 }
 
-val empty_env : env
-(** [empty_env] is the environment that declares no name. *)
-
-val add_type : ?alias:Ast.type_name Ast.node -> Ast.ident Ast.node -> env -> env
-(** [add_type ?alias name env] is [env] with the type [name], an alias of
-    [alias] if it is given, which hides the type [name] of [env]. *)
-
-val build_sm_env :
-  scope:env -> Ast.state_machine_member Ast.node Ast.annotated list -> env
-(** [build_sm_env ~scope members] is [scope], the names declared around a state
-    machine, with the top-level declarations of its body [members], which shadow
-    those of [scope]. *)
+val build_sm_env : Ast.state_machine_member Ast.node Ast.annotated list -> env
+(** [build_sm_env members] is the environment of the top-level declarations of
+    the state machine body [members]. *)
 
 val build_state_env : Ast.def_state -> env -> env
 (** [build_state_env state env] is [env] with the states and choices defined

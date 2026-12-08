@@ -173,12 +173,12 @@ let run_analysis config analysis f =
   Check_env.run_analysis (level_of config analysis) f
 
 (* The errors about the whole of [sm] are at [loc]. *)
-let state_machine_in ~tu_env ~scope ~loc config (sm : Ast.def_state_machine) =
+let state_machine_in ~tu_env ~loc config (sm : Ast.def_state_machine) =
   let sm_name = sm.name.data in
   match sm.members with
   | None -> []
   | Some members ->
-      let env = Check_env.build_sm_env ~scope members in
+      let env = Check_env.build_sm_env members in
       let core = Check_core.run ~sm_name ~sm_loc:loc ~tu_env env members in
       let coverage =
         run_analysis config Coverage (fun () ->
@@ -201,60 +201,6 @@ let state_machine_in ~tu_env ~scope ~loc config (sm : Ast.def_state_machine) =
             Check_warn.deadlock_states ~sm_name env members)
       in
       core @ coverage @ live @ unused @ shadow @ dead
-
-(* The type defined by a module or component member, if any, and the type it
-   aliases. *)
-let type_def : Ast.module_member -> _ = function
-  | Ast.Def_alias_type { name = n; type_; _ } -> Some (n, Some type_)
-  | Ast.Def_abs_type { name = n; _ }
-  | Ast.Def_array { name = n; _ }
-  | Ast.Def_enum { name = n; _ }
-  | Ast.Def_struct { name = n; _ } ->
-      Some (n, None)
-  | _ -> None
-
-let comp_type_def : Ast.component_member -> _ = function
-  | Ast.Def_alias_type { name = n; type_; _ } -> Some (n, Some type_)
-  | Ast.Def_abs_type { name = n; _ }
-  | Ast.Def_array { name = n; _ }
-  | Ast.Def_enum { name = n; _ }
-  | Ast.Def_struct { name = n; _ } ->
-      Some (n, None)
-  | _ -> None
-
-let add_types def scope members =
-  List.fold_left
-    (fun scope (_, n, _) ->
-      match def n.Ast.data with
-      | Some (n, alias) -> Check_env.add_type ?alias n scope
-      | None -> scope)
-    scope members
-
-(* State machines of modules and components, with the translation unit scope
-   [tu_env] inside them and the types of their enclosing scopes. *)
-let rec collect_state_machines tu_env scope members =
-  let scope = add_types type_def scope members in
-  let inside tu_env scope loc (sm : Ast.def_state_machine) =
-    (Check_tu_env.enter_module tu_env sm.name.data, scope, loc, sm)
-  in
-  List.concat_map
-    (fun (_, n, _) ->
-      match n.Ast.data with
-      | Ast.Def_state_machine sm -> [ inside tu_env scope n.Ast.loc sm ]
-      | Ast.Def_module m ->
-          let tu_env = Check_tu_env.enter_module tu_env m.name.data in
-          collect_state_machines tu_env scope m.Ast.members
-      | Ast.Def_component c ->
-          let scope = add_types comp_type_def scope c.members in
-          let tu_env = Check_tu_env.enter_module tu_env c.name.data in
-          List.filter_map
-            (fun (_, (n : Ast.component_member Ast.node), _) ->
-              match n.Ast.data with
-              | Ast.Def_state_machine sm -> Some (inside tu_env scope n.loc sm)
-              | _ -> None)
-            c.members
-      | _ -> [])
-    members
 
 (* Each constant argument converts to the type of its parameter, and each
    instance argument implements the interface of its parameter. *)
@@ -292,11 +238,16 @@ let model tu =
   (tu, expansions, arguments, Check_tu_env.build_tu_env tu.Ast.tu_members)
 
 (* The diagnostics of the state machines of [tu] that [keep] selects, each in
-   its enclosing scopes. *)
+   its scope. *)
 let state_machines ~keep config tu_env (tu : Ast.translation_unit) =
-  collect_state_machines tu_env Check_env.empty_env tu.tu_members
-  |> List.concat_map (fun (tu_env, scope, loc, (sm : Ast.def_state_machine)) ->
-      if keep sm then state_machine_in ~tu_env ~scope ~loc config sm else [])
+  Check_tu_env.in_scopes
+    (fun ~scope:_ ~path:_ tu_env (n : Ast.module_member Ast.node) ->
+      match n.data with
+      | Ast.Def_state_machine sm when keep sm ->
+          let tu_env = Check_tu_env.enter_module tu_env sm.name.data in
+          state_machine_in ~tu_env ~loc:n.loc config sm
+      | _ -> [])
+    ~scope:"" tu_env tu.tu_members
 
 let state_machine config tu name =
   let tu, _, _, tu_env = model tu in

@@ -70,28 +70,6 @@ let has_records (comp : Ast.def_component) =
       | _ -> false)
     comp.members
 
-let build_comp_types (comp : Ast.def_component) =
-  let types = Hashtbl.create 8 in
-  let constants = Hashtbl.create 8 in
-  List.iter
-    (fun (ann : Ast.component_member Ast.node Ast.annotated) ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_abs_type t -> Hashtbl.replace types t.name.data true
-      | Ast.Def_alias_type t -> Hashtbl.replace types t.name.data true
-      | Ast.Def_array a -> Hashtbl.replace types a.name.data true
-      | Ast.Def_enum e ->
-          Hashtbl.replace types e.name.data true;
-          List.iter
-            (fun ann ->
-              let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-              Hashtbl.replace constants c.name.data true)
-            e.constants
-      | Ast.Def_struct s -> Hashtbl.replace types s.name.data true
-      | Ast.Def_constant c -> Hashtbl.replace constants c.name.data true
-      | _ -> ())
-    comp.members;
-  (types, constants)
-
 let check_async_port_type ~scope ~loc tu_env (qi : Ast.qual_ident Ast.node)
     port_name =
   let port_def =
@@ -438,59 +416,6 @@ let check_general_port_spec ~scope ~loc tu_env (comp : Ast.def_component)
     | None -> [])
   @ check_general_port_type ~scope ~loc tu_env g
 
-let check_undef_refs ~scope tu_env comp_types comp_constants
-    (e : Ast.expr Ast.node) =
-  let ids = Check_core.expr_ident_refs e in
-  List.concat_map
-    (fun (id : Ast.ident Ast.node) ->
-      if
-        (not (Hashtbl.mem comp_constants id.data))
-        && (not (Hashtbl.mem comp_types id.data))
-        && Option.is_none (SMap.find_opt id.data tu_env.constants)
-        && Option.is_none (resolve_symbol tu_env (Ast.Unqualified id))
-      then
-        [
-          error ~sm_name:scope id.loc (Fmt.str "undefined symbol '%s'" id.data);
-        ]
-      else [])
-    ids
-
-(* The undefined names of the default of a definition of a component. Its
-   other checks are those of the definitions of any scope, in {!Check_def}. *)
-let check_default_refs ~scope tu_env comp_types comp_constants = function
-  | Some e -> check_undef_refs ~scope tu_env comp_types comp_constants e
-  | None -> []
-
-let check_enum_def ~scope tu_env comp_types comp_constants (e : Ast.def_enum) =
-  let diags = ref [] in
-  let add_all ds = diags := List.rev_append ds !diags in
-  List.iter
-    (fun ann ->
-      let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-      match c.value with
-      | Some expr ->
-          let ids = Check_core.expr_ident_refs (in_enum e expr) in
-          List.iter
-            (fun (id : Ast.ident Ast.node) ->
-              if
-                (not (Hashtbl.mem comp_constants id.data))
-                && (not (Hashtbl.mem comp_types id.data))
-                && not
-                     (SMap.mem id.data
-                        (match resolve_symbol tu_env (Ast.Unqualified id) with
-                        | Some (Constant, _) -> SMap.singleton id.data ()
-                        | _ -> SMap.empty))
-              then
-                add_all
-                  [
-                    error ~sm_name:scope id.loc
-                      (Fmt.str "undefined constant '%s'" id.data);
-                  ])
-            ids
-      | None -> ())
-    e.constants;
-  List.rev !diags
-
 let special_port_allows_input_kind = function
   | Ast.Product_recv -> true
   | Command_recv | Command_reg | Command_resp | Event | Param_get | Param_set
@@ -550,23 +475,6 @@ let check_special_port_spec ~scope ~loc tu_env (comp : Ast.def_component)
      else [])
   @ check_special_input_kind ~scope ~loc s
 
-let check_constant_def ~scope tu_env comp_types comp_constants
-    (c : Ast.def_constant) =
-  let ids = Check_core.expr_ident_refs c.value in
-  List.concat_map
-    (fun (id : Ast.ident Ast.node) ->
-      if
-        (not (Hashtbl.mem comp_constants id.data))
-        && (not (Hashtbl.mem comp_types id.data))
-        && Option.is_none (SMap.find_opt id.data tu_env.constants)
-      then
-        [
-          error ~sm_name:scope id.loc
-            (Fmt.str "undefined constant '%s'" id.data);
-        ]
-      else [])
-    ids
-
 let check_sm_instance ~scope ~loc tu_env (comp : Ast.def_component)
     (smi : Ast.spec_state_machine_instance) =
   let sm_name = Ast.string_of_qual_ident smi.machine.data in
@@ -625,8 +533,8 @@ let check_limits ~scope tu_env (t : Ast.spec_tlm_channel) =
         | diags -> diags)
       (t.low @ t.high)
 
-let check_member ~scope ~loc tu_env (comp : Ast.def_component) comp_types
-    comp_constants (member : Ast.component_member) =
+let check_member ~scope ~loc tu_env (comp : Ast.def_component)
+    (member : Ast.component_member) =
   match member with
   | Ast.Spec_command cmd -> check_command_spec ~scope ~loc tu_env comp cmd
   | Ast.Spec_event ev -> check_event_spec ~scope ~loc tu_env ev
@@ -683,13 +591,6 @@ let check_member ~scope ~loc tu_env (comp : Ast.def_component) comp_types
       | Some e -> check_nonneg_id ~scope tu_env e "record ID"
       | None -> [])
   | Ast.Spec_sm_instance smi -> check_sm_instance ~scope ~loc tu_env comp smi
-  | Ast.Def_array a ->
-      check_default_refs ~scope tu_env comp_types comp_constants a.default
-  | Ast.Def_enum e -> check_enum_def ~scope tu_env comp_types comp_constants e
-  | Ast.Def_struct s ->
-      check_default_refs ~scope tu_env comp_types comp_constants s.default
-  | Ast.Def_constant c ->
-      check_constant_def ~scope tu_env comp_types comp_constants c
   | _ -> []
 
 type ids =
@@ -1023,15 +924,13 @@ let check_displayable_members ~scope tu_env (comp : Ast.def_component) =
     comp.members
 
 let check_component ~scope ~loc tu_env (comp : Ast.def_component) =
-  let comp_types, comp_constants = build_comp_types comp in
   let resolved = Topology.resolve_component tu_env comp in
   let inside = enter_module tu_env comp.name.data in
   check_port_requirements ~scope ~loc resolved
   @ List.concat_map
       (fun ann ->
         let n = Ast.unannotate ann in
-        check_member ~scope ~loc:n.Ast.loc inside comp comp_types comp_constants
-          n.Ast.data)
+        check_member ~scope ~loc:n.Ast.loc inside comp n.Ast.data)
       comp.members
   @ check_all_duplicate_ids ~scope inside comp.members
   @ check_duplicate_special_ports ~scope comp.members
@@ -1099,22 +998,12 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
       | _ -> [])
     intf.members
 
-let run ~scope tu_env members =
-  let rec walk ~scope env members =
-    List.concat_map
-      (fun ann ->
-        let n = Ast.unannotate ann in
-        match n.Ast.data with
-        | Ast.Def_component c ->
-            let s = scope ^ "." ^ c.name.data in
-            check_component ~scope:s ~loc:n.loc env c
-        | Ast.Def_module m ->
-            let s = scope ^ "." ^ m.name.data in
-            let sub = enter_module env m.name.data in
-            walk ~scope:s sub m.members
-        | Ast.Def_port p -> check_port_def ~scope p
-        | Ast.Def_interface i -> check_interface ~scope env i
-        | _ -> [])
-      members
-  in
-  walk ~scope tu_env members
+let check_definition ~scope ~path:_ env (n : Ast.module_member Ast.node) =
+  match n.data with
+  | Ast.Def_component c ->
+      check_component ~scope:(scope ^ "." ^ c.name.data) ~loc:n.loc env c
+  | Ast.Def_port p -> check_port_def ~scope p
+  | Ast.Def_interface i -> check_interface ~scope env i
+  | _ -> []
+
+let run ~scope tu_env members = in_scopes check_definition ~scope tu_env members

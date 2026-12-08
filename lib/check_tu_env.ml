@@ -42,7 +42,6 @@ type tu_env = {
   state_machines : Ast.def_state_machine SMap.t;
   constants : Ast.def_constant SMap.t;
   types : type_def SMap.t;
-  alias_targets : Ast.type_name Ast.node SMap.t;
   enums : Ast.def_enum SMap.t;
   root : tu_env option;
 }
@@ -59,7 +58,6 @@ let empty_tu_env =
     state_machines = SMap.empty;
     constants = SMap.empty;
     types = SMap.empty;
-    alias_targets = SMap.empty;
     enums = SMap.empty;
     root = None;
   }
@@ -97,9 +95,13 @@ let add_symbol ~path kind (id : Ast.ident Ast.node) env =
   let prev = Option.value ~default:[] (SMap.find_opt id.data env.symbols) in
   { env with symbols = SMap.add id.data (s :: prev) env.symbols }
 
-let add_type_symbol ~path def (id : Ast.ident Ast.node) env =
-  let env = add_symbol ~path Type id env in
-  { env with types = SMap.add id.data def env.types }
+let type_def : Ast.module_member -> _ = function
+  | Ast.Def_abs_type t -> Some (t.name, Abstract_def)
+  | Ast.Def_alias_type t -> Some (t.name, Alias_def t.type_)
+  | Ast.Def_array a -> Some (a.name, Array_def a)
+  | Ast.Def_enum e -> Some (e.name, Enum_def e)
+  | Ast.Def_struct s -> Some (s.name, Struct_def s)
+  | _ -> None
 
 (* The state enum of [sm]: [__FPRIME_UNINITIALIZED], then the leaf states in
    the order of their names, each named by its path with [_], in the smallest
@@ -174,6 +176,8 @@ let state_machine_def : Ast.state_machine_member -> Ast.module_member option =
   | _ -> None
 
 let root env = Option.value env.root ~default:env
+let opt f = Option.fold ~none:[] ~some:f
+let each f l = List.concat_map (fun ann -> f (Ast.unannotate ann).Ast.data) l
 
 let overlay_env ~parent ~child =
   let u _ _ c = Some c in
@@ -190,7 +194,6 @@ let overlay_env ~parent ~child =
     state_machines = SMap.union u parent.state_machines child.state_machines;
     constants = SMap.union u parent.constants child.constants;
     types = SMap.union u parent.types child.types;
-    alias_targets = SMap.union u parent.alias_targets child.alias_targets;
     enums = SMap.union u parent.enums child.enums;
     root = Some (root parent);
   }
@@ -211,18 +214,20 @@ let rec build_env ~path members =
   in
   List.fold_left
     (fun env ann ->
-      let add = add_symbol ~path and add_type = add_type_symbol ~path in
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_abs_type t -> add_type Abstract_def t.name env
-      | Ast.Def_alias_type t ->
-          let env = add_type (Alias_def t.type_) t.name env in
-          let alias_targets = SMap.add t.name.data t.type_ env.alias_targets in
-          { env with alias_targets }
-      | Ast.Def_array a -> add_type (Array_def a) a.name env
-      | Ast.Def_enum e ->
-          let env = add_type (Enum_def e) e.name env in
-          { env with enums = SMap.add e.name.data e env.enums }
-      | Ast.Def_struct s -> add_type (Struct_def s) s.name env
+      let add = add_symbol ~path in
+      let member = (Ast.unannotate ann).Ast.data in
+      let env =
+        match type_def member with
+        | Some (id, def) ->
+            let env = add Type id env in
+            { env with types = SMap.add id.data def env.types }
+        | None -> env
+      in
+      match member with
+      | Ast.Def_abs_type _ | Ast.Def_alias_type _ | Ast.Def_array _
+      | Ast.Def_struct _ ->
+          env
+      | Ast.Def_enum e -> { env with enums = SMap.add e.name.data e env.enums }
       | Ast.Def_constant c ->
           let env = add Constant c.name env in
           { env with constants = SMap.add c.name.data c env.constants }
@@ -270,6 +275,35 @@ let enter_module env name =
   match SMap.find_opt name env.modules with
   | Some child -> overlay_env ~parent:env ~child
   | None -> env
+
+(* The scope that [member] opens, its kind, its name and its definitions: a
+   module, a component or a state machine. *)
+let sub_scope : Ast.module_member -> _ = function
+  | Ast.Def_module m -> Some (Module, m.name, m.members)
+  | Ast.Def_component c -> Some (Component, c.name, defs component_def c.members)
+  | Ast.Def_state_machine { name; members = Some ms; _ } ->
+      Some (State_machine, name, defs state_machine_def ms)
+  | _ -> None
+
+let in_scopes f ~scope env members =
+  let rec go ~scope ~path env members =
+    List.concat_map
+      (fun ann ->
+        let n = Ast.unannotate ann in
+        f ~scope ~path env n
+        @
+        match sub_scope n.Ast.data with
+        | Some (kind, (id : Ast.ident Ast.node), members) ->
+            go
+              ~scope:(scope ^ "." ^ id.data)
+              ~path:(path @ [ (kind, id.data) ])
+              (enter_module env id.data) members
+        | None -> [])
+      members
+  in
+  go ~scope ~path:[] env members
+
+let qualified path name = String.concat "." (List.map snd path @ [ name ])
 
 (* [find env field qi] is the definition of [qi] in the maps that [field]
    selects, with the environment that resolves the names it uses. The first
@@ -455,6 +489,69 @@ let check_type_name ~scope tu_env (tn : Ast.type_name Ast.node) =
   match tn.data with
   | Ast.Qual qi -> check_symbol_as_type ~scope tu_env qi
   | _ -> []
+
+let enum_has_constant (e : Ast.def_enum) name =
+  List.exists
+    (fun ann ->
+      let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
+      c.name.data = name)
+    e.constants
+
+(* Whether [qi] names a symbol or the constant of an enum, or a prefix of it a
+   constant whose value has the members that the rest selects. *)
+let any_prefix_resolves env qi =
+  let enum_constant q (id : Ast.ident Ast.node) =
+    match find env (fun env -> env.types) q with
+    | Some (_, Enum_def e) -> Some (enum_has_constant e id.data)
+    | _ -> None
+  in
+  let rec prefix = function
+    | Ast.Unqualified _ | Ast.Absolute _ -> false
+    | Ast.Qualified (q, id) -> (
+        match enum_constant q.data id with
+        | Some found -> found
+        | None -> (
+            match resolve_symbol ~want:[ Constant ] env q.data with
+            | Some (Constant, _) -> true
+            | _ -> prefix q.data))
+  in
+  Option.is_some (resolve_symbol env qi) || prefix qi
+
+(* The first name of [qi] that is not defined, as fpp-check reports it. *)
+let rec undefined_at env = function
+  | Ast.Qualified (q, id) ->
+      if Option.is_some (resolve_symbol env q.data) then id.loc
+      else undefined_at env q.data
+  | Ast.Unqualified (id : Ast.ident Ast.node) | Ast.Absolute id -> id.loc
+
+let rec check_names ~scope env (e : Ast.expr Ast.node) =
+  let names = check_names ~scope env in
+  match (Ast.qual_ident_of_expr e, e.data) with
+  | Some qi, _ ->
+      if any_prefix_resolves env qi then []
+      else
+        let dot = if Ast.is_absolute qi then "." else "" in
+        [
+          errorf ~sm_name:scope (undefined_at env qi) "undefined symbol '%s%s'"
+            dot
+            (Ast.string_of_qual_ident qi);
+        ]
+  | None, Ast.Sizeof tn -> check_type_names ~scope env tn
+  | None, (Ast.Paren inner | Ast.Unop (_, inner) | Ast.Dot (inner, _)) ->
+      names inner
+  | None, (Ast.Binop (l, _, r) | Ast.Subscript (l, r)) -> names l @ names r
+  | None, Ast.Array es -> List.concat_map names es
+  | None, Ast.Struct ms ->
+      List.concat_map
+        (fun (m : Ast.struct_member Ast.node) -> names m.data.value)
+        ms
+  | None, (Ast.Literal _ | Ast.Ident _ | Ast.Absolute_ident _) -> []
+
+and check_type_names ~scope env (tn : Ast.type_name Ast.node) =
+  check_type_name ~scope env tn @ check_size_names ~scope env tn
+
+and check_size_names ~scope env (tn : Ast.type_name Ast.node) =
+  match tn.data with Ast.String (Some e) -> check_names ~scope env e | _ -> []
 
 type eval_result =
   | Int of int
@@ -660,13 +757,6 @@ let rec promote shape v =
   | _ -> v
 
 let eval_visiting = Hashtbl.create 16
-
-let enum_has_constant (e : Ast.def_enum) name =
-  List.exists
-    (fun ann ->
-      let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-      c.name.data = name)
-    e.constants
 
 (* Spec: in the body of an enum, the name of one of its constants refers to
    it. *)
@@ -1084,10 +1174,10 @@ let resolve_alias env (tn : Ast.type_name) =
   let rec go visited env (tn : Ast.type_name) =
     match tn with
     | Ast.Qual qi -> (
-        match find env (fun env -> env.alias_targets) qi.data with
-        | Some (_, target) when List.memq target visited -> tn
-        | Some (env, target) -> go (target :: visited) env target.data
-        | None -> tn)
+        match find env (fun env -> env.types) qi.data with
+        | Some (_, Alias_def target) when List.memq target visited -> tn
+        | Some (env, Alias_def target) -> go (target :: visited) env target.data
+        | _ -> tn)
     | _ -> tn
   in
   go [] env tn

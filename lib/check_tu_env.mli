@@ -49,7 +49,6 @@ type tu_env = {
   state_machines : Ast.def_state_machine Check_env.SMap.t;
   constants : Ast.def_constant Check_env.SMap.t;
   types : type_def Check_env.SMap.t;  (** The definitions of the types. *)
-  alias_targets : Ast.type_name Ast.node Check_env.SMap.t;
   enums : Ast.def_enum Check_env.SMap.t;
   root : tu_env option;
       (** The top level that absolute names start from, or [None] if this is the
@@ -61,11 +60,21 @@ val build_tu_env : Ast.module_member Ast.node Ast.annotated list -> tu_env
 (** [build_tu_env members] is the environment of the definitions of [members],
     once {!merge_modules} merges them. *)
 
+val type_def : Ast.module_member -> (Ast.ident Ast.node * type_def) option
+(** [type_def m] is the name and the definition of the type that [m] defines, if
+    it defines one. *)
+
 val defs :
   ('a -> Ast.module_member option) ->
   'a Ast.node Ast.annotated list ->
   Ast.module_member Ast.node Ast.annotated list
 (** [defs def members] is the definitions that [def] finds in [members]. *)
+
+val opt : ('a -> 'b list) -> 'a option -> 'b list
+(** [opt f x] is [f v] if [x] is [Some v], and [[]] otherwise. *)
+
+val each : ('a -> 'b list) -> 'a Ast.node Ast.annotated list -> 'b list
+(** [each f l] is [f] of the data of each element of [l], concatenated. *)
 
 val component_def : Ast.component_member -> Ast.module_member option
 (** [component_def m] is the definition [m] of a component scope, as a module
@@ -78,6 +87,26 @@ val state_machine_def : Ast.state_machine_member -> Ast.module_member option
 val enter_module : tu_env -> string -> tu_env
 (** [enter_module env name] is the environment inside module [name] of [env], on
     top of [env]. It is [env] if there is no such module. *)
+
+val in_scopes :
+  (scope:string ->
+  path:(symbol_kind * string) list ->
+  tu_env ->
+  Ast.module_member Ast.node ->
+  'a list) ->
+  scope:string ->
+  tu_env ->
+  Ast.module_member Ast.node Ast.annotated list ->
+  'a list
+(** [in_scopes f ~scope env members] is [f ~scope ~path env m] for each member
+    [m] of [members] and, after a member that opens a module, a component or a
+    state machine, [in_scopes] of the definitions of that scope, in source
+    order. [env] and [scope] are those of the scope of [m], [scope] the names of
+    its scopes after the one given, and [path] those scopes, outermost first. *)
+
+val qualified : (symbol_kind * string) list -> string -> string
+(** [qualified path name] is the qualified name of the definition [name] in the
+    scope [path] of {!in_scopes}. *)
 
 val merge_modules :
   Ast.module_member Ast.node Ast.annotated list ->
@@ -140,6 +169,16 @@ val check_type_name :
   scope:string -> tu_env -> Ast.type_name Ast.node -> Check_env.diagnostic list
 (** [check_type_name ~scope env tn] checks that the type name [tn] refers to a
     valid type in the environment. *)
+
+val check_names :
+  scope:string -> tu_env -> Ast.expr Ast.node -> Check_env.diagnostic list
+(** [check_names ~scope env e] checks that each name that [e] uses is defined in
+    [env], the type names of its [sizeof] expressions included. *)
+
+val check_size_names :
+  scope:string -> tu_env -> Ast.type_name Ast.node -> Check_env.diagnostic list
+(** [check_size_names ~scope env tn] is {!check_names} of the size of [tn], if
+    it is a string type with a size. *)
 
 (** {1:eval Expression evaluation} *)
 

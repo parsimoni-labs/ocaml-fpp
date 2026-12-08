@@ -1,175 +1,45 @@
 open Check_env
 open Check_tu_env
 
-(* The scope that [member] opens, its name and its definitions: a module, a
-   component or a state machine. *)
-let sub_scope : Ast.module_member -> _ = function
-  | Ast.Def_module m -> Some (m.name, m.members)
-  | Ast.Def_component c -> Some (c.name, defs component_def c.members)
-  | Ast.Def_state_machine { name; members = Some ms; _ } ->
-      Some (name, defs state_machine_def ms)
-  | _ -> None
-
-(* [in_scopes f ~scope tu_env members] is [f] applied to [members] and to the
-   definitions of each scope nested in them, in the environment of that
-   scope. *)
-let rec in_scopes f ~scope tu_env members =
-  f ~scope tu_env members
-  @ List.concat_map
-      (fun ann ->
-        match sub_scope (Ast.unannotate ann).Ast.data with
-        | Some ((id : Ast.ident Ast.node), members) ->
-            in_scopes f
-              ~scope:(scope ^ "." ^ id.data)
-              (enter_module tu_env id.data)
-              members
-        | None -> [])
-      members
-
-let check_constant_exprs ~scope tu_env members =
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Def_constant c ->
-          check_array_expr ~scope tu_env c.value
-          @ check_struct_expr_dupes ~scope c.value
-      | Ast.Def_array a -> (
-          match a.default with
-          | Some e ->
-              check_expr ~scope tu_env e @ check_struct_expr_dupes ~scope e
-          | None -> [])
-      | Ast.Def_enum e -> (
-          List.concat_map
-            (fun ann ->
-              let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-              match c.value with
-              | Some x -> check_expr ~scope tu_env (in_enum e x)
-              | None -> [])
-            e.constants
-          @
-          match e.default with
-          | Some e -> check_expr ~scope tu_env e
-          | None -> [])
-      | Ast.Def_struct s -> (
-          match s.default with
-          | Some e ->
-              check_expr ~scope tu_env e @ check_struct_expr_dupes ~scope e
-          | None -> [])
-      | _ -> [])
-    members
-
-(* Whether [qi] names a symbol or the constant of an enum, or a prefix of it a
-   constant whose value has the members that the rest selects. *)
-let any_prefix_resolves tu_env qi =
-  let enum_constant q (id : Ast.ident Ast.node) =
-    match find tu_env (fun env -> env.types) q with
-    | Some (_, Enum_def e) ->
-        Some
-          (List.exists
-             (fun ann ->
-               let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-               c.name.data = id.data)
-             e.constants)
-    | _ -> None
+let check_constant_exprs ~scope ~path:_ tu_env (n : Ast.module_member Ast.node)
+    =
+  let default e =
+    check_expr ~scope tu_env e @ check_struct_expr_dupes ~scope e
   in
-  let rec prefix = function
-    | Ast.Unqualified _ | Ast.Absolute _ -> false
-    | Ast.Qualified (q, id) -> (
-        match enum_constant q.data id with
-        | Some found -> found
-        | None -> (
-            match resolve_symbol ~want:[ Constant ] tu_env q.data with
-            | Some (Constant, _) -> true
-            | _ -> prefix q.data))
-  in
-  Option.is_some (resolve_symbol tu_env qi) || prefix qi
+  match n.data with
+  | Ast.Def_constant c ->
+      check_array_expr ~scope tu_env c.value
+      @ check_struct_expr_dupes ~scope c.value
+  | Ast.Def_array a -> opt default a.default
+  | Ast.Def_enum e ->
+      each
+        (fun (c : Ast.def_enum_constant) ->
+          opt (fun x -> check_expr ~scope tu_env (in_enum e x)) c.value)
+        e.constants
+      @ opt (check_expr ~scope tu_env) e.default
+  | Ast.Def_struct s -> opt default s.default
+  | _ -> []
 
-(* The first name of [qi] that is not defined, as fpp-check reports it. *)
-let rec undefined_at ~root_env tu_env = function
-  | Ast.Qualified (q, id) ->
-      if
-        Option.is_some (resolve_symbol tu_env q.data)
-        || Option.is_some (resolve_symbol root_env q.data)
-      then id.loc
-      else undefined_at ~root_env tu_env q.data
-  | Ast.Unqualified (id : Ast.ident Ast.node) | Ast.Absolute id -> id.loc
-
-let undefined_qualified ~scope ~root_env tu_env qi =
-  if any_prefix_resolves tu_env qi || any_prefix_resolves root_env qi then []
-  else
-    let dot = if Ast.is_absolute qi then "." else "" in
-    [
-      errorf ~sm_name:scope
-        (undefined_at ~root_env tu_env qi)
-        "undefined symbol '%s%s'" dot
-        (Ast.string_of_qual_ident qi);
-    ]
-
-let check_undef_constant_refs ~scope ~root_env tu_env (e : Ast.expr Ast.node) =
-  let rec walk (e : Ast.expr Ast.node) =
-    match e.data with
-    | Ast.Ident id ->
-        if
-          Option.is_none (SMap.find_opt id.data tu_env.constants)
-          && Option.is_none (resolve_symbol tu_env (Ast.Unqualified id))
-          && Option.is_none (resolve_symbol root_env (Ast.Unqualified id))
-        then
-          [
-            error ~sm_name:scope id.loc
-              (Fmt.str "undefined symbol '%s'" id.data);
-          ]
-        else []
-    | Ast.Absolute_ident id ->
-        if Option.is_none (resolve_symbol tu_env (Ast.Absolute id)) then
-          [
-            error ~sm_name:scope id.loc
-              (Fmt.str "undefined symbol '.%s'" id.data);
-          ]
-        else []
-    | Ast.Dot (_, _) -> (
-        match Ast.qual_ident_of_expr e with
-        | Some qi -> undefined_qualified ~scope ~root_env tu_env qi
-        | None ->
-            let inner = match e.data with Ast.Dot (i, _) -> i | _ -> e in
-            walk inner)
-    | Ast.Paren inner -> walk inner
-    | Ast.Unop (_, inner) -> walk inner
-    | Ast.Binop (l, _, r) -> walk l @ walk r
-    | Ast.Array es -> List.concat_map walk es
-    | Ast.Struct ms ->
-        List.concat_map
-          (fun (m : Ast.struct_member Ast.node) -> walk m.data.value)
-          ms
-    | Ast.Subscript (a, i) -> walk a @ walk i
-    | _ -> []
-  in
-  walk e
-
-let rec check_undef_constants ~scope ~root_env tu_env members =
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Def_constant c ->
-          check_undef_constant_refs ~scope ~root_env tu_env c.value
-      | Ast.Def_enum e ->
-          List.concat_map
-            (fun ann ->
-              let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-              match c.value with
-              | Some expr ->
-                  check_undef_constant_refs ~scope ~root_env tu_env
-                    (in_enum e expr)
-              | None -> [])
-            e.constants
-      | Ast.Def_module m ->
-          let sub = enter_module tu_env m.name.data in
-          check_undef_constants
-            ~scope:(scope ^ "." ^ m.name.data)
-            ~root_env sub m.members
-      | _ -> [])
-    members
+(* The names that the definition [n] uses, but the default of an enum, which
+   {!check_enum_default} checks. *)
+let check_uses ~scope ~path:_ tu_env (n : Ast.module_member Ast.node) =
+  let names = check_names ~scope tu_env in
+  let sizes = check_size_names ~scope tu_env in
+  match n.data with
+  | Ast.Def_constant c -> names c.value
+  | Ast.Def_enum e ->
+      each
+        (fun (c : Ast.def_enum_constant) ->
+          opt (fun x -> names (in_enum e x)) c.value)
+        e.constants
+  | Ast.Def_array a -> names a.size @ sizes a.elt_type @ opt names a.default
+  | Ast.Def_struct s ->
+      each
+        (fun (m : Ast.struct_type_member) -> sizes m.type_ @ opt names m.size)
+        s.members
+      @ opt names s.default
+  | Ast.Def_alias_type t -> sizes t.type_
+  | _ -> []
 
 (* Whether each type and constant definition of a module, by the location of
    its name, is a dictionary definition: fpp-check matches the location
@@ -649,98 +519,61 @@ let check_struct_def ~scope tu_env (s : Ast.def_struct) =
   in
   member_diags @ default_diags @ conversion_diags
 
-let check_type_def ~scope tu_env members =
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Def_alias_type t -> (
-          match t.type_.data with
-          | Ast.String (Some sz) -> (
-              let v, d = eval_expr ~scope tu_env sz in
-              d
-              @
-              match v with
-              | Int n when n < 0 ->
-                  [
-                    error ~sm_name:scope sz.loc
-                      "string size must be non-negative";
-                  ]
-              | Int n when n > 0x7FFFFFFF ->
-                  [ error ~sm_name:scope sz.loc "string size too large" ]
-              | String _ ->
-                  [
-                    error ~sm_name:scope sz.loc
-                      "string size must be a numeric expression";
-                  ]
-              | _ -> [])
-          | _ -> [])
-      | _ -> [])
-    members
+let check_definitions ~scope ~path:_ tu_env (n : Ast.module_member Ast.node) =
+  match n.data with
+  | Ast.Def_alias_type t -> check_type_string_size ~scope tu_env t.type_
+  | Ast.Def_array a -> check_array_def ~scope tu_env a
+  | Ast.Def_enum e -> check_enum_def ~scope ~loc:n.loc tu_env e
+  | Ast.Def_struct s -> check_struct_def ~scope tu_env s
+  | _ -> []
 
-let check_definitions ~scope tu_env members =
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Def_array a -> check_array_def ~scope tu_env a
-      | Ast.Def_enum e -> check_enum_def ~scope ~loc:n.loc tu_env e
-      | Ast.Def_struct s -> check_struct_def ~scope tu_env s
-      | _ -> [])
-    members
-
-let check_dictionary_defs ~scope tu_env members =
+let check_dictionary_defs ~scope ~path:_ tu_env (n : Ast.module_member Ast.node)
+    =
   let not_displayable (tn : Ast.type_name Ast.node) =
     not (displayable tu_env tn.data)
   in
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Def_array a when a.dictionary && not_displayable a.elt_type ->
+  match n.data with
+  | Ast.Def_array a when a.dictionary && not_displayable a.elt_type ->
+      [
+        error ~sm_name:scope n.loc
+          (Fmt.str "dictionary array '%s' element type is not displayable"
+             a.name.data);
+      ]
+  | Ast.Def_struct s when s.dictionary ->
+      List.filter_map
+        (fun ann ->
+          let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
+          if not_displayable m.type_ then
+            Some
+              (error ~sm_name:scope n.loc
+                 (Fmt.str
+                    "dictionary struct '%s' member '%s' type is not displayable"
+                    s.name.data m.name.data))
+          else None)
+        s.members
+  | Ast.Def_alias_type t when t.dictionary && not_displayable t.type_ ->
+      [
+        error ~sm_name:scope n.loc
+          (Fmt.str "dictionary type '%s' aliases a non-displayable type"
+             t.name.data);
+      ]
+  | Ast.Def_constant c when c.dictionary -> (
+      match fst (eval_expr ~scope tu_env c.value) with
+      | Array _ | Struct _ ->
           [
             error ~sm_name:scope n.loc
-              (Fmt.str "dictionary array '%s' element type is not displayable"
-                 a.name.data);
+              (Fmt.str
+                 "dictionary constant '%s' must have a numeric, Boolean, \
+                  string or enum type"
+                 c.name.data);
           ]
-      | Ast.Def_struct s when s.dictionary ->
-          List.filter_map
-            (fun ann ->
-              let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
-              if not_displayable m.type_ then
-                Some
-                  (error ~sm_name:scope n.loc
-                     (Fmt.str
-                        "dictionary struct '%s' member '%s' type is not \
-                         displayable"
-                        s.name.data m.name.data))
-              else None)
-            s.members
-      | Ast.Def_alias_type t when t.dictionary && not_displayable t.type_ ->
-          [
-            error ~sm_name:scope n.loc
-              (Fmt.str "dictionary type '%s' aliases a non-displayable type"
-                 t.name.data);
-          ]
-      | Ast.Def_constant c when c.dictionary -> (
-          match fst (eval_expr ~scope tu_env c.value) with
-          | Array _ | Struct _ ->
-              [
-                error ~sm_name:scope n.loc
-                  (Fmt.str
-                     "dictionary constant '%s' must have a numeric, Boolean, \
-                      string or enum type"
-                     c.name.data);
-              ]
-          | _ -> [])
       | _ -> [])
-    members
+  | _ -> []
 
 let run ~scope tu_env members =
   let exprs = in_scopes check_constant_exprs ~scope tu_env members in
-  let undef = check_undef_constants ~scope ~root_env:tu_env tu_env members in
+  let names = in_scopes check_uses ~scope tu_env members in
   let spec_locs = check_spec_locs ~scope tu_env members in
   let defs = in_scopes check_definitions ~scope tu_env members in
-  let type_defs = check_type_def ~scope tu_env members in
   let dictionary = in_scopes check_dictionary_defs ~scope tu_env members in
-  exprs @ undef @ spec_locs @ defs @ type_defs @ dictionary
+  exprs @ names @ spec_locs @ defs @ dictionary
