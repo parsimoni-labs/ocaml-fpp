@@ -377,7 +377,7 @@ let test_interface_import_undefined () =
     {| interface I { import Nope } |}
 
 let test_import_port_as_interface () =
-  expect_error ~substr:"'P' is a port, not an interface"
+  expect_error ~substr:"undefined interface 'P'"
     {|
     port P
     passive component C { import P }

@@ -132,52 +132,21 @@ val resolve_symbol :
 (** [resolve_symbol ~want env qi] is the kind and location of
     [symbol ~want env qi]. *)
 
-val check_symbol_as_type :
+val check_symbol_as :
+  symbol_kind ->
   scope:Check_env.scope ->
   tu_env ->
   Ast.qual_ident Ast.node ->
   Check_env.diagnostic list
-(** [check_symbol_as_type ~scope env qi] checks that [qi] is defined, as a type.
-*)
-
-val check_symbol_as_topology :
-  scope:Check_env.scope ->
-  tu_env ->
-  Ast.qual_ident Ast.node ->
-  Check_env.diagnostic list
-(** [check_symbol_as_topology ~scope env qi] checks that [qi] resolves to a
-    topology. *)
-
-val check_symbol_as_port :
-  scope:Check_env.scope ->
-  tu_env ->
-  Ast.qual_ident Ast.node ->
-  Check_env.diagnostic list
-(** [check_symbol_as_port ~scope env qi] checks that [qi] resolves to a port. *)
-
-val check_symbol_as_state_machine :
-  scope:Check_env.scope ->
-  tu_env ->
-  Ast.qual_ident Ast.node ->
-  Check_env.diagnostic list
-(** [check_symbol_as_state_machine ~scope env qi] checks that [qi] resolves to a
-    state machine. *)
-
-val check_symbol_as_interface :
-  scope:Check_env.scope ->
-  tu_env ->
-  Ast.qual_ident Ast.node ->
-  Check_env.diagnostic list
-(** [check_symbol_as_interface ~scope env qi] checks that [qi] resolves to a
-    port interface. *)
+(** [check_symbol_as kind ~scope env qi] checks that [qi] resolves to a symbol
+    of kind [kind]; a component instance can also be a topology. *)
 
 val check_symbol_as_instance :
   scope:Check_env.scope ->
   tu_env ->
   Ast.qual_ident Ast.node ->
   Check_env.diagnostic list
-(** [check_symbol_as_instance ~scope env qi] checks that [qi] resolves to a
-    component instance, or to a topology used as one. *)
+(** [check_symbol_as_instance] is [check_symbol_as Instance]. *)
 
 val check_type_name :
   scope:Check_env.scope ->

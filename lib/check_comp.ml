@@ -371,7 +371,7 @@ let check_non_async_general ~scope (g : Ast.port_instance_general) =
 let check_general_port_type ~scope ~loc tu_env (g : Ast.port_instance_general) =
   match g.port with
   | Some qi ->
-      check_symbol_as_port ~scope tu_env qi
+      check_symbol_as Port ~scope tu_env qi
       @
       if g.kind = Async_input then
         check_async_port_type ~scope ~loc tu_env qi g.name.data
@@ -461,7 +461,7 @@ let check_sm_instance ~scope ~loc tu_env (comp : Ast.def_component)
       comp.members
   in
   (if is_comp_local then []
-   else check_symbol_as_state_machine ~scope tu_env smi.machine)
+   else check_symbol_as State_machine ~scope tu_env smi.machine)
   @ (match smi.priority with
     | Some e ->
         check_numeric_expr ~scope tu_env e "state machine instance priority"
@@ -781,7 +781,7 @@ let check_interface_imports ~scope tu_env (comp : Ast.def_component) =
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Spec_import_interface qi ->
-          check_symbol_as_interface ~scope tu_env qi
+          check_symbol_as Interface ~scope tu_env qi
       | _ -> [])
     comp.members
 
@@ -941,9 +941,9 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
         match (Ast.unannotate ann).Ast.data with
         | Ast.Port_instance (General g) -> (
             match g.port with
-            | Some qi -> check_symbol_as_port ~scope tu_env qi
+            | Some qi -> check_symbol_as Port ~scope tu_env qi
             | None -> [])
-        | Ast.Import qi -> check_symbol_as_interface ~scope tu_env qi
+        | Ast.Import qi -> check_symbol_as Interface ~scope tu_env qi
         | _ -> [])
       intf.members
   @

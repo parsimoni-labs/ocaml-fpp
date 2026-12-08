@@ -369,125 +369,58 @@ let article kind =
   | 'a' | 'e' | 'i' | 'o' | 'u' -> "an"
   | _ -> "a"
 
-(* The error that [qi], resolved for [want], names no [what]. *)
-let undefined ~want ~scope tu_env (qi : Ast.qual_ident Ast.node) what =
-  let msg =
-    match non_qualifier ~want tu_env qi.data with
-    | Some s ->
-        Fmt.str "invalid use of %s '%s': not a qualifier"
+(* The first name of [qi] that is not defined, as fpp-check reports it: an
+   absolute name is reported at its dot. *)
+let rec undefined_at env (qi : Ast.qual_ident Ast.node) =
+  match qi.data with
+  | Ast.Qualified (q, id) ->
+      if Option.is_some (resolve_symbol env q.data) then id.loc
+      else undefined_at env q
+  | Ast.Unqualified id -> id.loc
+  | Ast.Absolute _ -> qi.loc
+
+(* The kinds of symbol that a use of [kind] accepts: a component instance can
+   name a topology. *)
+let accepted = function Instance -> [ Instance; Topology ] | kind -> [ kind ]
+
+(* A use of [kind] looks [qi] up in the name group of [kind], as fpp-check
+   does: a symbol of that group but of another kind is a misuse, at [qi], and a
+   symbol of another group is not found, at the first name that is not
+   defined. *)
+let check_symbol_as kind ~scope tu_env (qi : Ast.qual_ident Ast.node) =
+  let want = accepted kind in
+  match symbol ~want tu_env qi.data with
+  | Some s when List.mem s.kind want -> []
+  | Some s when visible ~want s ->
+      [
+        errorf ~scope qi.loc "'%s' is %s %s, not %s %s"
+          (Ast.string_of_qual_ident qi.data)
+          (article s.kind)
           (string_of_symbol_kind s.kind)
-          s.full_name
-    | None ->
-        Fmt.str "undefined %s '%s'" what (Ast.string_of_qual_ident qi.data)
-  in
-  [ error ~scope qi.loc msg ]
-
-let check_symbol_as_type ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Type ] tu_env qi.data with
-  | Some (Type, _) -> []
-  | None -> undefined ~want:[ Type ] ~scope tu_env qi "type"
-  | Some (kind, _) ->
-      [
-        error ~scope qi.loc
-          (Fmt.str "'%s' is %s %s, not a type"
-             (Ast.string_of_qual_ident qi.data)
-             (article kind)
-             (string_of_symbol_kind kind));
+          (article kind)
+          (string_of_symbol_kind kind);
       ]
+  | Some _ | None -> (
+      match non_qualifier ~want tu_env qi.data with
+      | Some s ->
+          [
+            errorf ~scope qi.loc "invalid use of %s '%s': not a qualifier"
+              (string_of_symbol_kind s.kind)
+              s.full_name;
+          ]
+      | None ->
+          [
+            errorf ~scope (undefined_at tu_env qi) "undefined %s '%s%s'"
+              (string_of_symbol_kind kind)
+              (if Ast.is_absolute qi.data then "." else "")
+              (Ast.string_of_qual_ident qi.data);
+          ])
 
-let check_symbol_as_topology ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Topology ] tu_env qi.data with
-  | Some (Topology, _) -> []
-  | Some (kind, _) ->
-      [
-        error ~scope qi.loc
-          (Fmt.str "'%s' is %s %s, not a topology"
-             (Ast.string_of_qual_ident qi.data)
-             (article kind)
-             (string_of_symbol_kind kind));
-      ]
-  | None -> undefined ~want:[ Topology ] ~scope tu_env qi "topology"
-
-let is_builtin_port (qi : Ast.qual_ident) =
-  match qi with Ast.Unqualified id -> id.data = "serial" | _ -> false
-
-let check_symbol_as_port ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  if is_builtin_port qi.data then []
-  else
-    match resolve_symbol ~want:[ Port ] tu_env qi.data with
-    | Some (Port, _) -> []
-    | Some (Module, _) ->
-        [
-          error ~scope qi.loc
-            (Fmt.str "'%s' is a module, not a port"
-               (Ast.string_of_qual_ident qi.data));
-        ]
-    | Some (kind, _) ->
-        [
-          error ~scope qi.loc
-            (Fmt.str "'%s' is %s %s, not a port"
-               (Ast.string_of_qual_ident qi.data)
-               (article kind)
-               (string_of_symbol_kind kind));
-        ]
-    | None -> undefined ~want:[ Port ] ~scope tu_env qi "port"
-
-let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ State_machine ] tu_env qi.data with
-  | Some (State_machine, _) -> []
-  | Some (Module, _) ->
-      [
-        error ~scope qi.loc
-          (Fmt.str "'%s' is a module, not a state machine"
-             (Ast.string_of_qual_ident qi.data));
-      ]
-  | Some (kind, _) ->
-      [
-        error ~scope qi.loc
-          (Fmt.str "'%s' is %s %s, not a state machine"
-             (Ast.string_of_qual_ident qi.data)
-             (article kind)
-             (string_of_symbol_kind kind));
-      ]
-  | None -> undefined ~want:[ State_machine ] ~scope tu_env qi "state machine"
-
-let check_symbol_as_interface ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Interface ] tu_env qi.data with
-  | Some (Interface, _) -> []
-  | Some (kind, _) ->
-      [
-        error ~scope qi.loc
-          (Fmt.str "'%s' is %s %s, not an interface"
-             (Ast.string_of_qual_ident qi.data)
-             (article kind)
-             (string_of_symbol_kind kind));
-      ]
-  | None -> undefined ~want:[ Interface ] ~scope tu_env qi "interface"
-
-let check_symbol_as_instance ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Instance; Topology ] tu_env qi.data with
-  | Some ((Instance | Topology), _) -> []
-  | Some (Module, _) ->
-      [
-        error ~scope qi.loc
-          (Fmt.str "'%s' is a module, not a component instance"
-             (Ast.string_of_qual_ident qi.data));
-      ]
-  | Some (kind, _) ->
-      [
-        error ~scope qi.loc
-          (Fmt.str "'%s' is %s %s, not a component instance"
-             (Ast.string_of_qual_ident qi.data)
-             (article kind)
-             (string_of_symbol_kind kind));
-      ]
-  | None ->
-      undefined ~want:[ Instance; Topology ] ~scope tu_env qi
-        "component instance"
+let check_symbol_as_instance = check_symbol_as Instance
 
 let check_type_name ~scope tu_env (tn : Ast.type_name Ast.node) =
   match tn.data with
-  | Ast.Qual qi -> check_symbol_as_type ~scope tu_env qi
+  | Ast.Qual qi -> check_symbol_as Type ~scope tu_env qi
   | _ -> []
 
 let enum_has_constant (e : Ast.def_enum) name =
@@ -499,42 +432,25 @@ let enum_has_constant (e : Ast.def_enum) name =
 
 (* Whether [qi] names a symbol or the constant of an enum, or a prefix of it a
    constant whose value has the members that the rest selects. *)
-let any_prefix_resolves env qi =
-  let enum_constant q (id : Ast.ident Ast.node) =
-    match find env (fun env -> env.types) q with
-    | Some (_, Enum_def e) -> Some (enum_has_constant e id.data)
-    | _ -> None
-  in
-  let rec prefix = function
-    | Ast.Unqualified _ | Ast.Absolute _ -> false
-    | Ast.Qualified (q, id) -> (
-        match enum_constant q.data id with
-        | Some found -> found
-        | None -> (
-            match resolve_symbol ~want:[ Constant ] env q.data with
-            | Some (Constant, _) -> true
-            | _ -> prefix q.data))
-  in
-  Option.is_some (resolve_symbol env qi) || prefix qi
-
-(* The first name of [qi] that is not defined, as fpp-check reports it. *)
-let rec undefined_at env = function
-  | Ast.Qualified (q, id) ->
-      if Option.is_some (resolve_symbol env q.data) then id.loc
-      else undefined_at env q.data
-  | Ast.Unqualified (id : Ast.ident Ast.node) | Ast.Absolute id -> id.loc
+(* Whether a prefix of [qi] names a constant whose value has the members that
+   [qi] selects, or an enum that has the constant that [qi] names. *)
+let rec prefix_resolves env = function
+  | Ast.Unqualified _ | Ast.Absolute _ -> false
+  | Ast.Qualified (q, id) -> (
+      match find env (fun env -> env.types) q.data with
+      | Some (_, Enum_def e) -> enum_has_constant e id.data
+      | _ -> (
+          match resolve_symbol ~want:[ Constant ] env q.data with
+          | Some (Constant, _) -> true
+          | _ -> prefix_resolves env q.data))
 
 let rec check_names ~scope env (e : Ast.expr Ast.node) =
   let names = check_names ~scope env in
   match (Ast.qual_ident_of_expr e, e.data) with
   | Some qi, _ ->
-      if any_prefix_resolves env qi then []
-      else
-        let dot = if Ast.is_absolute qi then "." else "" in
-        [
-          errorf ~scope (undefined_at env qi) "undefined symbol '%s%s'" dot
-            (Ast.string_of_qual_ident qi);
-        ]
+      if Option.is_none (resolve_symbol env qi) && prefix_resolves env qi then
+        []
+      else check_symbol_as Constant ~scope env (Ast.node e.loc qi)
   | None, Ast.Sizeof tn -> check_type_names ~scope env tn
   | None, (Ast.Paren inner | Ast.Unop (_, inner) | Ast.Dot (inner, _)) ->
       names inner

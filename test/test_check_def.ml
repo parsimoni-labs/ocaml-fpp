@@ -408,12 +408,12 @@ let test_constant_undefined_ref () =
 (* In [q.x], [q] names a constant if [q.x] names none: a type or a component
    has no members to select. *)
 let test_constant_undefined_member () =
-  expect_error ~substr:"undefined symbol 'E.X'"
+  expect_error ~substr:"undefined constant 'E.X'"
     {|
     enum E { A }
     constant a = E.X
   |};
-  expect_error ~substr:"undefined symbol 'C.d'"
+  expect_error ~substr:"undefined constant 'C.d'"
     {|
     passive component C { constant c = 1 }
     constant a = C.d
@@ -442,8 +442,8 @@ let test_state_enum_constants () =
     |}
       use
   in
-  expect_error ~substr:"undefined symbol 'SM.State.X'" (sm "SM.State.X");
-  expect_error ~substr:"undefined symbol 'SM.State.S1'" (sm "SM.State.S1");
+  expect_error ~substr:"undefined constant 'SM.State.X'" (sm "SM.State.X");
+  expect_error ~substr:"undefined constant 'SM.State.S1'" (sm "SM.State.S1");
   expect_no_errors (sm "SM.State.S1_S2");
   expect_no_errors (sm "SM.State.__FPRIME_UNINITIALIZED");
   expect_no_errors (sm "SM.State.S3\n array A = [2] SM.State default a");

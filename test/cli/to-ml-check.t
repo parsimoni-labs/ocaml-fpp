@@ -68,7 +68,7 @@ machine, and an undefined type in a struct that it defines.
   > }
   > EOF
   $ ofpp to-ml -o constant.ml constant.fpp
-  ✗ constant.fpp:2:16: error in SM 'C': undefined symbol 'undefined_k'
+  ✗ constant.fpp:2:16: error in SM 'C': undefined constant 'undefined_k'
   [1]
   $ test -e constant.ml
   [1]
