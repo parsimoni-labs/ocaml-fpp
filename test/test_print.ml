@@ -242,6 +242,17 @@ let test_shifts () =
      constant c = 1 << (2 >> 3)\n\
      constant d = 1<<2>>-3"
 
+let test_implements () =
+  check_print
+    ~expected:
+      "topology A implements I { }\n\n\
+       deployment topology B implements I, .M.J {\n\
+      \  instance c\n\
+       }\n"
+    "topology A implements I {}\n\
+     deployment topology B implements I\n\
+    \  .M.J { instance c }"
+
 let test_negative () =
   check_print ~expected:"constant n = -1\n\ndictionary constant m = -0x10\n"
     "constant n = -1; dictionary constant m = -0x10"
@@ -497,6 +508,7 @@ let suite =
       Alcotest.test_case "packets" `Quick test_packets;
       Alcotest.test_case "binops" `Quick test_binops;
       Alcotest.test_case "shifts" `Quick test_shifts;
+      Alcotest.test_case "implements" `Quick test_implements;
       Alcotest.test_case "negative" `Quick test_negative;
       Alcotest.test_case "component" `Quick test_component;
       Alcotest.test_case "misc" `Quick test_misc;

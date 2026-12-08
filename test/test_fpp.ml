@@ -125,6 +125,17 @@ let test_sizeof () = test_string "constant a = 4 - sizeof(M.T)" ()
 let test_shift () =
   test_string "constant a = 1 << 2 >> 3; constant b = -1<<2" ()
 
+let test_implements () =
+  List.iter
+    (fun s -> test_string s ())
+    [
+      "topology T implements I { }";
+      "deployment topology T implements I, .M.J {\n  instance c\n}";
+      "topology T implements I\n  M.J { }";
+      "topology T implements { }";
+    ];
+  test_rejected "topology T implements\n I { }" ()
+
 let test_deployment () =
   test_string
     {|
@@ -562,6 +573,7 @@ let suite =
       Alcotest.test_case "continuation" `Quick test_continuation;
       Alcotest.test_case "sizeof" `Quick test_sizeof;
       Alcotest.test_case "shift" `Quick test_shift;
+      Alcotest.test_case "implements" `Quick test_implements;
       Alcotest.test_case "deployment" `Quick test_deployment;
       Alcotest.test_case "action_list" `Quick test_action_list;
       Alcotest.test_case "do_braces" `Quick test_do_braces;

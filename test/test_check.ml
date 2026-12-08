@@ -37,7 +37,6 @@ let run_sh =
 
 (* ── Expected failures ────────────────────────────────────────────── *)
 
-let implements = "topology implements clause not parsed"
 let framework = "framework definition rules not checked"
 let size_store = "implied use of FwSizeStoreType not checked"
 let string_size = "implied use of FW_FIXED_LENGTH_STRING_SIZE not checked"
@@ -58,10 +57,6 @@ let expected_failures =
     (* ofpp cannot parse the input *)
     ("spec_loc/system_ok", "location specifier of a system not parsed");
     ("spec_loc/system_path_error", "location specifier of a system not parsed");
-    ("top_ports/implements", implements);
-    ("top_ports/implements_port_mismatch_1", implements);
-    ("top_ports/implements_port_mismatch_2", implements);
-    ("top_ports/implements_port_missing", implements);
     (* ofpp accepts the input *)
     ("framework_defs/dp_state_not_enum", framework);
     ("framework_defs/fw_assert_arg_type_not_integer", framework);

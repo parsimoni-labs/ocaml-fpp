@@ -295,6 +295,39 @@ let subtopology =
 
 let test_topology_instance () = expect_no_errors subtopology
 
+(* A topology implements an interface when each port of the interface is a
+   port of the topology, of the same kind, type and size. *)
+let test_implements () =
+  let src ?(implements = "I") ?(ports = "port r = c.q") iface =
+    component
+    ^ Fmt.str
+        {|
+        constant N = 1
+        interface I { %s }
+        instance c: C base id 0x100
+        topology Sub { instance c
+          port s = c.q }
+        topology A implements %s { instance Sub
+          %s }
+        |}
+        iface implements ports
+  in
+  expect_no_errors (src "output port r: P");
+  expect_no_errors (src "output port r: [N] P");
+  expect_no_errors (src ~ports:"port r = Sub.s" "output port r: P");
+  expect_no_errors (src ~implements:"I, I" "");
+  List.iter
+    (fun (substr, implements, iface) ->
+      expect_error ~substr (src ~implements iface))
+    [
+      ("port 'r' does not match", "I", "output port r: [2] P");
+      ("port 'r' does not match", "I", "sync input port r: P");
+      ("port 'r' does not match", "I", "output port r: serial");
+      ("port 'x' is missing", "I", "output port r: P\n output port x: P");
+      ("undefined interface 'J'", "J", "");
+      ("'P' is a port, not an interface", "I, P", "");
+    ]
+
 let test_flatten_topology_instance () =
   let conns =
     List.assoc "T" (Fpp.flatten (parse subtopology))
@@ -609,5 +642,6 @@ let suite =
       Alcotest.test_case "numbering_import" `Quick test_numbering_import;
       Alcotest.test_case "numbering_matched" `Quick test_numbering_matched;
       Alcotest.test_case "queues" `Quick test_queues;
+      Alcotest.test_case "implements" `Quick test_implements;
       Alcotest.test_case "unmatched_either_end" `Quick test_unmatched_either_end;
     ] )
