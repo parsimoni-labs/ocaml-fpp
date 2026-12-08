@@ -33,9 +33,9 @@ let compute_layers names connections =
       then begin
         Hashtbl.replace seen_edge (src, dst) ();
         Hashtbl.replace succ_of src
-          (dst :: (try Hashtbl.find succ_of src with Not_found -> []));
+          (dst :: Option.value ~default:[] (Hashtbl.find_opt succ_of src));
         Hashtbl.replace in_deg dst
-          (1 + try Hashtbl.find in_deg dst with Not_found -> 0)
+          (1 + Option.value ~default:0 (Hashtbl.find_opt in_deg dst))
       end)
     connections;
   let layer = Hashtbl.create 16 in
@@ -72,11 +72,11 @@ let port_tables connections =
   let in_order = Hashtbl.create 16 in
   let numbers = Hashtbl.create 32 in
   let add order (e : Topology.endpoint) =
-    let names = try Hashtbl.find order e.instance with Not_found -> [] in
+    let names = Option.value ~default:[] (Hashtbl.find_opt order e.instance) in
     if not (List.mem e.port names) then
       Hashtbl.replace order e.instance (names @ [ e.port ]);
     let key = (order == out_order, e.instance, e.port) in
-    let ns = try Hashtbl.find numbers key with Not_found -> [] in
+    let ns = Option.value ~default:[] (Hashtbl.find_opt numbers key) in
     Hashtbl.replace numbers key (List.sort_uniq Int.compare (number e :: ns))
   in
   List.iter
@@ -85,7 +85,7 @@ let port_tables connections =
       add in_order c.to_)
     connections;
   let numbers ~out inst port =
-    try Hashtbl.find numbers (out, inst, port) with Not_found -> []
+    Option.value ~default:[] (Hashtbl.find_opt numbers (out, inst, port))
   in
   (in_order, out_order, numbers)
 
@@ -97,11 +97,11 @@ let build_connection_tuples connections inst_pos in_order out_order =
       let dst_col, dst_comp = Hashtbl.find inst_pos dst in
       let src_pi =
         index_of c.from.port
-          (try Hashtbl.find out_order src with Not_found -> [])
+          (Option.value ~default:[] (Hashtbl.find_opt out_order src))
       in
       let dst_pi =
         index_of c.to_.port
-          (try Hashtbl.find in_order dst with Not_found -> [])
+          (Option.value ~default:[] (Hashtbl.find_opt in_order dst))
       in
       ( (src_col, src_comp, src_pi, number c.from),
         (dst_col, dst_comp, dst_pi, number c.to_) ))
@@ -125,10 +125,10 @@ let build_columns_json columns in_order out_order numbers =
            (List.map
               (fun (n, _) ->
                 let out_names =
-                  try Hashtbl.find out_order n with Not_found -> []
+                  Option.value ~default:[] (Hashtbl.find_opt out_order n)
                 in
                 let in_names =
-                  try Hashtbl.find in_order n with Not_found -> []
+                  Option.value ~default:[] (Hashtbl.find_opt in_order n)
                 in
                 jobject
                   [
@@ -160,13 +160,14 @@ let pp_json ppf (t : Topology.t) =
   let layer_of = compute_layers names connections in
   let max_layer =
     List.fold_left
-      (fun acc n -> max acc (try Hashtbl.find layer_of n with Not_found -> 0))
+      (fun acc n ->
+        max acc (Option.value ~default:0 (Hashtbl.find_opt layer_of n)))
       0 names
   in
   let columns = Array.init (max_layer + 1) (fun _ -> ref []) in
   List.iter
     (fun ((n, _) as inst) ->
-      let l = try Hashtbl.find layer_of n with Not_found -> 0 in
+      let l = Option.value ~default:0 (Hashtbl.find_opt layer_of n) in
       columns.(l) := !(columns.(l)) @ [ inst ])
     instances;
   let columns = Array.map (fun r -> !r) columns in
