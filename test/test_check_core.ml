@@ -359,6 +359,22 @@ let test_choice_cycle () =
     }
   |}
 
+(* A cycle is reported once, however many of its transitions close it. *)
+let test_choice_cycle_once () =
+  let cycles =
+    errors
+      {|
+      state machine M {
+        guard g
+        initial enter C
+        choice C { if g enter C else enter C }
+      }
+    |}
+    |> List.filter (fun (d : Fpp.Check.diagnostic) ->
+        msg_contains ~substr:"part of a cycle" d.msg)
+  in
+  Alcotest.(check int) "one cycle" 1 (List.length cycles)
+
 let test_cycle_ok () =
   expect_no_errors
     {|
@@ -780,6 +796,7 @@ let suite =
       Alcotest.test_case "unreachable_shadowed_state" `Quick
         test_unreachable_shadowed_state;
       Alcotest.test_case "choice_cycle" `Quick test_choice_cycle;
+      Alcotest.test_case "choice_cycle_once" `Quick test_choice_cycle_once;
       Alcotest.test_case "cycle_ok" `Quick test_cycle_ok;
       Alcotest.test_case "undef_action_hint_guard" `Quick
         test_undef_action_hint_guard;
