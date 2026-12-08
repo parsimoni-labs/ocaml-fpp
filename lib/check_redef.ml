@@ -29,14 +29,13 @@ let definition = function
   | Ast.Spec_template_expand _ ->
       None
 
-(** Names that [definition] puts twice in the same space. *)
-let duplicates ~scope definition members =
+(** Names that [definitions] puts twice in the same space. *)
+let duplicates ~scope definitions members =
   let seen = Hashtbl.create 16 in
-  List.filter_map
+  List.concat_map
     (fun ann ->
-      match definition (Ast.unannotate ann).Ast.data with
-      | None -> None
-      | Some ((id : Ast.ident Ast.node), spaces) -> (
+      List.filter_map
+        (fun ((id : Ast.ident Ast.node), spaces) ->
           let key space = (id.data, space) in
           let previous =
             List.find_map (fun s -> Hashtbl.find_opt seen (key s)) spaces
@@ -49,7 +48,8 @@ let duplicates ~scope definition members =
                    id.data prev.file prev.line prev.col)
           | None ->
               List.iter (fun s -> Hashtbl.replace seen (key s) id.loc) spaces;
-              None))
+              None)
+        (definitions (Ast.unannotate ann).Ast.data))
     members
 
 let check_enum_constant_redefs ~scope (e : Ast.def_enum) =
@@ -114,13 +114,25 @@ let component_definition : Ast.component_member -> _ = function
     ->
       None
 
+(* A parameter [p] also defines the commands [P_PRM_SET] and [P_PRM_SAVE]. *)
+let component_definitions : Ast.component_member -> _ = function
+  | Ast.Spec_param p ->
+      let name = String.uppercase_ascii p.name.data in
+      (p.name, [ `Param ])
+      :: List.map
+           (fun suffix -> ({ p.name with data = name ^ suffix }, [ `Command ]))
+           [ "_PRM_SET"; "_PRM_SAVE" ]
+  | m -> Option.to_list (component_definition m)
+
 let check_component_member_redefs ~scope (comp : Ast.def_component) =
-  duplicates ~scope component_definition comp.members
+  duplicates ~scope component_definitions comp.members
 
 (* ── Recursive TU traversal ───────────────────────────────────────── *)
 
 let rec check_redefinitions ~scope members =
-  let self = duplicates ~scope definition members in
+  let self =
+    duplicates ~scope (fun m -> Option.to_list (definition m)) members
+  in
   let nested =
     List.concat_map
       (fun ann ->

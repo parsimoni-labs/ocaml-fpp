@@ -640,63 +640,104 @@ let check_member ~scope tu_env (comp : Ast.def_component) comp_types
       check_constant_def ~scope tu_env comp_types comp_constants c
   | _ -> []
 
-(* ── Duplicate numbered ID detection ──────────────────────────────── *)
+(* ── Dictionary identifiers ───────────────────────────────────────── *)
 
-let check_duplicate_numbered_ids ~scope tu_env ~kind members
-    ~(extract :
-       Ast.component_member -> (Ast.loc * Ast.expr Ast.node option) option) =
-  let tbl = Hashtbl.create 8 in
-  let idx = ref 0 in
-  let diags = ref [] in
-  List.iter
+type ids =
+  | Opcode of int option
+  | Param of { id : int option; set : int option; save : int option }
+  | Id of int option
+
+type sequence = Opcodes | Events | Params | Channels | Containers | Records
+
+let dictionary eval members =
+  let next = Hashtbl.create 8 in
+  let take seq e =
+    let id =
+      match e with
+      | Some e -> eval e
+      | None -> Option.value (Hashtbl.find_opt next seq) ~default:(Some 0)
+    in
+    Hashtbl.replace next seq (Option.map succ id);
+    id
+  in
+  List.filter_map
     (fun ann ->
-      match extract (Ast.unannotate ann).Ast.data with
-      | Some (name_loc, id_opt) ->
-          let id =
-            match id_opt with
-            | Some e -> (
-                let v, _ = eval_expr ~scope tu_env e in
-                match v with Int n -> n | _ -> -1 - !idx)
-            | None -> -1 - !idx
-          in
-          (match Hashtbl.find_opt tbl id with
-          | Some (prev_loc : Ast.loc) when id >= 0 ->
-              diags :=
-                error ~sm_name:scope name_loc
-                  (Fmt.str "duplicate %s 0x%X (first at %s:%d:%d)" kind id
-                     prev_loc.Ast.file prev_loc.line prev_loc.col)
-                :: !diags
-          | _ -> Hashtbl.replace tbl id name_loc);
-          incr idx
-      | None -> ())
-    members;
-  List.rev !diags
+      let m = (Ast.unannotate ann).Ast.data in
+      let ids =
+        match m with
+        | Ast.Spec_command c -> Some (Opcode (take Opcodes c.opcode))
+        | Ast.Spec_param p ->
+            let id = take Params p.id in
+            let set = take Opcodes p.set_opcode in
+            let save = take Opcodes p.save_opcode in
+            Some (Param { id; set; save })
+        | Ast.Spec_event e -> Some (Id (take Events e.id))
+        | Ast.Spec_tlm_channel t -> Some (Id (take Channels t.id))
+        | Ast.Spec_container c -> Some (Id (take Containers c.id))
+        | Ast.Spec_record r -> Some (Id (take Records r.id))
+        | _ -> None
+      in
+      Option.map (fun ids -> (m, ids)) ids)
+    members
+
+let max_id eval members =
+  List.fold_left
+    (fun acc (_, ids) ->
+      let ids =
+        match ids with
+        | Opcode id | Id id -> [ id ]
+        | Param { id; set; save } -> [ id; set; save ]
+      in
+      List.fold_left
+        (fun acc -> function
+          | Some n -> Some (max n (Option.value acc ~default:n)) | None -> acc)
+        acc ids)
+    None (dictionary eval members)
+
+(* The identifiers of [members], with what they number and where. *)
+let numbered eval members =
+  List.concat_map
+    (fun (m, ids) ->
+      match (m, ids) with
+      | Ast.Spec_command c, Opcode op -> [ (Opcodes, c.name.loc, op) ]
+      | Ast.Spec_param p, Param { id; set; save } ->
+          let loc = p.name.loc in
+          [ (Params, loc, id); (Opcodes, loc, set); (Opcodes, loc, save) ]
+      | Ast.Spec_event e, Id id -> [ (Events, e.name.loc, id) ]
+      | Ast.Spec_tlm_channel t, Id id -> [ (Channels, t.name.loc, id) ]
+      | Ast.Spec_container c, Id id -> [ (Containers, c.name.loc, id) ]
+      | Ast.Spec_record r, Id id -> [ (Records, r.name.loc, id) ]
+      | _ -> [])
+    (dictionary eval members)
+
+let string_of_sequence = function
+  | Opcodes -> "command opcode"
+  | Events -> "event ID"
+  | Params -> "parameter ID"
+  | Channels -> "telemetry channel ID"
+  | Containers -> "container ID"
+  | Records -> "record ID"
 
 let check_all_duplicate_ids ~scope tu_env members =
-  check_duplicate_numbered_ids ~scope tu_env ~kind:"command opcode" members
-    ~extract:(function
-    | Ast.Spec_command cmd -> Some (cmd.name.loc, cmd.opcode)
-    | _ -> None)
-  @ check_duplicate_numbered_ids ~scope tu_env ~kind:"event ID" members
-      ~extract:(function
-      | Ast.Spec_event ev -> Some (ev.name.loc, ev.id)
-      | _ -> None)
-  @ check_duplicate_numbered_ids ~scope tu_env ~kind:"parameter ID" members
-      ~extract:(function
-      | Ast.Spec_param p -> Some (p.name.loc, p.id)
-      | _ -> None)
-  @ check_duplicate_numbered_ids ~scope tu_env ~kind:"telemetry channel ID"
-      members ~extract:(function
-      | Ast.Spec_tlm_channel t -> Some (t.name.loc, t.id)
-      | _ -> None)
-  @ check_duplicate_numbered_ids ~scope tu_env ~kind:"container ID" members
-      ~extract:(function
-      | Ast.Spec_container c -> Some (c.name.loc, c.id)
-      | _ -> None)
-  @ check_duplicate_numbered_ids ~scope tu_env ~kind:"record ID" members
-      ~extract:(function
-      | Ast.Spec_record r -> Some (r.name.loc, r.id)
-      | _ -> None)
+  let eval e =
+    match eval_expr ~scope tu_env e with Int n, _ -> Some n | _ -> None
+  in
+  let seen = Hashtbl.create 16 in
+  List.filter_map
+    (fun (seq, loc, id) ->
+      match id with
+      | None -> None
+      | Some id -> (
+          match Hashtbl.find_opt seen (seq, id) with
+          | Some (prev : Ast.loc) ->
+              Some
+                (errorf ~sm_name:scope loc
+                   "duplicate %s 0x%X (first at %s:%d:%d)"
+                   (string_of_sequence seq) id prev.file prev.line prev.col)
+          | None ->
+              Hashtbl.replace seen (seq, id) loc;
+              None))
+    (numbered eval members)
 
 (* ── Duplicate special ports ──────────────────────────────────────── *)
 
@@ -959,7 +1000,9 @@ let check_component ~scope ~tu_members tu_env (comp : Ast.def_component) =
         check_member ~scope tu_env comp comp_types comp_constants
           (Ast.unannotate ann).Ast.data)
       comp.members
-  @ check_all_duplicate_ids ~scope tu_env comp.members
+  @ check_all_duplicate_ids ~scope
+      (enter_module tu_env comp.name.data)
+      comp.members
   @ check_duplicate_special_ports ~scope comp.members
   @ check_import_constraints ~scope tu_env comp
   @ check_port_matching ~scope tu_env resolved

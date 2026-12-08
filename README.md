@@ -110,11 +110,11 @@ refreshes from a nasa/fpp checkout. ofpp agrees with a test
 when it reports no error on an input that fpp-check accepts, and an error
 on a line that fpp-check points at on one it rejects. The tests that ofpp
 gets wrong are listed with the reason in `test/test_check.ml`: mostly
-checks that it lacks, such as duplicate implicit IDs and the format
-strings of events and channels, and an active instance
-with no queue size, which ofpp only warns about. Dictionary checks are not
-implemented. The warning-level analyses of `ofpp check` are additions,
-apart from `unconnected`, which corresponds to `fpp-check -u`.
+checks that it lacks, such as the format strings of events and channels,
+and an active instance with no queue size, which ofpp only warns about.
+Dictionary checks are not implemented. The warning-level analyses of
+`ofpp check` are additions, apart from `unconnected`, which corresponds to
+`fpp-check -u`.
 
 The upstream tools draw topologies through `fpp-to-layout`,
 `fprime-layout` and fprime-visual, and do not draw state machines. `ofpp

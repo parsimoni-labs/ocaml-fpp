@@ -436,72 +436,43 @@ let ports env (comp : Ast.def_component) =
       | _ -> None)
     comp.members
 
-(* The identifiers of a kind of member: the one given, or one more than the
-   one before. *)
-let numbered ~base env pick members =
-  let _, items =
-    List.fold_left
-      (fun (next, acc) ann ->
-        match pick (Ast.unannotate ann).Ast.data with
-        | None -> (next, acc)
-        | Some (id, x) ->
-            let id =
-              match id with
-              | Some e -> int_exn ~what:"identifier" env e
-              | None -> next
-            in
-            (id + 1, x (base + id) :: acc))
-      (0, []) members
-  in
-  List.rev items
+(* The dictionary specifiers of [members], with their identifiers. *)
+let dictionary env members =
+  Check_comp.dictionary
+    (fun e -> Some (int_exn ~what:"identifier" env e))
+    members
 
-(* Commands and parameter opcodes share one sequence. *)
-let opcodes ~base t ~scope env members =
-  let _, cmds, prms =
-    List.fold_left
-      (fun (next, cmds, prms) ann ->
-        let opcode e next =
-          match e with Some e -> int_exn ~what:"opcode" env e | None -> next
-        in
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Spec_command c ->
-            let op = opcode c.opcode next in
-            let cmd =
-              {
-                name = c.name.data;
-                opcode = base + op;
-                kind = c.kind;
-                params = params t ~scope env c.params;
-              }
-            in
-            (op + 1, cmd :: cmds, prms)
-        | Ast.Spec_param p ->
-            let set = opcode p.set_opcode next in
-            let save = opcode p.save_opcode (set + 1) in
-            (save + 1, cmds, (p, base + set, base + save) :: prms)
-        | _ -> (next, cmds, prms))
-      (0, [], []) members
-  in
-  (List.rev cmds, List.rev prms)
+(* An identifier of [dictionary] is known: [int_exn] fails on one that is not. *)
+let known = function Some n -> n | None -> fail_invalid "unknown identifier"
 
-let parameters ~base t ~scope env members prms =
-  let ids =
-    numbered ~base env
-      (function
-        | Ast.Spec_param p -> Some (p.id, fun id -> (p.name.data, id))
-        | _ -> None)
-      members
-  in
-  List.map2
-    (fun ((p : Ast.spec_param), set_opcode, save_opcode) (_, id) ->
-      {
-        name = p.name.data;
-        id;
-        type_ = ty t ~scope env p.type_.data;
-        set_opcode;
-        save_opcode;
-      })
-    prms ids
+let commands ~base t ~scope env dict =
+  List.filter_map
+    (function
+      | Ast.Spec_command c, Check_comp.Opcode op ->
+          Some
+            {
+              name = c.name.data;
+              opcode = base + known op;
+              kind = c.kind;
+              params = params t ~scope env c.params;
+            }
+      | _ -> None)
+    dict
+
+let parameters ~base t ~scope env dict =
+  List.filter_map
+    (function
+      | Ast.Spec_param p, Check_comp.Param ids ->
+          Some
+            {
+              name = p.name.data;
+              id = base + known ids.id;
+              type_ = ty t ~scope env p.type_.data;
+              set_opcode = base + known ids.set;
+              save_opcode = base + known ids.save;
+            }
+      | _ -> None)
+    dict
 
 (* The full name of the state machine [qi] used in the component [comp], whose
    full name is [component], defined in [cenv]; and its definition with the
@@ -588,26 +559,29 @@ let phase_name (e : Ast.expr Ast.node) =
       fail_invalid "%s:%d:%d: a phase is a constant" e.loc.file e.loc.line
         e.loc.col
 
-let events ~base t ~scope env members =
-  numbered ~base env
+let events ~base t ~scope env dict =
+  List.filter_map
     (function
-      | Ast.Spec_event e ->
+      | Ast.Spec_event e, Check_comp.Id i ->
           let params = params t ~scope env e.params in
           Some
-            ( e.id,
-              fun id ->
-                { name = e.name.data; id; severity = e.severity; params } )
+            {
+              name = e.name.data;
+              id = base + known i;
+              severity = e.severity;
+              params;
+            }
       | _ -> None)
-    members
+    dict
 
-let channels ~base t ~scope env members =
-  numbered ~base env
+let channels ~base t ~scope env dict =
+  List.filter_map
     (function
-      | Ast.Spec_tlm_channel c ->
+      | Ast.Spec_tlm_channel c, Check_comp.Id i ->
           let type_ = ty t ~scope env c.type_.data in
-          Some (c.id, fun id -> { name = c.name.data; id; type_ })
+          Some { name = c.name.data; id = base + known i; type_ }
       | _ -> None)
-    members
+    dict
 
 let resolve_instance t full =
   match lookup t.root (fun env -> env.instances) full with
@@ -627,7 +601,9 @@ let resolve_instance t full =
           let scope = scope_of component in
           let opt e = Option.map (int_exn ~what:"instance constant" ienv) e in
           let base = int_exn ~what:"base id" ienv i.base_id in
-          let commands, prms = opcodes ~base t ~scope cenv comp.members in
+          let dict =
+            dictionary (enter_module cenv comp.name.data) comp.members
+          in
           let rel_file f =
             if Filename.is_relative f then
               Filename.concat (Filename.dirname i.name.loc.file) f
@@ -655,10 +631,10 @@ let resolve_instance t full =
                   (phase_name s.Ast.phase, s.code.data))
                 i.init;
             ports = ports cenv comp;
-            commands;
-            events = events ~base t ~scope cenv comp.members;
-            channels = channels ~base t ~scope cenv comp.members;
-            params = parameters ~base t ~scope cenv comp.members prms;
+            commands = commands ~base t ~scope cenv dict;
+            events = events ~base t ~scope cenv dict;
+            channels = channels ~base t ~scope cenv dict;
+            params = parameters ~base t ~scope cenv dict;
             state_machines = state_machines t ~component cenv comp;
           })
 

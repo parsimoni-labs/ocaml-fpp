@@ -135,28 +135,31 @@ let check_component_instance ~scope tu_env (i : Ast.def_component_instance) =
 
 (* ── Instance ID conflict checks ───────────────────────────────────── *)
 
-let instance_id_count tu_env (i : Ast.def_component_instance) =
-  match component tu_env i.component with
-  | None -> 0
-  | Some comp ->
-      List.fold_left
-        (fun n ann ->
-          match (Ast.unannotate ann).Ast.data with
-          | Ast.Spec_command _ | Ast.Spec_event _ | Ast.Spec_tlm_channel _
-          | Ast.Spec_param _ | Ast.Spec_container _ | Ast.Spec_record _ ->
-              n + 1
-          | _ -> n)
-        0 comp.members
+(* The largest identifier of the component of [i], relative to its base. *)
+let instance_max_id ~scope tu_env (i : Ast.def_component_instance) =
+  match find tu_env (fun env -> env.components) i.component.data with
+  | None -> None
+  | Some (cenv, comp) ->
+      let env = enter_module cenv comp.name.data in
+      let eval e =
+        match eval_expr ~scope env e with Int n, _ -> Some n | _ -> None
+      in
+      Check_comp.max_id eval comp.members
 
-(** [id_range_conflicts ~scope prev (i, bi, n_ids)] is an error for each
+(** [id_range_conflicts ~scope prev (i, bi, max_i)] is an error for each
     instance of [prev] whose ID range contains the base ID [bi] of [i] or, when
-    there is none, whose base ID is in the [n_ids] IDs of [i]. *)
-let id_range_conflicts ~scope prev ((i : Ast.def_component_instance), bi, n_ids)
+    there is none, whose base ID is in the ID range of [i], from [bi] to
+    [bi + max_i]. *)
+let id_range_conflicts ~scope prev ((i : Ast.def_component_instance), bi, max_i)
     =
+  let in_range b = function
+    | Some m -> fun x -> x >= b && x <= b + m
+    | None -> fun _ -> false
+  in
   let base_in_range =
     List.filter_map
-      (fun ((jj : Ast.def_component_instance), bj, n_j) ->
-        if n_j > 0 && bi >= bj && bi < bj + n_j then
+      (fun ((jj : Ast.def_component_instance), bj, max_j) ->
+        if in_range bj max_j bi then
           Some
             (errorf ~sm_name:scope i.name.loc
                "component instance '%s' base ID 0x%X conflicts with '%s' (at \
@@ -167,21 +170,20 @@ let id_range_conflicts ~scope prev ((i : Ast.def_component_instance), bi, n_ids)
       prev
   in
   let range_has_base =
-    if n_ids > 0 && base_in_range = [] then
-      List.filter_map
-        (fun ((jj : Ast.def_component_instance), bj, _) ->
-          if bj >= bi && bj < bi + n_ids then
-            Some
-              (errorf ~sm_name:scope i.name.loc
-                 "component instance '%s' ID range [0x%X, 0x%X] conflicts with \
-                  '%s' (at %s:%d:%d)"
-                 i.name.data bi
-                 (bi + n_ids - 1)
-                 jj.name.data jj.name.loc.Ast.file jj.name.loc.line
-                 jj.name.loc.col)
-          else None)
-        prev
-    else []
+    match max_i with
+    | Some m when base_in_range = [] ->
+        List.filter_map
+          (fun ((jj : Ast.def_component_instance), bj, _) ->
+            if in_range bi max_i bj then
+              Some
+                (errorf ~sm_name:scope i.name.loc
+                   "component instance '%s' ID range [0x%X, 0x%X] conflicts \
+                    with '%s' (at %s:%d:%d)"
+                   i.name.data bi (bi + m) jj.name.data jj.name.loc.Ast.file
+                   jj.name.loc.line jj.name.loc.col)
+            else None)
+          prev
+    | _ -> []
   in
   base_in_range @ range_has_base
 
@@ -195,18 +197,17 @@ let check_instance_id_conflicts ~scope tu_env members =
               let v, _ = eval_expr ~scope tu_env i.base_id in
               match v with Int n -> Some n | _ -> None
             in
-            let n_ids = instance_id_count tu_env i in
-            Some (i, base_id, n_ids)
+            Some (i, base_id, instance_max_id ~scope tu_env i)
         | _ -> None)
       members
   in
   let prev = ref [] in
   List.concat_map
-    (fun (i, base_opt, n_ids) ->
+    (fun (i, base_opt, max_i) ->
       match base_opt with
       | Some bi ->
-          let diags = id_range_conflicts ~scope !prev (i, bi, n_ids) in
-          prev := (i, bi, n_ids) :: !prev;
+          let diags = id_range_conflicts ~scope !prev (i, bi, max_i) in
+          prev := (i, bi, max_i) :: !prev;
           diags
       | None -> [])
     instances
