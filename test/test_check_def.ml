@@ -137,6 +137,35 @@ let test_constant_hex () = expect_no_errors {| constant a = 0xFF |}
 let test_constant_undefined_ref () =
   expect_error ~substr:"undefined" {| constant b = a |}
 
+(* The definitions of a component or a state machine are checked like those of
+   a module, in the scope that they belong to, once. *)
+let test_scoped_definitions () =
+  let sm body =
+    Fmt.str "state machine M { %s\n initial enter S\n state S }" body
+  in
+  let component body = Fmt.str "passive component C { %s }" body in
+  List.iter
+    (fun scope ->
+      expect_error ~substr:"invalid arithmetic"
+        (scope {|constant a = "x"
+                 constant b = a + 1|});
+      expect_error ~substr:"invalid arithmetic"
+        ("constant a = 0\n"
+        ^ scope {|constant a = "x"
+                  constant b = a + 1|});
+      expect_no_errors
+        ({|constant a = "x"|} ^ "\n"
+        ^ scope "constant a = 0\n constant b = a + 1");
+      List.iter
+        (fun def ->
+          Alcotest.(check int) def 1 (List.length (errors (scope def))))
+        [
+          {|array A = [2] U32 default "x"|};
+          "struct S { x: U32 } default { y = 1 }";
+          {|enum E { X } default "s"|};
+        ])
+    [ sm; component ]
+
 let suite =
   ( "check_def",
     [
@@ -156,6 +185,7 @@ let suite =
       Alcotest.test_case "enum_bad_default" `Quick test_enum_bad_default;
       Alcotest.test_case "enum_default_constant" `Quick
         test_enum_default_constant;
+      Alcotest.test_case "scoped_definitions" `Quick test_scoped_definitions;
       Alcotest.test_case "enum_no_constants" `Quick test_enum_no_constants;
       Alcotest.test_case "struct_valid" `Quick test_struct_valid;
       Alcotest.test_case "struct_with_default" `Quick test_struct_with_default;
