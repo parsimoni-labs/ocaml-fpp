@@ -1088,39 +1088,33 @@ let collect_used_channels members =
     members;
   used
 
-let check_used_and_omitted ~scope members omit =
-  let used = collect_used_channels members in
+(* The coverage errors of a packet set are at the packet set, as in
+   fpp-check. *)
+let check_used_and_omitted ~scope (ps : Ast.spec_tlm_packet_set) =
+  let used = collect_used_channels ps.members in
   List.concat_map
     (fun qi ->
       let key = Ast.string_of_qual_ident qi.Ast.data in
       match Hashtbl.find_opt used key with
       | Some _ ->
           [
-            errorf ~sm_name:scope qi.loc "channel '%s' is both used and omitted"
-              key;
+            errorf ~sm_name:scope ps.name.loc
+              "channel '%s' is both used and omitted in packet set '%s'" key
+              ps.name.data;
           ]
       | None -> [])
-    omit
+    ps.omit
 
-let check_channel_coverage ~scope tu_env topo_instances members omit =
-  let used = Hashtbl.create 16 in
-  List.iter
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Packet pkt ->
-          List.iter
-            (fun qi ->
-              Hashtbl.replace used (Ast.string_of_qual_ident qi.Ast.data) ())
-            pkt.channels
-      | _ -> ())
-    members;
+let check_channel_coverage ~scope tu_env topo_instances
+    (ps : Ast.spec_tlm_packet_set) =
+  let used = collect_used_channels ps.members in
   let omitted = Hashtbl.create 16 in
   List.iter
     (fun qi ->
       Hashtbl.replace omitted (Ast.string_of_qual_ident qi.Ast.data) ())
-    omit;
+    ps.omit;
   Hashtbl.fold
-    (fun inst_name inst_loc acc ->
+    (fun inst_name _ acc ->
       match resolve_instance_comp tu_env inst_name with
       | None -> acc
       | Some comp ->
@@ -1130,8 +1124,9 @@ let check_channel_coverage ~scope tu_env topo_instances members omit =
               let key = inst_name ^ "." ^ ch in
               if (not (Hashtbl.mem used key)) && not (Hashtbl.mem omitted key)
               then
-                errorf ~sm_name:scope inst_loc
-                  "channel '%s' is neither used nor omitted" key
+                errorf ~sm_name:scope ps.name.loc
+                  "channel '%s' is neither used nor omitted in packet set '%s'"
+                  key ps.name.data
                 :: acc
               else acc)
             acc channels)
@@ -1144,8 +1139,8 @@ let check_tlm_packet_set ~scope tu_env topo_instances
   @ check_packet_groups ~scope tu_env ps.members
   @ check_packet_channels ~scope tu_env topo_instances ps.members
   @ List.concat_map (check_channel_ref ~scope tu_env topo_instances) ps.omit
-  @ check_used_and_omitted ~scope ps.members ps.omit
-  @ check_channel_coverage ~scope tu_env topo_instances ps.members ps.omit
+  @ check_used_and_omitted ~scope ps
+  @ check_channel_coverage ~scope tu_env topo_instances ps
 
 (* As fpp-check: the packets are those of the dictionary of a deployment. *)
 let check_tlm_packet_sets ~scope ~deployment tu_env topo_instances members =
