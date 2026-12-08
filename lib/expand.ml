@@ -8,8 +8,9 @@
     parameters, then where the template is defined. A name stays as written when
     it already resolves to the same definition where the members land, and
     becomes an absolute name otherwise. A constant parameter becomes its
-    argument, converted to the type of the parameter as far as the argument is a
-    literal; a type or instance parameter becomes its argument. *)
+    argument, with the names of constants replaced by their values, converted to
+    the type of the parameter; a type or instance parameter becomes its
+    argument. *)
 
 open Ast
 module SMap = Map.Make (String)
@@ -34,6 +35,7 @@ type def =
   | Array_def of def_array
   | Struct_def of def_struct
   | Enum_def of def_enum
+  | Constant_def of def_constant
   | Template_def of def_module_template
   | Interface_def of def_interface
   | Component_def of def_component
@@ -85,7 +87,7 @@ let add_type_def (m : module_member) s =
   | Def_array a -> add a.name [ Type ] (Array_def a) s
   | Def_struct t -> add t.name [ Type ] (Struct_def t) s
   | Def_enum e -> add_enum e s
-  | Def_constant c -> add c.name [ Value ] Other s
+  | Def_constant c -> add c.name [ Value ] (Constant_def c) s
   | _ -> s
 
 let sm_scope (sm : def_state_machine) =
@@ -706,9 +708,36 @@ and convert full path (t : type_name node) (e : expr node) =
       { e with data = Struct (List.filter_map member s.members @ extra) }
   | Some (p, Array_def a), Array es ->
       { e with data = Array (List.map (convert full p a.elt_type) es) }
-  | Some (p, Array_def a), Literal _ ->
+  | Some (p, Array_def a), (Literal _ | Binop _ | Unop _) ->
       replicate full p a (convert full p a.elt_type e)
   | _ -> e
+
+(* The name that [e] is, if it is one. *)
+let rec name_of (e : expr node) =
+  match e.data with
+  | Ident id -> Some (Unqualified id)
+  | Absolute_ident id -> Some (Absolute id)
+  | Dot (q, id) ->
+      Option.map (fun q' -> Qualified (node q.loc q', id)) (name_of q)
+  | _ -> None
+
+(* [e], at [path], with each name of a constant replaced by the value of the
+   constant, so that it converts as a literal does. The constants of an
+   expansion are left as they are, as their values are not yet renamed. *)
+let rec value full ~seen path (e : expr node) =
+  let v = value full ~seen path in
+  match e.data with
+  | Array es -> { e with data = Array (List.map v es) }
+  | Struct ms ->
+      let member (m : struct_member) = { m with value = v m.value } in
+      { e with data = Struct (List.map (map_node member) ms) }
+  | _ -> (
+      match Option.bind (name_of e) (resolve_qi full path Value) with
+      | Some (p, { def = Constant_def c; loc; _ })
+        when Option.is_none loc.expanded_at && not (List.mem p seen) ->
+          let at = parent p in
+          absolute full at (value full ~seen:(p :: seen) at c.value)
+      | _ -> e)
 
 (* {2 Binding} *)
 
@@ -724,9 +753,11 @@ let arg_kind : template_arg -> _ = function
   | Instance_arg _ -> "instance"
   | Type_arg _ -> "type"
 
-let binding full ~def_at (p : template_param node) (a : template_arg node) =
+let binding full ~def_at ~site (p : template_param node) (a : template_arg node)
+    =
   match (p.data, a.data) with
   | Constant_param p, Constant_arg e ->
+      let e = value full ~seen:[] site e in
       Some (Value, p.name.data, Expr (convert full def_at p.type_ e))
   | Type_param n, Type_arg t -> Some (Type, n.data, Type_name t)
   | Instance_param p, Instance_arg q -> Some (Instance, p.name.data, Qual q)
@@ -1070,7 +1101,8 @@ let run (tu : translation_unit) =
         arguments := List.rev_append args !arguments;
         let params =
           List.filter_map
-            (fun (param, a) -> binding full ~def_at:p.template_at param a)
+            (fun (param, a) ->
+              binding full ~def_at:p.template_at ~site:p.site param a)
             p.pairs
         in
         let x =
