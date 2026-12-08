@@ -147,6 +147,17 @@ and resolve_composite all_choices (st : Ast.def_state) children =
 let resolve_target all_states all_choices tgt =
   fst (resolve_target_with_actions all_states all_choices tgt)
 
+(* The state of [all_states] that has [st] as a substate. [p != st]: a substate
+   can have the name of its parent. *)
+let parent all_states (st : Ast.def_state) =
+  List.find_opt
+    (fun (p : Ast.def_state) ->
+      p != st
+      && List.exists
+           (fun (s : Ast.def_state) -> s.name.data = st.name.data)
+           (Check_env.collect_substates p))
+    all_states
+
 (* The transitions of the leaf state [leaf_st]: its own, then those of its
    ancestors for the signals that it does not handle. *)
 let effective_transitions leaf_st all_states =
@@ -155,17 +166,7 @@ let effective_transitions leaf_st all_states =
     List.map (fun (tr : Ast.spec_state_transition) -> tr.signal.data) own
   in
   let rec find_parent_transitions (st : Ast.def_state) =
-    (* [p != st]: a substate can have the name of its parent. *)
-    let parent =
-      List.find_opt
-        (fun (p : Ast.def_state) ->
-          p != st
-          && List.exists
-               (fun (s : Ast.def_state) -> s.name.data = st.name.data)
-               (Check_env.collect_substates p))
-        all_states
-    in
-    match parent with
+    match parent all_states st with
     | None -> []
     | Some p ->
         let parent_trs = state_transitions p in
@@ -182,23 +183,10 @@ let effective_transitions leaf_st all_states =
 (* The entry actions that entering [leaf_st] runs: those of its ancestors from
    the outermost, then its own. *)
 let entry_actions_for_leaf leaf_st all_states =
-  let rec ancestors (st : Ast.def_state) =
-    let parent =
-      List.find_opt
-        (fun (p : Ast.def_state) ->
-          p != st
-          && List.exists
-               (fun (s : Ast.def_state) -> s.name.data = st.name.data)
-               (Check_env.collect_substates p))
-        all_states
-    in
-    match parent with None -> [] | Some p -> p :: ancestors p
+  let rec ancestors st =
+    match parent all_states st with None -> [] | Some p -> p :: ancestors p
   in
-  let ancestor_list = List.rev (ancestors leaf_st) in
-  let ancestor_entry =
-    List.concat_map (fun st -> state_entry_actions st) ancestor_list
-  in
-  ancestor_entry @ state_entry_actions leaf_st
+  List.concat_map state_entry_actions (List.rev (leaf_st :: ancestors leaf_st))
 
 (* Entry actions for entering the leaf named [leaf]; [[]] when no state has
    that name. *)
