@@ -915,6 +915,37 @@ module App : sig end
 val start : unit Lwt.t Lazy.t
 (** [start] starts the instances of its connection group when forced. *)|}
 
+(* {1 Names} *)
+
+(* Each target reads back from its name, in any case, and MacOS from its
+   alias. *)
+let test_targets () =
+  let target = Alcotest.testable Fmt.nop ( = ) in
+  List.iter
+    (fun t ->
+      let name = Fpp.Gen_ml.string_of_target t in
+      Alcotest.(check (option target))
+        name (Some t)
+        (Fpp.Gen_ml.target_of_string (String.uppercase_ascii name)))
+    Fpp.Gen_ml.targets;
+  Alcotest.(check (list string))
+    "names"
+    [
+      "unix"; "macosx"; "xen"; "qubes"; "hvt"; "spt"; "virtio"; "muen"; "genode";
+    ]
+    (List.map Fpp.Gen_ml.string_of_target Fpp.Gen_ml.targets);
+  Alcotest.(check (option target))
+    "macos" (Some Fpp.Gen_ml.MacOS)
+    (Fpp.Gen_ml.target_of_string "macos");
+  Alcotest.(check (option target))
+    "unknown" None
+    (Fpp.Gen_ml.target_of_string "solo5")
+
+let test_module_name () =
+  Alcotest.(check string)
+    "capitalised" "SysTop"
+    (Fpp.Gen_ml.module_name "sysTop")
+
 (* {1 Suite} *)
 
 let suite =
@@ -964,4 +995,7 @@ let suite =
       Alcotest.test_case "mli_sig_with_typed_ports" `Quick
         test_mli_typed_port_sig;
       Alcotest.test_case "mli_import_sig_path" `Quick test_mli_import_sig_path;
+      (* Names *)
+      Alcotest.test_case "targets" `Quick test_targets;
+      Alcotest.test_case "module_name" `Quick test_module_name;
     ] )

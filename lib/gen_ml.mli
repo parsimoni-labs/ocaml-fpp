@@ -11,9 +11,22 @@
 (** The type for deployment targets of an entry point. *)
 type target = Unix | MacOS | Xen | Qubes | Hvt | Spt | Virtio | Muen | Genode
 
+val targets : target list
+(** [targets] is every target, in the order of {!type-target}. *)
+
 val target_of_string : string -> target option
 (** [target_of_string s] is the target named [s], case ignored, with ["macosx"]
     or ["macos"] for {!MacOS}, and [None] if there is none. *)
+
+val string_of_target : target -> string
+(** [string_of_target t] is the name of [t] that {!target_of_string} reads:
+    ["macosx"] for {!MacOS}. *)
+
+(** {1:names Names} *)
+
+val module_name : string -> string
+(** [module_name name] is the OCaml module name of the FPP definition [name]:
+    [name] with its first letter capitalised. *)
 
 (** {1:sm State machines} *)
 

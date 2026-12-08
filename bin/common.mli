@@ -19,6 +19,10 @@ val pp_warn : unit Fmt.t
 val write_file : string -> string -> unit
 (** [write_file path text] replaces the contents of [path] with [text]. *)
 
+val write_output : string option -> string -> unit
+(** [write_output output text] writes [text] to the file [output] names, or to
+    stdout when it is [None]. *)
+
 val one_output : select:string -> string option -> int -> bool
 (** [one_output ~select output n] is [true] unless [output] names a file and
     [n], the number of diagrams to write to it, is not [1]; it then prints the
@@ -62,13 +66,13 @@ val model : (string * Fpp.Ast.translation_unit) list -> Fpp.Ast.translation_unit
 (** [model per_file] is [merge per_file] with its templates expanded. *)
 
 val state_machines :
-  name:string option ->
+  names:string list ->
   Fpp.Ast.translation_unit ->
   Fpp.Ast.def_state_machine list
-(** [state_machines ~name tu] are the state machines of [tu], only the one
-    called [n] when [name] is [Some n]. *)
+(** [state_machines ~names tu] are the state machines of [tu], only those called
+    one of [names] unless [names] is empty. *)
 
 val topologies :
-  name:string option -> Fpp.Ast.translation_unit -> Fpp.Ast.def_topology list
-(** [topologies ~name tu] are the topologies of [tu], only the one called [n]
-    when [name] is [Some n]. *)
+  names:string list -> Fpp.Ast.translation_unit -> Fpp.Ast.def_topology list
+(** [topologies ~names tu] are the topologies of [tu], only those called one of
+    [names] unless [names] is empty. *)

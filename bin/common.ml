@@ -18,6 +18,11 @@ let write_file path text =
     ~finally:(fun () -> close_out oc)
     (fun () -> output_string oc text)
 
+let write_output output text =
+  match output with
+  | Some path -> write_file path text
+  | None -> print_string text
+
 let one_output ~select output n =
   match output with
   | Some path when n <> 1 ->
@@ -82,18 +87,17 @@ let merge per_file =
 
 let model per_file = Fpp.expand (merge per_file)
 
-let state_machines ~name tu =
-  let sms = Fpp.state_machines tu in
-  match name with
-  | None -> sms
-  | Some name ->
-      List.filter
-        (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data = name)
-        sms
+(* The members of [xs] whose [name_of] is in [names], or all with no names. *)
+let named name_of names xs =
+  if names = [] then xs
+  else List.filter (fun x -> List.mem (name_of x) names) xs
 
-let topologies ~name tu =
-  let topos = Fpp.topologies tu in
-  match name with
-  | None -> topos
-  | Some name ->
-      List.filter (fun (t : Fpp.Ast.def_topology) -> t.name.data = name) topos
+let state_machines ~names tu =
+  named
+    (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data)
+    names (Fpp.state_machines tu)
+
+let topologies ~names tu =
+  named
+    (fun (t : Fpp.Ast.def_topology) -> t.name.data)
+    names (Fpp.topologies tu)

@@ -24,8 +24,7 @@ let emit_dot_text output ok dot_text =
   match output with
   | Some path when is_image_output path ->
       if not (run_dot dot_text path) then ok := false
-  | Some path -> Common.write_file path dot_text
-  | None -> Fmt.pr "%s" dot_text
+  | _ -> Common.write_output output dot_text
 
 let run ~output ~sm_name ~topo_name files =
   if sm_name <> None && topo_name <> None then begin
@@ -44,7 +43,7 @@ let run ~output ~sm_name ~topo_name files =
               (fun (_, tu) ->
                 List.map
                   (fun sm ppf -> Fpp.Dot.pp ppf sm)
-                  (Common.state_machines ~name:sm_name tu))
+                  (Common.state_machines ~names:(Option.to_list sm_name) tu))
               per_file
         in
         let topos =
@@ -52,7 +51,7 @@ let run ~output ~sm_name ~topo_name files =
           else
             List.map
               (fun t ppf -> Fpp.Dot.pp_topology merged ppf t)
-              (Common.topologies ~name:topo_name merged)
+              (Common.topologies ~names:(Option.to_list topo_name) merged)
         in
         let diagrams = sms @ topos in
         if
@@ -62,14 +61,8 @@ let run ~output ~sm_name ~topo_name files =
         then 1
         else
           let ok = ref true in
-          let buf = Buffer.create 4096 in
-          let ppf = Fmt.with_buffer buf in
           List.iter
-            (fun pp ->
-              Buffer.clear buf;
-              pp ppf;
-              Fmt.flush ppf ();
-              emit_dot_text output ok (Buffer.contents buf))
+            (fun pp -> emit_dot_text output ok (Fmt.str "%t" pp))
             diagrams;
           if !ok then 0 else 1
 
