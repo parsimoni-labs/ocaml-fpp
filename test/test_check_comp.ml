@@ -238,7 +238,7 @@ let test_duplicate_param_opcode () =
   |}
 
 let test_duplicate_param_command_name () =
-  expect_error ~substr:"duplicate definition 'P_PRM_SET'"
+  expect_error ~substr:"duplicate command name 'P_PRM_SET'"
     {|
     passive component C {
       param p: U32

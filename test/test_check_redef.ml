@@ -39,42 +39,42 @@ let test_kinds_share_name () =
 (* ── Fail cases: top-level redefinitions ─────────────────────────────── *)
 
 let test_duplicate_in_reopened_module () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     module M { constant x = 0 }
     module M { constant x = 1 }
   |}
 
 let test_duplicate_constant () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     constant x = 0
     constant x = 1
   |}
 
 let test_duplicate_enum () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     enum E { X }
     enum E { Y }
   |}
 
 let test_duplicate_struct () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     struct S { x: U32 }
     struct S { y: F64 }
   |}
 
 let test_duplicate_component () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     passive component C { }
     passive component C { }
   |}
 
 let test_duplicate_array () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     array A = [3] U32
     array A = [4] F64
@@ -83,7 +83,7 @@ let test_duplicate_array () =
 (* ── Fail cases: cross-kind collisions ──────────────────────────────── *)
 
 let test_constant_module_collision () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     constant c = 0
     module c { }
@@ -98,7 +98,7 @@ let test_duplicate_struct_member () =
   |}
 
 let test_duplicate_enum_constant () =
-  expect_error ~substr:"duplicate enum constant" {|
+  expect_error ~substr:"redefinition of symbol" {|
     enum E { X, X }
   |}
 
@@ -111,7 +111,7 @@ let test_redefinition_in_expansion () =
   let lines =
     List.filter_map
       (fun (d : Fpp.Check.diagnostic) ->
-        if msg_contains ~substr:"duplicate definition" d.msg then
+        if msg_contains ~substr:"redefinition of symbol" d.msg then
           Some d.loc.line
         else None)
       (errors src)

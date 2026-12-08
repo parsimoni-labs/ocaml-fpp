@@ -8,31 +8,31 @@ open Test_helpers
 (* ── Name redefinition ──────────────────────────────────────────────── *)
 
 let test_dup_action () =
-  expect_error ~substr:"duplicate action"
+  expect_error ~substr:"redefinition of symbol"
     {|
     state machine M { action a; action a }
   |}
 
 let test_dup_guard () =
-  expect_error ~substr:"duplicate guard"
+  expect_error ~substr:"redefinition of symbol"
     {|
     state machine M { guard g; guard g }
   |}
 
 let test_dup_signal () =
-  expect_error ~substr:"duplicate signal"
+  expect_error ~substr:"redefinition of symbol"
     {|
     state machine M { signal s; signal s }
   |}
 
 let test_dup_state () =
-  expect_error ~substr:"duplicate state"
+  expect_error ~substr:"redefinition of symbol"
     {|
     state machine M { state S; state S }
   |}
 
 let test_dup_choice () =
-  expect_error ~substr:"duplicate choice"
+  expect_error ~substr:"redefinition of symbol"
     {|
     state machine M {
       guard g
@@ -44,7 +44,7 @@ let test_dup_choice () =
 
 (* Spec: states and choices reside in the same name group. *)
 let test_dup_state_choice () =
-  expect_error ~substr:"duplicate choice 'S'"
+  expect_error ~substr:"redefinition of symbol 'S'"
     {|
     state machine M {
       guard g
@@ -53,7 +53,7 @@ let test_dup_state_choice () =
       choice S { if g enter S else enter S }
     }
   |};
-  expect_error ~substr:"duplicate state 'T'"
+  expect_error ~substr:"redefinition of symbol 'T'"
     {|
     state machine M {
       guard g
@@ -67,18 +67,18 @@ let test_dup_state_choice () =
   |}
 
 let test_dup_constant () =
-  expect_error ~substr:"duplicate constant"
+  expect_error ~substr:"redefinition of symbol"
     {|
     state machine SM { constant c = 0; constant c = 1 }
   |}
 
 (* A state machine defines the enum State of its states. *)
 let test_dup_state_enum () =
-  expect_error ~substr:"duplicate type 'State'"
+  expect_error ~substr:"redefinition of symbol 'State'"
     {|
     state machine M { initial enter S; state S; type State = U32 }
   |};
-  expect_error ~substr:"duplicate constant 'State'"
+  expect_error ~substr:"redefinition of symbol 'State'"
     {|
     state machine M { initial enter S; state S; constant State = 0 }
   |};

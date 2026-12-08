@@ -21,7 +21,7 @@ Duplicate action name
   > EOF
   $ ofpp check dup_action.fpp
   ! dup_action.fpp:3:10: warning in SM 'M': unused action 'a'
-  ✗ dup_action.fpp:3:3: error in SM 'M': duplicate action 'a' (first defined at dup_action.fpp:2:3)
+  ✗ dup_action.fpp:3:3: error in SM 'M': redefinition of symbol 'a' (previous definition at dup_action.fpp:2:3)
   ✗ dup_action.fpp:1:1: error in SM 'M': state machine has no initial transition
   
   ✗ 1/1 file failed
@@ -188,9 +188,9 @@ Empty state machine body requires initial
 Mix of valid and failing files
   $ ofpp check ok.fpp dup_action.fpp external.fpp
   ! dup_action.fpp:3:10: warning in SM 'M': unused action 'a'
-  ✗ dup_action.fpp:1:1: error in SM '<tu>': duplicate definition 'M' (first defined at ok.fpp:1:1)
-  ✗ external.fpp:1:1: error in SM '<tu>': duplicate definition 'M' (first defined at ok.fpp:1:1)
-  ✗ dup_action.fpp:3:3: error in SM 'M': duplicate action 'a' (first defined at dup_action.fpp:2:3)
+  ✗ dup_action.fpp:1:1: error in SM '<tu>': redefinition of symbol 'M' (previous definition at ok.fpp:1:1)
+  ✗ external.fpp:1:1: error in SM '<tu>': redefinition of symbol 'M' (previous definition at ok.fpp:1:1)
+  ✗ dup_action.fpp:3:3: error in SM 'M': redefinition of symbol 'a' (previous definition at dup_action.fpp:2:3)
   ✗ dup_action.fpp:1:1: error in SM 'M': state machine has no initial transition
   
   ✗ 2/3 files failed

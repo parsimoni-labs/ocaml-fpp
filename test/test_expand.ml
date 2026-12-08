@@ -100,7 +100,7 @@ let test_two_expansions () =
     module M2 { expand T(constant 4) }
     |}
     ~size:"M1.k + M2.k" 5;
-  expect_error ~substr:"duplicate definition 'k'"
+  expect_error ~substr:"redefinition of symbol 'k'"
     {|
     module template T(constant n: U32) { constant k = n }
     expand T(constant 1)
@@ -244,8 +244,9 @@ let test_provenance () =
   in
   Alcotest.(check string)
     "copies"
-    "<string>:2:3, expanded at <string>:6:3: error in SM '<tu>.M': duplicate \
-     definition 'c' (first defined at <string>:2:3, expanded at <string>:5:3)"
+    "<string>:2:3, expanded at <string>:6:3: error in SM '<tu>.M': \
+     redefinition of symbol 'c' (previous definition at <string>:2:3, expanded \
+     at <string>:5:3)"
     (message
        "module template T {\n\
        \  constant c = 0\n\
@@ -256,8 +257,8 @@ let test_provenance () =
         }\n");
   Alcotest.(check string)
     "listed members"
-    "<string>:3:28: error in SM '<tu>': duplicate definition 'c' (first \
-     defined at <string>:2:1)"
+    "<string>:3:28: error in SM '<tu>': redefinition of symbol 'c' (previous \
+     definition at <string>:2:1)"
     (message
        "module template T { }\n\
         constant c = 1\n\

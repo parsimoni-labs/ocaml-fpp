@@ -38,7 +38,7 @@ let test_nested_modules () =
 (* ── Cross-phase interactions ────────────────────────────────────────── *)
 
 let test_redef_and_usage () =
-  expect_error ~substr:"duplicate definition"
+  expect_error ~substr:"redefinition of symbol"
     {|
     constant a = 1
     constant a = 2
