@@ -883,6 +883,27 @@ let check_connection_instance_refs ~scope topo_instances members =
       | _ -> [])
     members
 
+(* Spec: a topology port names a port instance, which an internal port is
+   not. *)
+let check_topology_port_kinds ~scope tu_env members =
+  List.concat_map
+    (fun ann ->
+      let n = Ast.unannotate ann in
+      match (n.Ast.data : Ast.topology_member) with
+      | Port p -> (
+          let pid = p.port.data in
+          let inst = Ast.string_of_qual_ident pid.component.data in
+          match resolve_instance_comp tu_env inst with
+          | Some comp when is_internal_port comp pid.port.data ->
+              [
+                errorf ~sm_name:scope n.loc
+                  "topology port '%s' cannot point to internal port '%s.%s'"
+                  p.name.data inst pid.port.data;
+              ]
+          | _ -> [])
+      | _ -> [])
+    members
+
 (* ── Telemetry packet validation ──────────────────────────────────── *)
 
 let check_duplicate_packet_set_names ~scope members =
@@ -1459,6 +1480,7 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
     @ check_duplicate_topo_imports ~scope topo.members
     @ List.map (fun (loc, msg) -> error ~sm_name:scope loc msg) x.errors
     @ check_connection_instance_refs ~scope topo_instances x.own
+    @ check_topology_port_kinds ~scope x.env x.own
     @ check_connection_patterns ~scope x.env x.own
     @ check_direct_connections ~scope x.env x.own
     @ whole (fun env _ -> check_output_numbers ~scope env)
