@@ -40,7 +40,7 @@ let () = List.iter (fun (kw, tok) -> Hashtbl.add keywords kw tok) [
   "internal", INTERNAL; "locate", LOCATE; "match", MATCH; "module", MODULE;
   "opcode", OPCODE; "output", OUTPUT; "packet", PACKET; "packets", PACKETS;
   "param", PARAM; "phase", PHASE; "port", PORT; "priority", PRIORITY;
-  "private", PRIVATE; "product", PRODUCT; "public", PUBLIC;
+  "product", PRODUCT;
   "record", RECORD; "recv", RECV; "ref", REF; "reg", REG;
   "request", REQUEST; "resp", RESP; "save", SAVE; "send", SEND;
   "serial", SERIAL;

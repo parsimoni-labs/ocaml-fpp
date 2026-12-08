@@ -341,7 +341,6 @@ let topology_member : topology_member -> topology_member = function
   | Comp_instance c ->
       Comp_instance
         {
-          c with
           instance = qi c.instance;
           params = list (fun (x, e) -> (leaf x, ex e)) c.params;
         }

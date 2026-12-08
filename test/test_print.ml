@@ -108,7 +108,7 @@ let test_deployment () =
       {|deployment topology Ref {
   import CdhCore.Subtopology
 
-  private instance a
+  instance a
 
   instance b(x = 1, y = -2)
 
@@ -128,8 +128,8 @@ system S: Ref
 |}
     {|deployment topology Ref {
   import CdhCore.Subtopology
-  private instance a
-  public instance b(x = 1, y = -2)
+  instance a
+  instance b(x = 1, y = -2)
   command connections instance a
   event connections instance a { b, c.d }
   connections C {

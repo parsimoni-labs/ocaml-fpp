@@ -443,7 +443,6 @@ type spec_connection_graph =
 
 type spec_comp_instance = {
   instance : qual_ident node;
-  visibility : [ `Public | `Private ];
   params : (ident node * expr node) list;
 }
 (** Component instance reference in topology. *)

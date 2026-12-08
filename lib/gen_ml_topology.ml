@@ -332,9 +332,9 @@ let topo_member_inst_name ann =
       | Ast.Qualified _ -> Some (Ast.string_of_qual_ident ci.instance.data))
   | _ -> None
 
-(** Flatten a topology by resolving [import] directives recursively. Public
-    instances and connections from imported topologies are merged into the
-    result. When a parent redeclares an imported instance (e.g. to override
+(** Flatten a topology by resolving [import] directives recursively. The
+    instances and connections of imported topologies are merged into the result.
+    When a parent redeclares an imported instance (e.g. to override
     annotations), the imported entry is dropped. *)
 let rec flatten_topology tu (topo : Ast.def_topology) : Ast.def_topology =
   let members =
@@ -353,14 +353,7 @@ let rec flatten_topology tu (topo : Ast.def_topology) : Ast.def_topology =
                 (fun (t : Ast.def_topology) -> t.Ast.name.data = name)
                 topos
             with
-            | Some imported ->
-                let flat = flatten_topology tu imported in
-                List.filter
-                  (fun ann2 ->
-                    match (Ast.unannotate ann2).Ast.data with
-                    | Ast.Comp_instance ci -> ci.visibility = `Public
-                    | _ -> true)
-                  flat.Ast.members
+            | Some imported -> (flatten_topology tu imported).Ast.members
             | None -> [])
         | _ -> [ ann ])
       topo.Ast.members

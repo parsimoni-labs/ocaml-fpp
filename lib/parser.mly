@@ -28,7 +28,7 @@ let node startpos data = { Ast.loc = mk_loc startpos; data }
 %token DEFAULT DEPLOYMENT DICTIONARY DO ELSE ENTER ENTRY ENUM EVENT EXIT EXTERNAL GUARD HEALTH IF
 %token IMPORT INCLUDE INITIAL INPUT INSTANCE INTERFACE INTERNAL
 %token LOCATE MATCH MODULE OPCODE OUTPUT PACKET PACKETS PARAM PHASE PORT PRIORITY
-%token PRIVATE PRODUCT PUBLIC RECORD RECV REG REQUEST RESP SAVE SEND
+%token PRODUCT RECORD RECV REG REQUEST RESP SAVE SEND
 %token SERIAL SET GET SEVERITY SIGNAL SIZE SIZEOF STATE STRUCT SYSTEM TELEMETRY TEXT THROTTLE
 %token TIME TOPOLOGY TYPE UNMATCHED UPDATE WITH
 %token ASYNC SYNC GUARDED
@@ -763,11 +763,6 @@ spec_connection_graph:
   | g = graph_direct { g }
   | g = graph_pattern { g }
 
-visibility:
-  | { `Public }
-  | PRIVATE { `Private }
-  | PUBLIC { `Public }
-
 param_override:
   n = ident EQUALS e = expr_node { (n, e) }
 
@@ -775,9 +770,9 @@ param_override_list:
   LPAREN ps = separated_nonempty_list(COMMA, param_override) RPAREN { ps }
 
 spec_comp_instance:
-  vis = visibility INSTANCE inst = qual_ident_node
+  INSTANCE inst = qual_ident_node
   ps = option(param_override_list)
-  { { instance = inst; visibility = vis;
+  { { instance = inst;
       params = match ps with Some l -> l | None -> [] } }
 
 tlm_packet:

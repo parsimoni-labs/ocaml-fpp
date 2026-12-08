@@ -9,7 +9,7 @@ Empty topology
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.14 Component instance specifiers — public and private (§7.2)
+§5.14 Component instance specifiers (§7.2)
 
   $ cat > t.fpp <<EOF
   > passive component A { }
@@ -21,7 +21,7 @@ Empty topology
   > topology T {
   >   instance a
   >   instance b
-  >   private instance c
+  >   instance c
   > }
   > EOF
   $ ofpp check t.fpp
@@ -109,7 +109,7 @@ Empty topology
   > instance f: CompC base id 0x600
   > topology A {
   >   instance a
-  >   private instance b
+  >   instance b
   >   instance c
   >   connections C1 { a.p1 -> c.p }
   >   connections C2 { b.p -> c.p }
@@ -419,7 +419,7 @@ Empty topology
   >   instance commandSequencer
   >   instance eventLogger
   >   instance timeSource
-  >   private instance socketGroundInterface
+  >   instance socketGroundInterface
   >   command connections instance commandDispatcher
   >   event connections instance eventLogger
   >   time connections instance timeSource
@@ -435,7 +435,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:44:19: warning in SM '<tu>.CDH': input port 'socketGroundInterface.comTlmIn' has no incoming connection
+  ! t.fpp:44:11: warning in SM '<tu>.CDH': input port 'socketGroundInterface.comTlmIn' has no incoming connection
   ✗ t.fpp:47:28: error in SM '<tu>.CDH': time pattern source has no Fw.Time input port
   
   ✗ 1/1 file failed
@@ -448,7 +448,7 @@ Empty topology
   > passive component B { }
   > instance a: A base id 0x100
   > instance b: B base id 0x200
-  > topology Sub { instance a; private instance b }
+  > topology Sub { instance a; instance b }
   > topology Main { import Sub; instance a }
   > EOF
   $ ofpp check t.fpp

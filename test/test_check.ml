@@ -69,7 +69,6 @@ let extra_pass =
     "array/large_size.fpp";
     "top_import/basic.fpp";
     "port_instance/async_input_active.fpp";
-    "top_import/instance_private_public.fpp";
     "array/format_numeric.fpp";
     "struct/format_numeric.fpp";
     "struct/format_alias_numeric.fpp";

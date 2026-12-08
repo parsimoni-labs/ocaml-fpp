@@ -179,9 +179,9 @@ module DefinitionsAndSpecifiers {
     instance i1
     @< Public instance specifier
 
-    @ Private instance specifier
-    private instance i2
-    @< Private instance specifier
+    @ Instance specifier
+    instance i2
+    @< Instance specifier
 
     @ Direct connection graph specifier
     connections C {

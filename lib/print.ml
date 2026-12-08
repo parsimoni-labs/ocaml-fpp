@@ -521,9 +521,7 @@ let tlm_packet_set_member ind ppf (m : tlm_packet_set_member node) =
 let topology_member_node ind ppf (m : topology_member node) =
   match m.data with
   | Comp_instance c ->
-      Fmt.pf ppf "%sinstance %a"
-        (match c.visibility with `Public -> "" | `Private -> "private ")
-        qi c.instance;
+      Fmt.pf ppf "instance %a" qi c.instance;
       if c.params <> [] then
         Fmt.pf ppf "(%a)"
           (Fmt.list ~sep:comma (fun ppf (x, e) ->

@@ -161,43 +161,6 @@ let connected_instances members =
       | _ -> [])
     members
 
-(** What another topology gets from this one: no private instance, and nothing
-    that is connected to one. *)
-let public_members members =
-  let hidden =
-    List.filter_map
-      (fun (name, (ci : Ast.spec_comp_instance)) ->
-        if ci.visibility = `Private then Some name else None)
-      (instance_names members)
-  in
-  if hidden = [] then members
-  else
-    let visible (qi : Ast.qual_ident Ast.node) =
-      not (List.mem (Ast.string_of_qual_ident qi.data) hidden)
-    in
-    let port_visible (p : Ast.port_instance_id Ast.node) =
-      visible p.data.component
-    in
-    List.filter_map
-      (fun ((pre, n, post) as member) ->
-        match n.Ast.data with
-        | Ast.Comp_instance ci ->
-            if visible ci.instance then Some member else None
-        | Ast.Connection_graph (Direct g) ->
-            let graph_connections =
-              List.filter
-                (fun ann ->
-                  let c : Ast.connection = (Ast.unannotate ann).Ast.data in
-                  port_visible c.from_port && port_visible c.to_port)
-                g.graph_connections
-            in
-            let data =
-              Ast.Connection_graph (Direct { g with graph_connections })
-            in
-            Some (pre, { n with data }, post)
-        | _ -> Some member)
-      members
-
 (** Keep the last occurrence of each instance, so that a topology can redeclare
     an instance of its parts. *)
 let dedup_instances members =
@@ -392,8 +355,7 @@ and expand_members ctx full env topo =
     List.filter_map (own_member env error ~port seen_ports) topo.Ast.members
   in
   let members =
-    dedup_instances
-      (List.concat_map (fun p -> public_members p.members) parts @ own)
+    dedup_instances (List.concat_map (fun p -> p.members) parts @ own)
   in
   let env = instance_env ctx members own in
   let errors = List.rev !errors in

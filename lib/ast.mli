@@ -496,7 +496,6 @@ type spec_connection_graph =
 
 type spec_comp_instance = {
   instance : qual_ident node;
-  visibility : [ `Public | `Private ];
   params : (ident node * expr node) list;
 }
 (** The type for instances of a topology, with their parameter overrides. *)
