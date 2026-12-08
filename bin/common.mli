@@ -19,6 +19,11 @@ val pp_warn : unit Fmt.t
 val write_file : string -> string -> unit
 (** [write_file path text] replaces the contents of [path] with [text]. *)
 
+val one_output : select:string -> string option -> int -> bool
+(** [one_output ~select output n] is [true] unless [output] names a file and
+    [n], the number of diagrams to write to it, is not [1]; it then prints the
+    error on stderr, which names [select], the options that choose a diagram. *)
+
 (** {1 Arguments} *)
 
 val exits : Cmdliner.Cmd.Exit.info list

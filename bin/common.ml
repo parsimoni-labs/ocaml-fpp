@@ -18,6 +18,17 @@ let write_file path text =
     ~finally:(fun () -> close_out oc)
     (fun () -> output_string oc text)
 
+let one_output ~select output n =
+  match output with
+  | Some path when n <> 1 ->
+      if n = 0 then Fmt.epr "%a no diagram to write to %s@." pp_err () path
+      else
+        Fmt.epr
+          "%a %s holds one diagram, and %d are selected: choose one with %s@."
+          pp_err () path n select;
+      false
+  | _ -> true
+
 let exits =
   Cmd.Exit.
     [

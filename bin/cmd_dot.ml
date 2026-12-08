@@ -27,16 +27,6 @@ let emit_dot_text output ok dot_text =
   | Some path -> Common.write_file path dot_text
   | None -> Fmt.pr "%s" dot_text
 
-(* Prints each of [items] with [pp] and emits the text of each one. *)
-let render buf ppf output ok pp items =
-  List.iter
-    (fun item ->
-      Buffer.clear buf;
-      pp ppf item;
-      Fmt.flush ppf ();
-      emit_dot_text output ok (Buffer.contents buf))
-    items
-
 let run ~output ~sm_name ~topo_name files =
   if sm_name <> None && topo_name <> None then begin
     Fmt.epr "%a --sm and --topology are mutually exclusive@." Common.pp_err ();
@@ -47,29 +37,50 @@ let run ~output ~sm_name ~topo_name files =
     | None -> 1
     | Some per_file ->
         let merged = Common.model per_file in
-        let ok = ref true in
-        let buf = Buffer.create 4096 in
-        let ppf = Fmt.with_buffer buf in
-        List.iter
-          (fun (_file, tu) ->
-            if topo_name = None then
-              render buf ppf output ok Fpp.Dot.pp
-                (Common.state_machines ~name:sm_name tu))
-          per_file;
-        if sm_name = None then
-          render buf ppf output ok
-            (Fpp.Dot.pp_topology merged)
-            (Common.topologies ~name:topo_name merged);
-        if !ok then 0 else 1
+        let sms =
+          if topo_name <> None then []
+          else
+            List.concat_map
+              (fun (_, tu) ->
+                List.map
+                  (fun sm ppf -> Fpp.Dot.pp ppf sm)
+                  (Common.state_machines ~name:sm_name tu))
+              per_file
+        in
+        let topos =
+          if sm_name <> None then []
+          else
+            List.map
+              (fun t ppf -> Fpp.Dot.pp_topology merged ppf t)
+              (Common.topologies ~name:topo_name merged)
+        in
+        let diagrams = sms @ topos in
+        if
+          not
+            (Common.one_output ~select:"--sm or --topology" output
+               (List.length diagrams))
+        then 1
+        else
+          let ok = ref true in
+          let buf = Buffer.create 4096 in
+          let ppf = Fmt.with_buffer buf in
+          List.iter
+            (fun pp ->
+              Buffer.clear buf;
+              pp ppf;
+              Fmt.flush ppf ();
+              emit_dot_text output ok (Buffer.contents buf))
+            diagrams;
+          if !ok then 0 else 1
 
 let output_t =
   Common.output_t
     ~doc:
       "Output file. With a $(b,.svg), $(b,.png) or $(b,.pdf) extension the \
        diagram is rendered through $(b,dot); otherwise DOT text is written. \
-       The file holds one diagram, the last one, so select it with $(b,--sm) \
-       or $(b,--topology). If omitted, the DOT text of every diagram is \
-       written to stdout."
+       The file holds one diagram: when the files have several, select it with \
+       $(b,--sm) or $(b,--topology). If omitted, the DOT text of every diagram \
+       is written to stdout."
 
 let term =
   let main () output sm_name topo_name files =

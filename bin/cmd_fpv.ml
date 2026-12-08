@@ -5,19 +5,23 @@ let run ~output ~topo_name files =
   | None -> 1
   | Some per_file ->
       let merged = Common.model per_file in
-      let buf = Buffer.create 4096 in
-      let ppf = Fmt.with_buffer buf in
-      List.iter
-        (fun topo ->
-          Buffer.clear buf;
-          Fpp.Fpv.pp_topology merged ppf topo;
-          Fmt.flush ppf ();
-          let text = Buffer.contents buf in
-          match output with
-          | Some path -> Common.write_file path text
-          | None -> Fmt.pr "%s" text)
-        (Common.topologies ~name:topo_name merged);
-      0
+      let topos = Common.topologies ~name:topo_name merged in
+      if not (Common.one_output ~select:"--topology" output (List.length topos))
+      then 1
+      else
+        let buf = Buffer.create 4096 in
+        let ppf = Fmt.with_buffer buf in
+        List.iter
+          (fun topo ->
+            Buffer.clear buf;
+            Fpp.Fpv.pp_topology merged ppf topo;
+            Fmt.flush ppf ();
+            let text = Buffer.contents buf in
+            match output with
+            | Some path -> Common.write_file path text
+            | None -> Fmt.pr "%s" text)
+          topos;
+        0
 
 let term =
   let main () output topo_name files = run ~output ~topo_name files in
@@ -25,9 +29,9 @@ let term =
     const main $ Common.setup_t
     $ Common.output_t
         ~doc:
-          "Output file. The file holds one topology, the last one, so select \
-           it with $(b,--topology). If omitted, the JSON of every topology is \
-           written to stdout."
+          "Output file. The file holds one topology: when the files have \
+           several, select it with $(b,--topology). If omitted, the JSON of \
+           every topology is written to stdout."
     $ Common.topology_name_t
     $ Common.files_t ~doc:"FPP files to render.")
 
