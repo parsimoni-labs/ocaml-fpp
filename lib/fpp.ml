@@ -186,7 +186,8 @@ let parse_lexbuf ?(includes = false) lexbuf =
   with
   | Lexer.Error (msg, pos) -> raise (Parse_error (error_of_pos msg pos))
   | Parser.Error ->
-      raise (Parse_error (error_of_pos "syntax error" lexbuf.Lexing.lex_curr_p))
+      raise
+        (Parse_error (error_of_pos "syntax error" lexbuf.Lexing.lex_start_p))
 
 let parse_string ?(filename = "<string>") content =
   let lexbuf = Lexing.from_string content in
