@@ -209,7 +209,9 @@ let rec enter names ((q, node) as n) =
       | Some te -> (
           match target_node names ~scope:q te.data.target with
           | Some ((q', _) as n') when scope_of q' = q ->
-              Option.map (fun (tes, n) -> (te :: tes, n)) (enter names n')
+              Option.map
+                (fun (steps, n) -> (((q, st), te) :: steps, n))
+                (enter names n')
           | _ -> None))
 
 let reach ?enter:(entering = false) names ~scope qi =
@@ -237,6 +239,19 @@ let rec ancestors names q =
   match find names p with
   | Some (State st) -> (p, st) :: ancestors names p
   | _ -> []
+
+let crossed names ~source ~target =
+  let chain q = List.rev (ancestors names q) in
+  let from =
+    match find names source with
+    | Some (State st) -> chain source @ [ (source, st) ]
+    | Some (Choice _) | None -> chain source
+  in
+  let rec drop_common = function
+    | (a, _) :: xs, (b, _) :: ys when a = b -> drop_common (xs, ys)
+    | exits, entries -> (List.rev exits, entries)
+  in
+  drop_common (from, chain target)
 
 let transitions names q =
   let own (st : Ast.def_state Ast.node) =

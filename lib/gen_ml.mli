@@ -17,12 +17,20 @@ val target_of_string : string -> target option
 
 (** {1:sm State machines} *)
 
+val errors : Ast.def_state_machine -> Check.diagnostic list
+(** [errors sm] is why {!pp} cannot generate OCaml for [sm], which FPP accepts:
+    a leaf state whose name is not capitalised in OCaml, and each leaf state,
+    choice or type that is spelt in OCaml as one before it, or as a type that
+    the generated module defines. *)
+
 val pp : Ast.def_state_machine Fmt.t
 (** [pp] formats a state machine as an OCaml module. It formats nothing for a
     state machine with no body. The state machine must have no errors in
-    {!Check.run}.
+    {!Check.run} and in {!errors}.
 
-    @raise Invalid_argument on some state machines that have errors. *)
+    @raise Invalid_argument
+      on some state machines that have errors in {!Check.run}, and on those that
+      have errors in {!errors}. *)
 
 (** {1:topologies Topologies} *)
 
