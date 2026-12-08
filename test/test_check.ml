@@ -134,6 +134,8 @@ let expected_error_patterns =
       [ "common type of bool and Integer" ] );
     ("array/default_shadowed_error.fpp", [ "to array A" ]);
     ("struct/default_shadowed_error.fpp", [ "{ x: bool } to struct S" ]);
+    ( "top_import/deployment_topology.fpp",
+      [ "use of deployment topology is not allowed here" ] );
   ]
 
 (* ── Check runner ──────────────────────────────────────────────────── *)
