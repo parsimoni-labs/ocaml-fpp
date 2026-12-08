@@ -607,15 +607,20 @@ let check_port_directions ~scope conn from_port to_port from_inst to_inst
     ]
   else []
 
-let check_unmatched ~scope conn from_comp from_inst from_port_name =
-  if conn.Ast.unmatched then
-    if not (is_matched_port from_comp from_port_name) then
-      [
-        errorf ~sm_name:scope conn.from_port.loc
-          "'unmatched' used on port '%s.%s' which is not in a port matching"
-          from_inst from_port_name;
-      ]
-    else []
+(* An unmatched connection goes from or to a matched port. *)
+let check_unmatched ~scope conn from_comp to_comp from_inst from_port_name
+    to_port_name =
+  if
+    conn.Ast.unmatched
+    && (not (is_matched_port from_comp from_port_name))
+    && not (is_matched_port to_comp to_port_name)
+  then
+    [
+      errorf ~sm_name:scope conn.from_port.loc
+        "'unmatched' used on port '%s.%s' which is not in a port matching, nor \
+         is the port it connects to"
+        from_inst from_port_name;
+    ]
   else []
 
 let check_direct_connection ~scope tu_env (conn : Ast.connection) =
@@ -653,7 +658,8 @@ let check_direct_connection ~scope tu_env (conn : Ast.connection) =
               to_port from_inst to_inst from_port_name to_port_name
           in
           let unmatched_diag =
-            check_unmatched ~scope conn from_comp from_inst from_port_name
+            check_unmatched ~scope conn from_comp to_comp from_inst
+              from_port_name to_port_name
           in
           direction_diags @ type_diags @ unmatched_diag
   | _ -> []
