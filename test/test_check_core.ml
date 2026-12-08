@@ -764,15 +764,7 @@ let test_types_with_one_name () =
 (* [Fpp.Check.state_machine] reports an error about the whole of a state
    machine at its definition, as [Fpp.Check.run] does. *)
 let test_state_machine_at_definition () =
-  let sm =
-    match (parse "@ doc\nstate machine M {\n  state S\n}\n").tu_members with
-    | [ ann ] -> (
-        match Fpp.Ast.unannotate ann with
-        | { data = Fpp.Ast.Def_state_machine sm; loc } ->
-            { Fpp.Ast.data = sm; loc }
-        | _ -> Alcotest.fail "not a state machine")
-    | _ -> Alcotest.fail "not one member"
-  in
+  let tu = parse "@ doc\nstate machine M {\n  state S\n}\n" in
   let at ds =
     List.filter_map
       (fun (d : Fpp.Check.diagnostic) ->
@@ -784,7 +776,7 @@ let test_state_machine_at_definition () =
   Alcotest.(check (list (pair int int)))
     "at the definition"
     [ (2, 1) ]
-    (at (Fpp.Check.state_machine Fpp.Check.default sm))
+    (at (Fpp.Check.state_machine Fpp.Check.default tu "M"))
 
 (* [Fpp.Check.state_machine] resolves the names of a state machine in its
    enclosing module, as [Fpp.Check.run] does. *)
@@ -801,23 +793,11 @@ let test_state_machine_in_scope () =
     }
   |}
   in
-  let sm =
-    match (parse src).tu_members with
-    | [ ann ] -> (
-        match Fpp.Ast.unannotate ann with
-        | { data = Fpp.Ast.Def_module m; _ } -> (
-            match List.map Fpp.Ast.unannotate m.members with
-            | [ _; { data = Fpp.Ast.Def_state_machine sm; loc } ] ->
-                { Fpp.Ast.data = sm; loc }
-            | _ -> Alcotest.fail "not a struct and a state machine")
-        | _ -> Alcotest.fail "not a module")
-    | _ -> Alcotest.fail "not one member"
-  in
   let errors =
     List.filter_map
       (fun (d : Fpp.Check.diagnostic) ->
         if d.severity = `Error then Some d.msg else None)
-      (Fpp.Check.state_machine Fpp.Check.default sm)
+      (Fpp.Check.state_machine Fpp.Check.default (parse src) "S")
   in
   Alcotest.(check (list string)) "no errors" [] errors
 
