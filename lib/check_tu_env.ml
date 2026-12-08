@@ -271,11 +271,11 @@ let enter_module env name =
   | Some child -> overlay_env ~parent:env ~child
   | None -> env
 
-(* [find env field qi] looks [qi] up in the maps that [field] selects. The
-   first identifier is searched in all the enclosing modules, or only at the
-   top level if [qi] is absolute, and each other one only in the module before
-   it. Returns the definition, and the environment to resolve the names that it
-   uses. *)
+(* [find env field qi] is the definition of [qi] in the maps that [field]
+   selects, with the environment that resolves the names it uses. The first
+   identifier is searched in all the enclosing modules, or only at the top
+   level if [qi] is absolute, and each other one only in the module before
+   it. *)
 let find env field (qi : Ast.qual_ident) =
   let rec walk ~scope env = function
     | [] -> None
