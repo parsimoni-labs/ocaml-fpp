@@ -419,15 +419,6 @@ let check_general_port_spec ~scope tu_env (comp : Ast.def_component)
 
 (* ── Component type definition checks ─────────────────────────────── *)
 
-let is_undef_in_comp ~scope tu_env comp_types name
-    (qi : Ast.qual_ident Ast.node) =
-  if
-    (not (Hashtbl.mem comp_types name))
-    && (not (Check_core.is_builtin_type name))
-    && Option.is_none (resolve_symbol tu_env qi.data)
-  then [ error ~sm_name:scope qi.loc (Fmt.str "undefined type '%s'" name) ]
-  else []
-
 let qual_ident_name (qi : Ast.qual_ident) =
   match qi with
   | Ast.Unqualified id -> id.data
@@ -454,11 +445,6 @@ let check_array_def ~scope tu_env comp_types comp_constants (a : Ast.def_array)
     =
   let diags = ref [] in
   let add_all ds = diags := List.rev_append ds !diags in
-  (match a.elt_type.data with
-  | Ast.Qual qi ->
-      add_all
-        (is_undef_in_comp ~scope tu_env comp_types (qual_ident_name qi.data) qi)
-  | _ -> ());
   (match a.format with
   | Some fmt ->
       if not (is_numeric_type a.elt_type.data) then
@@ -500,15 +486,6 @@ let check_array_def ~scope tu_env comp_types comp_constants (a : Ast.def_array)
 let check_enum_def ~scope tu_env comp_types comp_constants (e : Ast.def_enum) =
   let diags = ref [] in
   let add_all ds = diags := List.rev_append ds !diags in
-  (match e.type_ with
-  | Some t -> (
-      match t.data with
-      | Ast.Qual qi ->
-          add_all
-            (is_undef_in_comp ~scope tu_env comp_types (qual_ident_name qi.data)
-               qi)
-      | _ -> ())
-  | None -> ());
   List.iter
     (fun ann ->
       let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
@@ -553,16 +530,6 @@ let check_struct_def ~scope tu_env comp_types comp_constants
     (s : Ast.def_struct) =
   let diags = ref [] in
   let add_all ds = diags := List.rev_append ds !diags in
-  List.iter
-    (fun ann ->
-      let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
-      match m.type_.data with
-      | Ast.Qual qi ->
-          add_all
-            (is_undef_in_comp ~scope tu_env comp_types (qual_ident_name qi.data)
-               qi)
-      | _ -> ())
-    s.members;
   List.iter
     (fun ann ->
       let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
@@ -1110,17 +1077,9 @@ let check_component ~scope ~tu_members tu_env (comp : Ast.def_component) =
 
 (* ── Port definition checks ───────────────────────────────────────── *)
 
-let check_port_def ~scope tu_env (p : Ast.def_port) =
+let check_port_def ~scope (p : Ast.def_port) =
   let diags = ref [] in
   let add_all ds = diags := List.rev_append ds !diags in
-  List.iter
-    (fun ann ->
-      let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
-      add_all (check_type_name ~scope tu_env fp.type_))
-    p.params;
-  (match p.return with
-  | Some t -> add_all (check_type_name ~scope tu_env t)
-  | None -> ());
   let seen = Hashtbl.create 8 in
   List.iter
     (fun ann ->
@@ -1236,7 +1195,7 @@ let run ~scope tu_env members =
             let s = scope ^ "." ^ m.name.data in
             let sub = enter_module env m.name.data in
             walk ~scope:s sub m.members
-        | Ast.Def_port p -> check_port_def ~scope env p
+        | Ast.Def_port p -> check_port_def ~scope p
         | Ast.Def_interface i -> check_interface ~scope env i
         | _ -> [])
       members

@@ -19,20 +19,6 @@ let resolve_in ~want ~tu_env ~root_env (qi : Ast.qual_ident Ast.node) =
   | Some _ as r -> r
   | None -> resolve_symbol ~want root_env qi.data
 
-let check_as_type_with_root ~scope tu_env root_env
-    (qi : Ast.qual_ident Ast.node) =
-  match resolve_in ~want:[ Type ] ~tu_env ~root_env qi with
-  | Some (Type, _) -> []
-  | Some (kind, _) ->
-      [
-        error ~sm_name:scope qi.loc
-          (Fmt.str "'%s' is %s %s, not a type"
-             (Ast.string_of_qual_ident qi.data)
-             (article kind)
-             (string_of_symbol_kind kind));
-      ]
-  | None -> []
-
 let check_as_constant_with_root ~scope tu_env root_env
     (qi : Ast.qual_ident Ast.node) =
   match resolve_in ~want:[ Constant ] ~tu_env ~root_env qi with
@@ -67,11 +53,43 @@ let check_as_component_with_root ~scope tu_env root_env
       ]
   | None -> []
 
-let check_type_name_with_root ~scope tu_env root_env
-    (tn : Ast.type_name Ast.node) =
-  match tn.data with
-  | Ast.Qual qi -> check_as_type_with_root ~scope tu_env root_env qi
+let check_params ~scope tu_env (params : Ast.formal_param_list) =
+  List.concat_map
+    (fun ann ->
+      let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
+      check_type_name ~scope tu_env fp.type_)
+    params
+
+(* The type names of a definition. *)
+let check_def_types ~scope tu_env : Ast.module_member -> _ = function
+  | Def_alias_type t -> check_type_name ~scope tu_env t.type_
+  | Def_array a -> check_type_name ~scope tu_env a.elt_type
+  | Def_enum { type_ = Some t; _ } -> check_type_name ~scope tu_env t
+  | Def_struct s ->
+      List.concat_map
+        (fun ann ->
+          let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
+          check_type_name ~scope tu_env m.type_)
+        s.members
+  | Def_port p -> (
+      check_params ~scope tu_env p.params
+      @
+      match p.return with
+      | Some t -> check_type_name ~scope tu_env t
+      | None -> [])
   | _ -> []
+
+let check_component_member ~scope tu_env : Ast.component_member -> _ = function
+  | Spec_command c -> check_params ~scope tu_env c.params
+  | Spec_event e -> check_params ~scope tu_env e.params
+  | Spec_internal_port p -> check_params ~scope tu_env p.params
+  | Spec_param p -> check_type_name ~scope tu_env p.type_
+  | Spec_tlm_channel t -> check_type_name ~scope tu_env t.type_
+  | Spec_record r -> check_type_name ~scope tu_env r.type_
+  | m -> (
+      match component_def m with
+      | Some d -> check_def_types ~scope tu_env d
+      | None -> [])
 
 let rec check_expr_symbol_kinds ~scope ~root_env tu_env (e : Ast.expr Ast.node)
     =
@@ -91,30 +109,9 @@ let rec check_symbol_kinds ~scope ~root_env tu_env members =
     (fun ann ->
       let n = Ast.unannotate ann in
       match n.Ast.data with
-      | Ast.Def_alias_type t ->
-          check_type_name_with_root ~scope tu_env root_env t.type_
-      | Ast.Def_array a ->
-          check_type_name_with_root ~scope tu_env root_env a.elt_type
-      | Ast.Def_enum e -> (
-          match e.type_ with
-          | Some t -> check_type_name_with_root ~scope tu_env root_env t
-          | None -> [])
-      | Ast.Def_struct s ->
-          List.concat_map
-            (fun ann ->
-              let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
-              check_type_name_with_root ~scope tu_env root_env m.type_)
-            s.members
-      | Ast.Def_port p -> (
-          List.concat_map
-            (fun ann ->
-              let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
-              check_type_name_with_root ~scope tu_env root_env fp.type_)
-            p.params
-          @
-          match p.return with
-          | Some t -> check_type_name_with_root ~scope tu_env root_env t
-          | None -> [])
+      | ( Ast.Def_alias_type _ | Ast.Def_array _ | Ast.Def_enum _
+        | Ast.Def_struct _ | Ast.Def_port _ ) as d ->
+          check_def_types ~scope tu_env d
       | Ast.Def_constant c ->
           check_expr_symbol_kinds ~scope ~root_env tu_env c.value
       | Ast.Def_component_instance i ->
@@ -124,6 +121,14 @@ let rec check_symbol_kinds ~scope ~root_env tu_env members =
           check_symbol_kinds
             ~scope:(scope ^ "." ^ m.name.data)
             ~root_env sub_env m.members
+      | Ast.Def_component c ->
+          let scope = scope ^ "." ^ c.name.data in
+          let sub_env = enter_module tu_env c.name.data in
+          List.concat_map
+            (fun ann ->
+              check_component_member ~scope sub_env
+                (Ast.unannotate ann).Ast.data)
+            c.members
       | _ -> [])
     members
 

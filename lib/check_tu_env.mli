@@ -56,6 +56,10 @@ val overlay_env : parent:tu_env -> child:tu_env -> tu_env
 (** [overlay_env ~parent ~child] merges [child]'s bindings on top of [parent],
     so that unqualified lookups find module-local names first. *)
 
+val component_def : Ast.component_member -> Ast.module_member option
+(** [component_def m] is the definition [m] of a component scope, as a module
+    member, if [m] is one. *)
+
 val enter_module : tu_env -> string -> tu_env
 (** [enter_module env name] is the environment inside module [name] of [env], on
     top of [env]. It is [env] if there is no such module. *)
@@ -90,7 +94,8 @@ val resolve_symbol :
 
 val check_symbol_as_type :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
-(** [check_symbol_as_type ~scope env qi] checks that [qi] resolves to a type. *)
+(** [check_symbol_as_type ~scope env qi] checks that [qi] is defined, as a type.
+*)
 
 val check_symbol_as_constant :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list

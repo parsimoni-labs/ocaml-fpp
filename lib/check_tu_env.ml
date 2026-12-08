@@ -196,8 +196,7 @@ let rec build_env ~path members =
           { env with topologies = SMap.add t.name.data t env.topologies }
       | Ast.Def_state_machine sm ->
           let env = add State_machine sm.name env in
-          let members = Option.value ~default:[] sm.members in
-          let env = scope sm.name (defs state_machine_def members) env in
+          let env = add_scope sm.name.data (sm_scope ~path sm) env in
           let state_machines = SMap.add sm.name.data sm env.state_machines in
           { env with state_machines }
       | Ast.Def_module m -> scope m.name m.members (add Module m.name env)
@@ -206,6 +205,15 @@ let rec build_env ~path members =
           { env with interfaces = SMap.add i.name.data i env.interfaces }
       | Ast.Def_system _ | Ast.Spec_loc _ | Ast.Spec_include _ -> env)
     empty_tu_env members
+
+(* A state machine with a body also defines the enum of its states. *)
+and sm_scope ~path (sm : Ast.def_state_machine) =
+  match sm.members with
+  | None -> empty_tu_env
+  | Some members ->
+      let path = path ^ sm.name.data ^ "." in
+      build_env ~path (defs state_machine_def members)
+      |> add_type_symbol ~path { sm.name with data = "State" }
 
 let build_tu_env members = build_env ~path:"" (merge_modules members)
 
@@ -262,17 +270,10 @@ let article kind =
 let check_symbol_as_type ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   match resolve_symbol ~want:[ Type ] tu_env qi.data with
   | Some (Type, _) -> []
-  | Some (Module, _) ->
+  | None ->
       [
         error ~sm_name:scope qi.loc
-          (Fmt.str "'%s' is a module, not a type"
-             (Ast.string_of_qual_ident qi.data));
-      ]
-  | Some (Constant, _) ->
-      [
-        error ~sm_name:scope qi.loc
-          (Fmt.str "'%s' is a constant, not a type"
-             (Ast.string_of_qual_ident qi.data));
+          (Fmt.str "undefined type '%s'" (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
@@ -282,7 +283,6 @@ let check_symbol_as_type ~scope tu_env (qi : Ast.qual_ident Ast.node) =
              (article kind)
              (string_of_symbol_kind kind));
       ]
-  | None -> []
 
 let check_symbol_as_constant ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   match resolve_symbol ~want:[ Constant ] tu_env qi.data with
