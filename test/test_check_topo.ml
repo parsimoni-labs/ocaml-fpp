@@ -193,7 +193,7 @@ let test_command_source_direction () =
   |}
 
 let test_event_source_needs_input () =
-  expect_error ~substr:"no Fw.Log input port"
+  expect_error ~substr:"instance s has no event input port"
     {|
     module Fw {
       port Log
@@ -215,6 +215,125 @@ let test_event_source_needs_input () =
       event connections instance s
     }
   |}
+
+(* The errors of the topology [members] over [defs], at their positions. *)
+let pattern_errors defs members =
+  List.map
+    (fun (d : Fpp.Check.diagnostic) ->
+      Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
+    (errors (defs ^ "topology T {\n" ^ String.concat "\n" members ^ "\n}\n"))
+
+let ping =
+  {|module Svc {
+  port Ping
+}
+passive component Health {
+  sync input port pingIn: Svc.Ping
+  output port pingOut: Svc.Ping
+}
+passive component In {
+  sync input port pingIn: Svc.Ping
+}
+passive component Twice {
+  sync input port pingIn: Svc.Ping
+  sync input port pingIn2: Svc.Ping
+  output port pingOut: Svc.Ping
+}
+instance h: Health base id 0x100
+instance i: In base id 0x200
+instance t: Twice base id 0x300
+|}
+
+(* As fpp-check, a health source and each health target have one ping input and
+   one ping output. Implicit targets are the instances that have them. *)
+let test_health_pattern_ports () =
+  let check name expected members =
+    Alcotest.(check (list string)) name expected (pattern_errors ping members)
+  in
+  check "source without output"
+    [ "22:29: instance i has no ping output port" ]
+    [ "instance h"; "instance i"; "health connections instance i" ];
+  check "target without output"
+    [ "22:33: instance i has no ping output port" ]
+    [ "instance h"; "instance i"; "health connections instance h { i }" ];
+  check "two inputs"
+    [
+      "22:29: ambiguous pattern: instance t has ping input ports pingIn, \
+       pingIn2";
+    ]
+    [ "instance h"; "instance t"; "health connections instance t" ];
+  check "implicit targets" []
+    [
+      "instance h"; "instance i"; "instance t"; "health connections instance h";
+    ]
+
+let dispatcher ~out =
+  Fmt.str
+    {|module Fw {
+  port Cmd
+  port CmdReg
+  port CmdResponse
+}
+passive component Dispatcher {
+  sync input port regIn: Fw.CmdReg
+  sync input port respIn: Fw.CmdResponse
+  %s
+}
+passive component R {
+  command recv port cmdIn
+}
+passive component C {
+  command recv port cmdIn
+  command reg port cmdRegOut
+  command resp port cmdResponseOut
+}
+instance d: Dispatcher base id 0x100
+instance r: R base id 0x200
+instance c: C base id 0x300
+|}
+    out
+
+(* As fpp-check, the error of a command pattern is the first port it lacks: of
+   the source, then of each target in turn. *)
+let test_command_pattern_ports () =
+  let check name ~out expected members =
+    Alcotest.(check (list string))
+      name expected
+      (pattern_errors (dispatcher ~out) members)
+  in
+  check "source" ~out:""
+    [ "25:30: instance d has no command send output port" ]
+    [ "instance d"; "instance c"; "command connections instance d" ];
+  check "target" ~out:"output port cmdOut: Fw.Cmd"
+    [ "25:34: instance r has no command reg port" ]
+    [ "instance d"; "instance r"; "command connections instance d { r }" ]
+
+(* As fpp-check, an implicit target of a command pattern has its three ports, or
+   the pattern does not connect it. *)
+let test_command_pattern_targets () =
+  let src =
+    dispatcher ~out:"output port cmdOut: Fw.Cmd"
+    ^ "topology T {\n\
+       instance d\n\
+       instance r\n\
+       instance c\n\
+       command connections instance d\n\
+       }\n"
+  in
+  let conns =
+    List.assoc "T" (Fpp.flatten (parse src))
+    |> List.map (fun (c : Fpp.connection) ->
+        Fmt.str "%s %s.%s -> %s.%s" c.graph c.from.instance c.from.port
+          c.to_.instance c.to_.port)
+  in
+  Alcotest.(check (list string))
+    "connections"
+    [
+      "Command d.cmdOut -> c.cmdIn";
+      "CommandRegistration c.cmdRegOut -> d.regIn";
+      "CommandResponse c.cmdResponseOut -> d.respIn";
+    ]
+    conns
 
 (* The inputs of a pattern source are connected by the pattern. *)
 let test_pattern_inputs_connected () =
@@ -798,6 +917,11 @@ let suite =
         test_command_source_direction;
       Alcotest.test_case "event_source_needs_input" `Quick
         test_event_source_needs_input;
+      Alcotest.test_case "health_pattern_ports" `Quick test_health_pattern_ports;
+      Alcotest.test_case "command_pattern_ports" `Quick
+        test_command_pattern_ports;
+      Alcotest.test_case "command_pattern_targets" `Quick
+        test_command_pattern_targets;
       Alcotest.test_case "pattern_inputs_connected" `Quick
         test_pattern_inputs_connected;
       Alcotest.test_case "command_source_inputs_connected" `Quick
