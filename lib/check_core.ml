@@ -36,8 +36,8 @@ let duplicate_names ~sm_name ~sm_loc members =
     | Some (prev_loc : Ast.loc) ->
         diags :=
           error ~sm_name loc
-            (Fmt.str "duplicate %s '%s' (first defined at %a)"
-               (string_of_kind kind) id.data Ast.pp_loc prev_loc)
+            (Fmt.str "redefinition of symbol '%s' (previous definition at %a)"
+               id.data Ast.pp_loc prev_loc)
           :: !diags
     | None -> Hashtbl.replace seen key loc
   in
@@ -70,8 +70,8 @@ let rec state_duplicate_names ~sm_name (st : Ast.def_state) =
     | Some (prev_loc : Ast.loc) ->
         diags :=
           error ~sm_name loc
-            (Fmt.str "duplicate %s '%s' (first defined at %a)"
-               (string_of_kind kind) id.data Ast.pp_loc prev_loc)
+            (Fmt.str "redefinition of symbol '%s' (previous definition at %a)"
+               id.data Ast.pp_loc prev_loc)
           :: !diags
     | None -> Hashtbl.replace seen key loc
   in

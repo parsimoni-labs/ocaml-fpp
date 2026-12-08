@@ -940,7 +940,7 @@ let check_param_names ~scope local pairs =
           | Some (first : loc) ->
               [
                 errorf ~sm_name:scope (arg_loc a.data)
-                  "duplicate template parameter '%s' (first bound at %a)"
+                  "redefinition of symbol '%s' (previous definition at %a)"
                   name.data Ast.pp_loc first;
               ]
           | None -> []

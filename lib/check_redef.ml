@@ -29,6 +29,21 @@ let definition = function
   | Ast.Spec_template_expand _ ->
       None
 
+(* As fpp-check words it: a name of a dictionary or a port instance of a
+   component is a duplicate, and another name a redefinition. *)
+let redefinition id = function
+  | `Command -> Fmt.str "duplicate command name '%s'" id
+  | `Event -> Fmt.str "duplicate event name '%s'" id
+  | `Param -> Fmt.str "duplicate parameter name '%s'" id
+  | `Telemetry -> Fmt.str "duplicate telemetry channel name '%s'" id
+  | `Container -> Fmt.str "duplicate container name '%s'" id
+  | `Record -> Fmt.str "duplicate record name '%s'" id
+  | `Port_instance -> Fmt.str "duplicate port instance '%s'" id
+  | `State_machine_instance ->
+      Fmt.str "duplicate state machine instance name '%s'" id
+  | `Type | `Value | `Port | `Interface | `Instance | `System ->
+      Fmt.str "redefinition of symbol '%s'" id
+
 (** Names that [definitions] puts twice in the same space, at the members that
     define them. *)
 let duplicates ~scope definitions members =
@@ -40,13 +55,17 @@ let duplicates ~scope definitions members =
         (fun ((id : Ast.ident Ast.node), spaces) ->
           let key space = (id.data, space) in
           let previous =
-            List.find_map (fun s -> Hashtbl.find_opt seen (key s)) spaces
+            List.find_map
+              (fun s ->
+                Option.map (fun l -> (s, l)) (Hashtbl.find_opt seen (key s)))
+              spaces
           in
           match previous with
-          | Some (prev : Ast.loc) ->
+          | Some (space, (prev : Ast.loc)) ->
               Some
                 (errorf ~sm_name:scope n.Ast.loc
-                   "duplicate definition '%s' (first defined at %a)" id.data
+                   "%s (previous definition at %a)"
+                   (redefinition id.data space)
                    Ast.pp_loc prev)
           | None ->
               List.iter (fun s -> Hashtbl.replace seen (key s) n.loc) spaces;
@@ -66,8 +85,8 @@ let check_enum_constant_redefs ~scope (e : Ast.def_enum) =
       | Some (prev_loc : Ast.loc) ->
           diags :=
             error ~sm_name:scope loc
-              (Fmt.str "duplicate enum constant '%s' (first defined at %a)" name
-                 Ast.pp_loc prev_loc)
+              (Fmt.str "redefinition of symbol '%s' (previous definition at %a)"
+                 name Ast.pp_loc prev_loc)
             :: !diags
       | None -> Hashtbl.replace seen name loc)
     e.constants;
@@ -106,10 +125,10 @@ let component_definition : Ast.component_member -> _ = function
   | Ast.Spec_tlm_channel t -> Some (t.name, [ `Telemetry ])
   | Ast.Spec_container c -> Some (c.name, [ `Container ])
   | Ast.Spec_record r -> Some (r.name, [ `Record ])
-  | Ast.Spec_port_instance (General g) -> Some (g.name, [ `Port ])
-  | Ast.Spec_port_instance (Special s) -> Some (s.name, [ `Port ])
-  | Ast.Spec_internal_port p -> Some (p.name, [ `Port ])
-  | Ast.Spec_sm_instance i -> Some (i.name, [ `State_machine ])
+  | Ast.Spec_port_instance (General g) -> Some (g.name, [ `Port_instance ])
+  | Ast.Spec_port_instance (Special s) -> Some (s.name, [ `Port_instance ])
+  | Ast.Spec_internal_port p -> Some (p.name, [ `Port_instance ])
+  | Ast.Spec_sm_instance i -> Some (i.name, [ `State_machine_instance ])
   | Ast.Spec_port_matching _ | Ast.Spec_include _ | Ast.Spec_import_interface _
     ->
       None
