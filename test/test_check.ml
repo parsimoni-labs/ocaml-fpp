@@ -40,7 +40,6 @@ let run_sh =
 let queue_size = "active instance with no queue size only warned about"
 let ref_params = "ref parameters of commands and events not rejected"
 let throttle = "event throttle values not range-checked"
-let format = "format string not checked against the type"
 let displayable = "event and param types not checked for displayability"
 let elsewhere = "error reported at another line"
 
@@ -60,12 +59,6 @@ let expected_failures =
     ("event/bad_throttle_interval_useconds", throttle);
     ("event/bad_throttle_seconds", throttle);
     ("event/throttle_too_large", throttle);
-    ("event/format_alias_not_numeric", format);
-    ("event/format_not_numeric", format);
-    ("tlm_channel/format_alias_not_numeric", format);
-    ("tlm_channel/format_missing_repl", format);
-    ("tlm_channel/format_not_numeric", format);
-    ("tlm_channel/format_too_many_repls", format);
     ("event/not_displayable", displayable);
     ("param/not_displayable", displayable);
     ("tlm_channel/bad_limit_type", "limit not converted to the channel type");

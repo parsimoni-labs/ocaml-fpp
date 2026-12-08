@@ -130,7 +130,7 @@ let test_type_param () =
       arg
   in
   expect_no_errors (src "U");
-  expect_error ~substr:"format specifier" (src ".U")
+  expect_error ~substr:".U is not an integer type" (src ".U")
 
 let instance_src arg =
   Fmt.str

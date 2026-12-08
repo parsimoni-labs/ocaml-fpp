@@ -91,6 +91,28 @@ let test_event_format_mismatch () =
     }
   |}
 
+(* Each replacement field fits the type of its argument: an event parameter,
+   or the value of a channel. *)
+let test_event_format_types () =
+  expect_error ~substr:"T is not an integer type"
+    {|
+    passive component C {
+      type T = bool
+      event E(a: U32, b: T) severity activity low format "{x} {x}"
+    }
+  |};
+  expect_error ~substr:"missing replacement field"
+    {| passive component C { telemetry T: U32 format "abc" } |};
+  let errs =
+    errors
+      {| passive component C { event E(a: U) severity activity low format "{d}" } |}
+  in
+  List.iter
+    (fun (d : Fpp.Check.diagnostic) ->
+      if msg_contains ~substr:"format string" d.msg then
+        Alcotest.failf "undefined type checked against a format: %s" d.msg)
+    errs
+
 (* ── Undefined type in component ─────────────────────────────────────── *)
 
 let test_undefined_type () =
@@ -319,6 +341,7 @@ let suite =
         test_command_negative_opcode;
       Alcotest.test_case "event_format_mismatch" `Quick
         test_event_format_mismatch;
+      Alcotest.test_case "event_format_types" `Quick test_event_format_types;
       Alcotest.test_case "undefined_type" `Quick test_undefined_type;
       Alcotest.test_case "duplicate_command_opcode" `Quick
         test_duplicate_command_opcode;

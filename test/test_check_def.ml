@@ -34,9 +34,16 @@ let test_array_with_default () =
 let test_array_negative_size () =
   expect_error ~substr:"must be positive" {| array A = [-1] U32 |}
 
-let test_array_format_non_numeric () =
-  expect_error ~substr:"format specifier on non-numeric"
-    {| array A = [3] string format "{}" |}
+let test_array_format_not_integer () =
+  expect_error ~substr:"string is not an integer type"
+    {| array A = [3] string format "{x}" |}
+
+(* [{{] and [}}] are braces, not replacement fields. *)
+let test_array_format_escapes () =
+  expect_error ~substr:"too many replacement fields"
+    {| array A = [3] U32 format "{{}} {c} {}" |};
+  expect_error ~substr:"invalid replacement field"
+    {| array A = [3] U32 format "{.3d}" |}
 
 let test_array_default_count_mismatch () =
   expect_error ~substr:"default has" {| array A = [3] U32 default [ 1, 2 ] |}
@@ -119,9 +126,14 @@ let test_struct_with_default () =
 
 (* ── Struct fail cases ───────────────────────────────────────────────── *)
 
-let test_struct_format_non_numeric () =
-  expect_error ~substr:"format specifier on non-numeric"
-    {| struct S { x: string format "{}" } |}
+(* The default replacement field converts any argument. *)
+let test_struct_format_default () =
+  expect_no_errors
+    {|
+    constant FW_FIXED_LENGTH_STRING_SIZE = 40
+    type FwSizeStoreType = U16
+    struct S { x: string format "x = {}" }
+  |}
 
 let test_struct_unknown_default_member () =
   expect_error ~substr:"unknown member"
@@ -216,8 +228,9 @@ let suite =
       Alcotest.test_case "array_valid" `Quick test_array_valid;
       Alcotest.test_case "array_with_default" `Quick test_array_with_default;
       Alcotest.test_case "array_negative_size" `Quick test_array_negative_size;
-      Alcotest.test_case "array_format_on_non_numeric" `Quick
-        test_array_format_non_numeric;
+      Alcotest.test_case "array_format_not_integer" `Quick
+        test_array_format_not_integer;
+      Alcotest.test_case "array_format_escapes" `Quick test_array_format_escapes;
       Alcotest.test_case "array_default_count_mismatch" `Quick
         test_array_default_count_mismatch;
       Alcotest.test_case "array_string_default" `Quick test_array_string_default;
@@ -234,8 +247,8 @@ let suite =
       Alcotest.test_case "enum_no_constants" `Quick test_enum_no_constants;
       Alcotest.test_case "struct_valid" `Quick test_struct_valid;
       Alcotest.test_case "struct_with_default" `Quick test_struct_with_default;
-      Alcotest.test_case "struct_format_on_non_numeric" `Quick
-        test_struct_format_non_numeric;
+      Alcotest.test_case "struct_format_default" `Quick
+        test_struct_format_default;
       Alcotest.test_case "struct_unknown_default_member" `Quick
         test_struct_unknown_default_member;
       Alcotest.test_case "type_alias_valid" `Quick test_type_alias_valid;
