@@ -759,60 +759,41 @@ let choice_types ~tu_env env names members =
     members;
   (types, List.rev !clashes)
 
-let verify_action_type ~sm_name ~tu_env env ~context_type
-    (actions : Ast.ident Ast.node list) =
+(* The errors of the action or guard [id], of kind [what], whose types are
+   [types], used where the data has the type [context_type], if any. *)
+let verify_type ~sm_name ~tu_env env ~context_type what types
+    (id : Ast.ident Ast.node) =
+  match SMap.find_opt id.data types with
+  | Some (Some (t : Ast.type_name Ast.node)) -> (
+      match context_type with
+      | None ->
+          [
+            error ~sm_name id.loc
+              (Fmt.str "typed %s '%s' (%s) used in untyped context" what id.data
+                 (string_of_type_name t.data));
+          ]
+      | Some ctx ->
+          if converts ~tu_env env ctx t.data then []
+          else
+            [
+              error ~sm_name id.loc
+                (Fmt.str "%s '%s' type %s does not match context type %s" what
+                   id.data
+                   (string_of_type_name t.data)
+                   (string_of_type_name ctx));
+            ])
+  | _ -> []
+
+let verify_action_type ~sm_name ~tu_env env ~context_type actions =
   List.concat_map
-    (fun (id : Ast.ident Ast.node) ->
-      match SMap.find_opt id.data env.action_types with
-      | Some (Some atype) -> (
-          match context_type with
-          | None ->
-              [
-                error ~sm_name id.loc
-                  (Fmt.str "typed action '%s' (%s) used in untyped context"
-                     id.data
-                     (string_of_type_name atype.data));
-              ]
-          | Some ctx ->
-              if converts ~tu_env env ctx atype.data then []
-              else
-                [
-                  error ~sm_name id.loc
-                    (Fmt.str
-                       "action '%s' type %s does not match context type %s"
-                       id.data
-                       (string_of_type_name atype.data)
-                       (string_of_type_name ctx));
-                ])
-      | _ -> [])
+    (verify_type ~sm_name ~tu_env env ~context_type "action" env.action_types)
     actions
 
-let verify_guard_type ~sm_name ~tu_env env ~context_type
-    (guard_opt : Ast.ident Ast.node option) =
-  match guard_opt with
-  | None -> []
-  | Some id -> (
-      match SMap.find_opt id.data env.guard_types with
-      | Some (Some gtype) -> (
-          match context_type with
-          | None ->
-              [
-                error ~sm_name id.loc
-                  (Fmt.str "typed guard '%s' (%s) used in untyped context"
-                     id.data
-                     (string_of_type_name gtype.data));
-              ]
-          | Some ctx ->
-              if converts ~tu_env env ctx gtype.data then []
-              else
-                [
-                  error ~sm_name id.loc
-                    (Fmt.str "guard '%s' type %s does not match context type %s"
-                       id.data
-                       (string_of_type_name gtype.data)
-                       (string_of_type_name ctx));
-                ])
-      | _ -> [])
+let verify_guard_type ~sm_name ~tu_env env ~context_type guard =
+  Option.fold ~none:[]
+    ~some:
+      (verify_type ~sm_name ~tu_env env ~context_type "guard" env.guard_types)
+    guard
 
 (* [choice_type names types ~scope c] is the type of the data that reaches the
    choice [c], defined in [scope], if it is typed. *)
