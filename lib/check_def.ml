@@ -225,9 +225,9 @@ let rec def_loc name members (qi : Ast.qual_ident) =
       in
       go members (modules q.data)
 
-(* The path of [sl] names the file that holds the definition [def], if this
-   translation unit holds it, and the same path as the other specifiers of
-   [def], which [seen] records. *)
+(* The path of the first specifier [sl] of the definition [def], if this
+   translation unit holds it, names the file that holds [def]; the others give
+   the same path. [seen] records the first path of each definition. *)
 let check_path ~scope ~seen def (sl : Ast.spec_loc) =
   let path = sl.path.data in
   let source_base = Filename.basename sl.path.loc.file in
@@ -243,8 +243,9 @@ let check_path ~scope ~seen def (sl : Ast.spec_loc) =
               (Fmt.str "inconsistent location path '%s' (also located at '%s')"
                  path first);
           ]
-      | _ ->
-          Hashtbl.replace seen key path;
+      | Some _ -> []
+      | None ->
+          Hashtbl.add seen key path;
           if source_base <> declared_base && declared_base <> "" then
             [
               error ~sm_name:scope sl.path.loc
