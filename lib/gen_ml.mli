@@ -43,11 +43,6 @@ val topology_has_output : Ast.translation_unit -> Ast.def_topology -> bool
 val topology_is_fully_bound : Ast.translation_unit -> Ast.def_topology -> bool
 (** [topology_is_fully_bound tu topo] is [topology_has_output tu topo]. *)
 
-val topology_connect_names :
-  Ast.translation_unit -> Ast.def_topology -> string list
-(** [topology_connect_names tu topo] is the snake-case names of the direct
-    graphs of [topo], [Dataflow] excluded, in first-seen order. *)
-
 val topology_active_instance_names :
   Ast.translation_unit -> Ast.def_topology -> (string * string) list
 (** [topology_active_instance_names tu topo] is [(name, name)] for each lazy
@@ -79,37 +74,3 @@ val pp_topology_mli : Ast.translation_unit -> Ast.def_topology Fmt.t
     [import] gets that module type; another instance that is not a leaf gets
     [sig type t end]; a leaf instance with a qualified component path gets a
     module alias. *)
-
-(** {1:helpers Topology helpers} *)
-
-val collect_topologies : Ast.translation_unit -> Ast.def_topology list
-(** [collect_topologies tu] is the top-level topologies of [tu] and the first
-    topology of each top-level module. *)
-
-val flatten_topology :
-  Ast.translation_unit -> Ast.def_topology -> Ast.def_topology
-(** [flatten_topology tu topo] is [topo] with its [import] directives resolved
-    recursively. The public instances and the connections of imported topologies
-    are merged in; an instance that [topo] declares again overrides the imported
-    one. *)
-
-val resolve_topology_instances :
-  Ast.translation_unit ->
-  Ast.def_topology ->
-  (string * Ast.def_component_instance * Ast.def_component) list
-(** [resolve_topology_instances tu topo] is
-    [(instance_name, component_instance, component)] for each instance of [topo]
-    whose definition and component resolve in [tu]. *)
-
-val collect_direct_connections :
-  Ast.def_topology -> (string * Ast.connection list) list
-(** [collect_direct_connections topo] is the connections of the direct graphs of
-    [topo], grouped by snake-case graph name in first-seen order. Graphs with
-    the same name are merged and the [Dataflow] graph is excluded. *)
-
-val all_connections : (string * Ast.connection list) list -> Ast.connection list
-(** [all_connections groups] is the concatenation of the connections of
-    [groups]. *)
-
-val pid_inst_name : Ast.port_instance_id -> string
-(** [pid_inst_name pid] is the dotted instance name of [pid]. *)
