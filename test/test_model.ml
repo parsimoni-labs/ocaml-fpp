@@ -688,6 +688,12 @@ let test_errors () =
   check_error ~substr:"instance 'zz' not in topology"
     (comp
    ^ "instance a: C base id 0\n\
+      instance zz: C base id 10\n\
+      topology T { instance a; connections G { a.o -> zz.i } }")
+    "T";
+  check_error ~substr:"undefined component instance 'zz'"
+    (comp
+   ^ "instance a: C base id 0\n\
       topology T { instance a; connections G { a.o -> zz.i } }")
     "T";
   check_error ~substr:"base id is not an integer constant"

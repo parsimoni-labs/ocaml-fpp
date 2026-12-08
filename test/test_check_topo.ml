@@ -430,6 +430,34 @@ let test_port_internal () =
     }
   |}
 
+(* An undefined instance in a topology is reported once, as undefined. *)
+let undefined_once members () =
+  let src =
+    Fmt.str
+      {|
+    port P
+    passive component C {
+      sync input port pIn: P
+      output port pOut: P
+    }
+    instance a: C base id 0x100
+    topology T {
+      instance a
+      %s
+    }
+  |}
+      members
+  in
+  let about_u =
+    List.filter
+      (fun (d : Fpp.Check.diagnostic) -> msg_contains ~substr:"'u'" d.msg)
+      (errors src)
+  in
+  Alcotest.(check (list string))
+    "errors about u"
+    [ "undefined component instance 'u'" ]
+    (List.map (fun (d : Fpp.Check.diagnostic) -> d.msg) about_u)
+
 (* ── Port numbering (expected numbers from fpp-to-layout) ─────────────── *)
 
 let numbered src =
@@ -735,6 +763,14 @@ let suite =
       Alcotest.test_case "port_instance_not_member" `Quick
         test_port_instance_not_member;
       Alcotest.test_case "port_internal" `Quick test_port_internal;
+      Alcotest.test_case "undefined_port_instance" `Quick
+        (undefined_once "port q = u.pIn");
+      Alcotest.test_case "undefined_connection_instance" `Quick
+        (undefined_once "connections X { a.pOut -> u.pIn }");
+      Alcotest.test_case "undefined_pattern_source" `Quick
+        (undefined_once "time connections instance u");
+      Alcotest.test_case "undefined_pattern_target" `Quick
+        (undefined_once "command connections instance a { u }");
       Alcotest.test_case "flatten_topology_instance" `Quick
         test_flatten_topology_instance;
       Alcotest.test_case "numbering_general" `Quick test_numbering_general;
