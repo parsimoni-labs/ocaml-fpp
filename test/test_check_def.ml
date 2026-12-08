@@ -57,8 +57,51 @@ let test_array_string_default () =
 let test_dictionary_in_component () =
   expect_error ~substr:"aliases a non-displayable type"
     {| passive component C { type T1; dictionary type T2 = T1 } |};
-  expect_error ~substr:"non-displayable"
+  expect_error ~substr:"dictionary constant 'c' must have a numeric"
     {| passive component C { dictionary constant c = { x = 1 } } |}
+
+(* The types that a dictionary definition names are found in its scope, and a
+   dictionary constant has a value of a numeric, Boolean, string or enum
+   type. *)
+let test_dictionary_displayable () =
+  expect_error ~substr:"dictionary array 'X' element type is not displayable"
+    {|
+    module M { type A }
+    dictionary array X = [2] M.A
+  |};
+  expect_error ~substr:"dictionary array 'X' element type is not displayable"
+    {|
+    type A
+    module N { dictionary array X = [2] A }
+  |};
+  expect_error
+    ~substr:"dictionary struct 'S' member 'x' type is not displayable"
+    {|
+    module M { type A }
+    dictionary struct S { x: M.A }
+  |};
+  expect_error ~substr:"dictionary type 'T' aliases a non-displayable type"
+    {|
+    type A
+    module N { array B = [2] A
+      dictionary type T = B }
+  |};
+  expect_error ~substr:"dictionary constant 'c' must have a numeric"
+    {| dictionary constant c = [1, 2] |};
+  expect_error ~substr:"dictionary constant 'c' must have a numeric"
+    {|
+    constant s = { x = 1 }
+    dictionary constant c = s
+  |};
+  expect_no_errors
+    {|
+    module M { array A = [2] U8 }
+    type A
+    module M { dictionary type T = A }
+    enum E { X }
+    dictionary constant c = E.X
+    dictionary constant d = "a"
+  |}
 
 (* ── Enum pass cases ─────────────────────────────────────────────────── *)
 
@@ -308,6 +351,8 @@ let suite =
       Alcotest.test_case "constant_hex" `Quick test_constant_hex;
       Alcotest.test_case "dictionary_in_component" `Quick
         test_dictionary_in_component;
+      Alcotest.test_case "dictionary_displayable" `Quick
+        test_dictionary_displayable;
       Alcotest.test_case "constant_undefined_ref" `Quick
         test_constant_undefined_ref;
       Alcotest.test_case "locate_system" `Quick test_locate_system;
