@@ -788,9 +788,12 @@ let converts ~tu_env env a b =
   let a = resolve ~tu_env env a and b = resolve ~tu_env env b in
   same_type ~tu_env a b
   ||
-  match (numeric a, numeric b) with
-  | Some (ka, wa), Some (kb, wb) -> ka = kb && wa <= wb
-  | _ -> false
+  match (a, b) with
+  | Ast.String _, Ast.String _ -> true
+  | _ -> (
+      match (numeric a, numeric b) with
+      | Some (ka, wa), Some (kb, wb) -> ka = kb && wa <= wb
+      | _ -> false)
 
 (** The type of the data that reaches a choice. *)
 type incoming = Untyped | Typed of Ast.type_name
