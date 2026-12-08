@@ -261,6 +261,138 @@ let test_separators () =
       "constant a = 0\n@< doc\n";
     ]
 
+(* The reserved words of fpp-check, which name nothing unless escaped with
+   [$]. *)
+let reserved_words =
+  [
+    "F32";
+    "F64";
+    "I16";
+    "I32";
+    "I64";
+    "I8";
+    "U16";
+    "U32";
+    "U64";
+    "U8";
+    "action";
+    "active";
+    "activity";
+    "always";
+    "array";
+    "assert";
+    "async";
+    "at";
+    "base";
+    "block";
+    "bool";
+    "change";
+    "choice";
+    "command";
+    "component";
+    "connections";
+    "constant";
+    "container";
+    "cpu";
+    "default";
+    "deployment";
+    "diagnostic";
+    "dictionary";
+    "do";
+    "drop";
+    "else";
+    "enter";
+    "entry";
+    "enum";
+    "event";
+    "every";
+    "exit";
+    "expand";
+    "external";
+    "false";
+    "fatal";
+    "format";
+    "get";
+    "group";
+    "guard";
+    "guarded";
+    "health";
+    "high";
+    "hook";
+    "id";
+    "if";
+    "implements";
+    "import";
+    "include";
+    "initial";
+    "input";
+    "instance";
+    "interface";
+    "internal";
+    "locate";
+    "low";
+    "machine";
+    "match";
+    "module";
+    "omit";
+    "on";
+    "opcode";
+    "orange";
+    "output";
+    "packet";
+    "packets";
+    "param";
+    "passive";
+    "phase";
+    "port";
+    "priority";
+    "product";
+    "queue";
+    "queued";
+    "record";
+    "recv";
+    "red";
+    "ref";
+    "reg";
+    "request";
+    "resp";
+    "save";
+    "send";
+    "serial";
+    "set";
+    "severity";
+    "signal";
+    "size";
+    "sizeof";
+    "stack";
+    "state";
+    "string";
+    "struct";
+    "sync";
+    "system";
+    "telemetry";
+    "template";
+    "text";
+    "throttle";
+    "time";
+    "topology";
+    "true";
+    "type";
+    "unmatched";
+    "update";
+    "warning";
+    "with";
+    "yellow";
+  ]
+
+let test_reserved_words () =
+  List.iter
+    (fun w ->
+      test_rejected ("constant " ^ w ^ " = 0") ();
+      test_string ("constant $" ^ w ^ " = 0") ())
+    reserved_words;
+  test_string "constant seconds = 0; constant useconds = 1" ()
+
 (* FPP 3.2 dropped the visibility of an instance specifier, and [private] and
    [public] are no longer reserved words. *)
 let test_no_visibility () =
@@ -401,6 +533,7 @@ let suite =
       Alcotest.test_case "pattern_targets" `Quick test_pattern_targets;
       Alcotest.test_case "separators" `Quick test_separators;
       Alcotest.test_case "no_visibility" `Quick test_no_visibility;
+      Alcotest.test_case "reserved_words" `Quick test_reserved_words;
       Alcotest.test_case "includes" `Quick test_includes;
       Alcotest.test_case "include_errors" `Quick test_include_errors;
     ]
