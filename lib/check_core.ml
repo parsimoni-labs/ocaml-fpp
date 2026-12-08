@@ -19,8 +19,12 @@ let string_of_kind = function
   | Constant -> "constant"
   | Type -> "type"
 
-let duplicate_names ~sm_name members =
+(* A state machine defines the enum [State] of its states, as a type and as a
+   value. *)
+let duplicate_names ~sm_name ~sm_loc members =
   let seen = Hashtbl.create 16 in
+  Hashtbl.replace seen (string_of_kind Type, "State") sm_loc;
+  Hashtbl.replace seen (string_of_kind Constant, "State") sm_loc;
   let diags = ref [] in
   let add kind (id : Ast.ident Ast.node) =
     let key = (string_of_kind kind, id.data) in
@@ -914,7 +918,7 @@ let typed_element_checks ~sm_name ~tu_env env members =
 (* ── Public entry point ─────────────────────────────────────────────── *)
 
 let run ~sm_name ~sm_loc ~tu_env env members =
-  let dup_names = duplicate_names ~sm_name members in
+  let dup_names = duplicate_names ~sm_name ~sm_loc members in
   let state_dup_names =
     List.concat_map
       (fun ann ->
