@@ -38,12 +38,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "command/async_passive",
       "ofpp locates a definition or specifier at its name" );
-    ( "command/duplicate_name",
-      "ofpp locates a definition or specifier at its name" );
-    ( "command/duplicate_name_param_save",
-      "ofpp locates a definition or specifier at its name" );
-    ( "command/duplicate_name_param_set",
-      "ofpp locates a definition or specifier at its name" );
     ( "command/duplicate_opcode_explicit",
       "ofpp locates a definition or specifier at its name" );
     ( "command/duplicate_opcode_implicit",
@@ -86,8 +80,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "container/duplicate_id_implicit",
       "ofpp locates a definition or specifier at its name" );
-    ( "container/duplicate_name",
-      "ofpp locates a definition or specifier at its name" );
     ( "container/missing_ports",
       "ofpp locates a definition or specifier at its name" );
     ( "container/missing_product_recv_port",
@@ -114,8 +106,6 @@ let expected_failures : (string * string) list =
     ( "event/duplicate_id_explicit",
       "ofpp locates a definition or specifier at its name" );
     ( "event/duplicate_id_implicit",
-      "ofpp locates a definition or specifier at its name" );
-    ( "event/duplicate_name",
       "ofpp locates a definition or specifier at its name" );
     ("event/missing_ports", "ofpp locates a definition or specifier at its name");
     ( "event/not_displayable",
@@ -160,10 +150,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "interface/duplicate_name",
       "ofpp locates a definition or specifier at its name" );
-    ( "internal_port/duplicate",
-      "ofpp locates a definition or specifier at its name" );
-    ( "internal_port/duplicate_general",
-      "ofpp locates a definition or specifier at its name" );
     ( "internal_port/passive",
       "ofpp locates a definition or specifier at its name" );
     ( "internal_port/ref_params",
@@ -173,8 +159,6 @@ let expected_failures : (string * string) list =
     ( "param/duplicate_id_explicit",
       "ofpp locates a definition or specifier at its name" );
     ( "param/duplicate_id_implicit",
-      "ofpp locates a definition or specifier at its name" );
-    ( "param/duplicate_name",
       "ofpp locates a definition or specifier at its name" );
     ( "param/duplicate_save_opcode_explicit",
       "ofpp locates a definition or specifier at its name" );
@@ -193,8 +177,6 @@ let expected_failures : (string * string) list =
     ( "port_instance/async_product_recv_passive",
       "ofpp locates a definition or specifier at its name" );
     ( "port_instance/duplicate_command_recv",
-      "ofpp locates a definition or specifier at its name" );
-    ( "port_instance/duplicate_general",
       "ofpp locates a definition or specifier at its name" );
     ( "port_instance/shadowed_time_get",
       "ofpp locates a definition or specifier at its name" );
@@ -238,8 +220,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "record/duplicate_id_implicit",
       "ofpp locates a definition or specifier at its name" );
-    ( "record/duplicate_name",
-      "ofpp locates a definition or specifier at its name" );
     ( "record/missing_ports",
       "ofpp locates a definition or specifier at its name" );
     ( "record/missing_product_recv_port",
@@ -247,51 +227,6 @@ let expected_failures : (string * string) list =
     ( "record/missing_product_send_port",
       "ofpp locates a definition or specifier at its name" );
     ("record/not_displayable", "ofpp locates a type error at the specifier name");
-    ("redef/array", "ofpp locates a definition or specifier at its name");
-    ("redef/component", "ofpp locates a definition or specifier at its name");
-    ( "redef/component_array",
-      "ofpp locates a definition or specifier at its name" );
-    ( "redef/component_enum",
-      "ofpp locates a definition or specifier at its name" );
-    ( "redef/component_instance",
-      "ofpp locates a definition or specifier at its name" );
-    ( "redef/component_instance_module",
-      "ofpp locates a definition or specifier at its name" );
-    ( "redef/component_state_machine",
-      "ofpp locates a definition or specifier at its name" );
-    ( "redef/component_struct",
-      "ofpp locates a definition or specifier at its name" );
-    ("redef/constant", "ofpp locates a definition or specifier at its name");
-    ( "redef/constant_in_module",
-      "ofpp locates a definition or specifier at its name" );
-    ( "redef/constant_module",
-      "ofpp locates a definition or specifier at its name" );
-    ( "redef/constant_state_machine",
-      "ofpp locates a definition or specifier at its name" );
-    ("redef/enum", "ofpp locates a definition or specifier at its name");
-    ("redef/enum_module", "ofpp locates a definition or specifier at its name");
-    ( "redef/module_component",
-      "ofpp locates a definition or specifier at its name" );
-    ( "redef/module_component_instance",
-      "ofpp locates a definition or specifier at its name" );
-    ( "redef/module_constant",
-      "ofpp locates a definition or specifier at its name" );
-    ("redef/module_enum", "ofpp locates a definition or specifier at its name");
-    ("redef/module_port", "ofpp locates a definition or specifier at its name");
-    ( "redef/module_state_machine",
-      "ofpp locates a definition or specifier at its name" );
-    ( "redef/module_topology",
-      "ofpp locates a definition or specifier at its name" );
-    ("redef/module_type", "ofpp locates a definition or specifier at its name");
-    ("redef/port", "ofpp locates a definition or specifier at its name");
-    ("redef/port_module", "ofpp locates a definition or specifier at its name");
-    ("redef/state_machine", "ofpp locates a definition or specifier at its name");
-    ("redef/struct", "ofpp locates a definition or specifier at its name");
-    ("redef/topology", "ofpp locates a definition or specifier at its name");
-    ( "redef/topology_module",
-      "ofpp locates a definition or specifier at its name" );
-    ("redef/type", "ofpp locates a definition or specifier at its name");
-    ("redef/type_module", "ofpp locates a definition or specifier at its name");
     ( "spec_init/duplicate_phase",
       "ofpp locates a definition or specifier at its name" );
     ( "spec_loc/abs_type_dictionary_error",
@@ -332,27 +267,7 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "state_machine/initial_transitions/state_no_transition",
       "ofpp locates a definition or specifier at its name" );
-    ( "state_machine/redef/action",
-      "ofpp locates a definition or specifier at its name" );
-    ( "state_machine/redef/choice",
-      "ofpp locates a definition or specifier at its name" );
-    ( "state_machine/redef/constant",
-      "ofpp locates a definition or specifier at its name" );
-    ( "state_machine/redef/guard",
-      "ofpp locates a definition or specifier at its name" );
-    ( "state_machine/redef/nested_choice",
-      "ofpp locates a definition or specifier at its name" );
-    ( "state_machine/redef/nested_state",
-      "ofpp locates a definition or specifier at its name" );
-    ( "state_machine/redef/signal",
-      "ofpp locates a definition or specifier at its name" );
-    ( "state_machine/redef/state",
-      "ofpp locates a definition or specifier at its name" );
     ( "state_machine/redef/state_choice",
-      "ofpp locates a definition or specifier at its name" );
-    ( "state_machine/redef/state_enum",
-      "ofpp locates a definition or specifier at its name" );
-    ( "state_machine/redef/type",
       "ofpp locates a definition or specifier at its name" );
     ( "state_machine/transition_graph/choice_cycle",
       "ofpp locates a definition or specifier at its name" );
@@ -411,8 +326,6 @@ let expected_failures : (string * string) list =
     ("system/duplicate", "ofpp locates a definition or specifier at its name");
     ( "system/not_deployment_topology",
       "ofpp locates a definition or specifier at its name" );
-    ( "template/duplicate_def",
-      "ofpp locates a definition or specifier at its name" );
     ( "template/interfaces_invalid_port_instance",
       "ofpp locates an undefined member at its qualifier" );
     ( "template/interfaces_invalid_port_instance_name",
@@ -428,8 +341,6 @@ let expected_failures : (string * string) list =
     ( "tlm_channel/duplicate_id_explicit",
       "ofpp locates a definition or specifier at its name" );
     ( "tlm_channel/duplicate_id_implicit",
-      "ofpp locates a definition or specifier at its name" );
-    ( "tlm_channel/duplicate_name",
       "ofpp locates a definition or specifier at its name" );
     ( "tlm_channel/missing_ports",
       "ofpp locates a definition or specifier at its name" );
