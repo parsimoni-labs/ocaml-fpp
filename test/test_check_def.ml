@@ -43,6 +43,76 @@ let test_locate_once () =
         }\n\
         expand T\n")
 
+(* The path of a location specifier, relative to the specifier, names the file
+   of the definition, or of the expansion that the definition is in. *)
+let test_locate_file () =
+  let errors files =
+    let tus =
+      List.map (fun (filename, s) -> Fpp.parse_string ~filename s) files
+    in
+    let tu_members =
+      List.concat_map (fun (tu : Fpp.Ast.translation_unit) -> tu.tu_members) tus
+    in
+    List.filter
+      (fun (d : Fpp.Check.diagnostic) -> d.severity = `Error)
+      (Fpp.Check.run Fpp.Check.default { tu_members })
+  in
+  let check name n files =
+    Alcotest.(check int) name n (List.length (errors files))
+  in
+  let defs = ("defs.fpp", "constant c = 0\n") in
+  check "other file" 0
+    [ ("locs.fpp", {|locate constant c at "defs.fpp"|}); defs ];
+  check "parent directory" 0
+    [ ("sub/locs.fpp", {|locate constant c at "../defs.fpp"|}); defs ];
+  check "other directory" 1
+    [ ("sub/locs.fpp", {|locate constant c at "defs.fpp"|}); defs ];
+  let template path =
+    ( "t.fpp",
+      Fmt.str
+        "module template T {\n  locate constant c at %S\n  constant c = 0\n}\n"
+        path )
+  in
+  check "file of the expansion" 0 [ template "e.fpp"; ("e.fpp", "expand T\n") ];
+  check "file of the template" 1 [ template "t.fpp"; ("e.fpp", "expand T\n") ]
+
+(* A definition in an included file is in the file that includes it, and so
+   is a location specifier, whose path is relative to its own file. *)
+let test_locate_included () =
+  let dir = Filename.temp_dir "fpp" "" in
+  let path name = Filename.concat dir name in
+  let write name content =
+    Out_channel.with_open_bin (path name) (fun oc -> output_string oc content)
+  in
+  let errors locate =
+    write "m.fpp" "include \"l.fppi\"\nconstant c = 0\n";
+    write "l.fppi" locate;
+    let tu = Fpp.parse_file ~includes:true (path "m.fpp") in
+    List.filter_map
+      (fun (d : Fpp.Check.diagnostic) ->
+        if d.severity = `Error then
+          Fmt.kstr Option.some "%a" Fpp.Check.pp_diagnostic d
+        else None)
+      (Fpp.Check.run Fpp.Check.default tu)
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      List.iter (fun n -> Sys.remove (path n)) [ "m.fpp"; "l.fppi" ];
+      Sys.rmdir dir)
+    (fun () ->
+      Alcotest.(check (list string))
+        "file of the include" []
+        (errors {|locate constant c at "m.fpp"|});
+      Alcotest.(check (list string))
+        "included file"
+        [
+          Fmt.str
+            "%s:1:0, included at %s:1:0: error in SM '<tu>': location path \
+             'l.fppi' does not name the file of the definition at %s:2:9"
+            (path "l.fppi") (path "m.fpp") (path "m.fpp");
+        ]
+        (errors {|locate constant c at "l.fppi"|}))
+
 (* ── Array pass cases ────────────────────────────────────────────────── *)
 
 let test_array_valid () = expect_no_errors {| array A = [3] U32 |}
@@ -341,6 +411,8 @@ let suite =
   ( "check_def",
     [
       Alcotest.test_case "locate_once" `Quick test_locate_once;
+      Alcotest.test_case "locate_file" `Quick test_locate_file;
+      Alcotest.test_case "locate_included" `Quick test_locate_included;
       Alcotest.test_case "array_valid" `Quick test_array_valid;
       Alcotest.test_case "array_with_default" `Quick test_array_with_default;
       Alcotest.test_case "array_negative_size" `Quick test_array_negative_size;
