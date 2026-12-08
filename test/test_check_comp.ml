@@ -142,6 +142,98 @@ let test_product_request_needs_recv () =
     passive component C { product request port productRequestOut }
   |}
 
+(* ── Ports that dictionary specifiers need (checked against fpp-check) ── *)
+
+let fw =
+  {|
+    module Fw {
+      port Cmd; port CmdReg; port CmdResponse
+      port Log; port LogText; port Time
+      port PrmGet; port PrmSet; port Tlm
+      port DpGet; port DpSend
+    }
+  |}
+
+let test_event_ports () =
+  expect_error ~substr:"has events but no text event port"
+    (fw
+   ^ {|
+    passive component C {
+      event port eventOut
+      time get port timeGetOut
+      event E severity activity low format "e"
+    }
+  |}
+    );
+  expect_error ~substr:"has events but no time get port"
+    (fw
+   ^ {|
+    passive component C {
+      event port eventOut
+      text event port textEventOut
+      event E severity activity low format "e"
+    }
+  |}
+    )
+
+let test_param_ports () =
+  expect_error ~substr:"has parameters but no command recv port"
+    (fw
+   ^ {|
+    passive component C {
+      param get port prmGetOut
+      param set port prmSetOut
+      param P: U32
+    }
+  |}
+    )
+
+let test_telemetry_ports () =
+  expect_error ~substr:"has telemetry but no time get port"
+    (fw
+   ^ {|
+    passive component C {
+      telemetry port tlmOut
+      telemetry T: U32
+    }
+  |}
+    )
+
+let test_product_time_port () =
+  expect_error ~substr:"has data products but no time get port"
+    (fw
+   ^ {|
+    passive component C {
+      product get port productGetOut
+      product send port productSendOut
+      product record R: U32
+      product container K
+    }
+  |}
+    )
+
+let test_all_ports () =
+  expect_no_errors
+    (fw
+   ^ {|
+    passive component C {
+      command recv port cmdIn
+      command reg port cmdRegOut
+      command resp port cmdResponseOut
+      event port eventOut
+      text event port textEventOut
+      time get port timeGetOut
+      param get port prmGetOut
+      param set port prmSetOut
+      telemetry port tlmOut
+      sync command C
+      event E severity activity low format "e"
+      param P: U32
+      telemetry T: U32
+    }
+  |}
+    )
+
 let suite =
   ( "check_comp",
     [
@@ -170,4 +262,9 @@ let suite =
         test_product_get_no_request;
       Alcotest.test_case "product_request_needs_recv" `Quick
         test_product_request_needs_recv;
+      Alcotest.test_case "event_ports" `Quick test_event_ports;
+      Alcotest.test_case "param_ports" `Quick test_param_ports;
+      Alcotest.test_case "telemetry_ports" `Quick test_telemetry_ports;
+      Alcotest.test_case "product_time_port" `Quick test_product_time_port;
+      Alcotest.test_case "all_ports" `Quick test_all_ports;
     ] )
