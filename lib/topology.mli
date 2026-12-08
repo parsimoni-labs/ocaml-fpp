@@ -38,22 +38,50 @@ val expand : ctx -> string -> Check_tu_env.tu_env -> Ast.def_topology -> t
 (** [expand ctx full_name env topo] expands [topo], which is defined in the
     scope [env]. *)
 
+type instance_def = {
+  inst : Ast.def_component_instance;  (** The definition, as written. *)
+  inst_env : Check_tu_env.tu_env;  (** The scope of {!field-inst}. *)
+  comp_name : string;  (** The full name of its component. *)
+  comp : Ast.def_component;  (** Its component, as written. *)
+  comp_env : Check_tu_env.tu_env;  (** The scope of {!field-comp}. *)
+}
+(** The type for component instances and their components, as defined. *)
+
+val instance_def : ctx -> string -> (instance_def, string) result
+(** [instance_def ctx full_name] is the component instance [full_name] and its
+    component, or an error that says which one is not defined. *)
+
 val instance :
   ctx -> string -> (Ast.def_component_instance * Ast.def_component) option
 (** [instance ctx full_name] is a component instance and its component, whose
     ports are resolved as in {!t.env}. *)
+
+val qualify :
+  Check_tu_env.tu_env ->
+  Check_tu_env.symbol_kind ->
+  Ast.qual_ident Ast.node ->
+  Ast.qual_ident Ast.node
+(** [qualify env kind qi] is [qi], used in [env], with the full name of the
+    definition of kind [kind] that it names, or [qi] if it names none. *)
 
 val instance_names :
   Ast.topology_member Ast.node Ast.annotated list ->
   (string * Ast.spec_comp_instance) list
 (** [instance_names members] is the instances of [members], with their names. *)
 
+val interface_members :
+  Check_tu_env.tu_env ->
+  Ast.qual_ident Ast.node ->
+  Ast.spec_port_instance Ast.node Ast.annotated list
+(** [interface_members env qi] is the ports of the interface [qi] and of those
+    that it imports, with their annotations and full names for their types. *)
+
 val interface_ports :
   Check_tu_env.tu_env ->
   Ast.qual_ident Ast.node ->
   (Ast.loc * Ast.spec_port_instance) list
-(** [interface_ports env qi] is the ports of the interface [qi] and of those
-    that it imports, with full names for their types. *)
+(** [interface_ports env qi] is {!interface_members}, without the annotations.
+*)
 
 val resolve_component :
   Check_tu_env.tu_env -> Ast.def_component -> Ast.def_component

@@ -554,60 +554,54 @@ let channels ~base t ~scope env dict =
       | _ -> None)
     dict
 
-let resolve_instance t full =
-  match lookup t.root (fun env -> env.instances) full with
-  | None -> fail_invalid "%s: no such instance" full
-  | Some (ienv, (i : Ast.def_component_instance)) -> (
-      match find ienv (fun env -> env.components) i.component.data with
-      | None ->
-          fail_invalid "%s: component %s not found" full
-            (Ast.string_of_qual_ident i.component.data)
-      | Some (cenv, comp) ->
-          let component =
-            match symbol ~want:[ Component ] ienv i.component.data with
-            | Some { kind = Component; full_name; _ } -> full_name
-            | _ -> Ast.string_of_qual_ident i.component.data
-          in
-          let comp = Topology.resolve_component cenv comp in
-          let scope = scope_of component in
-          let opt e = Option.map (int_exn ~what:"instance constant" ienv) e in
-          let base = int_exn ~what:"base id" ienv i.base_id in
-          let dict =
-            dictionary (enter_module cenv comp.name.data) comp.members
-          in
-          let rel_file f =
-            if Filename.is_relative f then
-              Filename.concat (Filename.dirname i.name.loc.file) f
-            else f
-          in
-          {
-            name = full;
-            component;
-            component_kind = comp.kind;
-            base_id = base;
-            queue_size = opt i.queue_size;
-            stack_size = opt i.stack_size;
-            priority = opt i.priority;
-            cpu = opt i.cpu;
-            impl_type =
-              Option.map (fun (s : string Ast.node) -> s.data) i.impl_type;
-            impl_file =
-              Option.map (fun (s : string Ast.node) -> rel_file s.data) i.file;
-            file = i.name.loc.file;
-            component_file = comp.name.loc.file;
-            phases =
-              List.map
-                (fun ann ->
-                  let s = (Ast.unannotate ann).Ast.data in
-                  (phase_name s.Ast.phase, s.code.data))
-                i.init;
-            ports = ports cenv comp;
-            commands = commands ~base t ~scope cenv dict;
-            events = events ~base t ~scope cenv dict;
-            channels = channels ~base t ~scope cenv dict;
-            params = parameters ~base t ~scope cenv dict;
-            state_machines = state_machines t ~component cenv comp;
-          })
+let resolve_instance t ctx full =
+  match Topology.instance_def ctx full with
+  | Error msg -> fail_invalid "%s: %s" full msg
+  | Ok
+      {
+        inst = i;
+        inst_env = ienv;
+        comp_name = component;
+        comp;
+        comp_env = cenv;
+      } ->
+      let comp = Topology.resolve_component cenv comp in
+      let scope = scope_of component in
+      let opt e = Option.map (int_exn ~what:"instance constant" ienv) e in
+      let base = int_exn ~what:"base id" ienv i.base_id in
+      let dict = dictionary (enter_module cenv comp.name.data) comp.members in
+      let rel_file f =
+        if Filename.is_relative f then
+          Filename.concat (Filename.dirname i.name.loc.file) f
+        else f
+      in
+      {
+        name = full;
+        component;
+        component_kind = comp.kind;
+        base_id = base;
+        queue_size = opt i.queue_size;
+        stack_size = opt i.stack_size;
+        priority = opt i.priority;
+        cpu = opt i.cpu;
+        impl_type = Option.map (fun (s : string Ast.node) -> s.data) i.impl_type;
+        impl_file =
+          Option.map (fun (s : string Ast.node) -> rel_file s.data) i.file;
+        file = i.name.loc.file;
+        component_file = comp.name.loc.file;
+        phases =
+          List.map
+            (fun ann ->
+              let s = (Ast.unannotate ann).Ast.data in
+              (phase_name s.Ast.phase, s.code.data))
+            i.init;
+        ports = ports cenv comp;
+        commands = commands ~base t ~scope cenv dict;
+        events = events ~base t ~scope cenv dict;
+        channels = channels ~base t ~scope cenv dict;
+        params = parameters ~base t ~scope cenv dict;
+        state_machines = state_machines t ~component cenv comp;
+      }
 
 let check_numbers (cs : Topology.connection list) =
   List.iter
@@ -654,7 +648,7 @@ let v (tu : Ast.translation_unit) name =
               |> List.map fst
               |> List.sort_uniq String.compare
             in
-            let instances = List.map (resolve_instance t) names in
+            let instances = List.map (resolve_instance t ctx) names in
             let connections =
               Topology.connections expanded.env expanded.members
             in

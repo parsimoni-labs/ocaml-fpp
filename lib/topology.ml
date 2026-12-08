@@ -73,21 +73,26 @@ let resolve_port env (p : Ast.spec_port_instance) : Ast.spec_port_instance =
   | Special s ->
       Special { s with priority = Option.map (reduce env) s.priority }
 
-let interface_ports env qi =
+let interface_members env qi =
   let rec go visited env (qi : Ast.qual_ident Ast.node) =
     match find env (fun env -> env.interfaces) qi.data with
     | None -> []
     | Some (_, i) when List.memq i visited -> []
     | Some (env, i) ->
         List.concat_map
-          (fun ann ->
-            let n = Ast.unannotate ann in
+          (fun (pre, n, post) ->
             match n.Ast.data with
-            | Ast.Port_instance p -> [ (n.loc, resolve_port env p) ]
+            | Ast.Port_instance p ->
+                [ (pre, { n with Ast.data = resolve_port env p }, post) ]
             | Ast.Import qi -> go (i :: visited) env qi)
           i.Ast.members
   in
   go [] env qi
+
+let interface_ports env qi =
+  List.map
+    (fun (_, (n : _ Ast.node), _) -> (n.loc, n.data))
+    (interface_members env qi)
 
 let resolve_component env (comp : Ast.def_component) =
   let comp_members =
@@ -107,17 +112,36 @@ let resolve_component env (comp : Ast.def_component) =
   in
   { comp with members = comp_members }
 
+type instance_def = {
+  inst : Ast.def_component_instance;
+  inst_env : tu_env;
+  comp_name : string;
+  comp : Ast.def_component;
+  comp_env : tu_env;
+}
+
+let instance_def ctx full =
+  match definition ctx.root (fun env -> env.instances) full with
+  | None -> Stdlib.Error "no such instance"
+  | Some (inst_env, (inst : Ast.def_component_instance)) -> (
+      let qi = inst.component in
+      match find inst_env (fun env -> env.components) qi.data with
+      | None ->
+          Fmt.error "component %s not found" (Ast.string_of_qual_ident qi.data)
+      | Some (comp_env, comp) ->
+          let comp_name =
+            Ast.string_of_qual_ident (qualify inst_env Component qi).data
+          in
+          Ok { inst; inst_env; comp_name; comp; comp_env })
+
 let instance ctx full =
   match Hashtbl.find_opt ctx.comps full with
   | Some _ as r -> r
   | None ->
       let r =
-        Option.bind
-          (definition ctx.root (fun env -> env.instances) full)
-          (fun (env, (i : Ast.def_component_instance)) ->
-            Option.map
-              (fun (env, comp) -> (i, resolve_component env comp))
-              (find env (fun env -> env.components) i.component.data))
+        Option.map
+          (fun d -> (d.inst, resolve_component d.comp_env d.comp))
+          (Result.to_option (instance_def ctx full))
       in
       Option.iter (Hashtbl.replace ctx.comps full) r;
       r
@@ -891,26 +915,18 @@ let async_inputs env (comp : Ast.def_component) =
     comp.members
 
 let queue ctx full =
-  match definition ctx.root (fun env -> env.instances) full with
-  | None -> None
-  | Some (ienv, (i : Ast.def_component_instance)) -> (
-      match find ienv (fun env -> env.components) i.component.data with
-      | Some (_, comp) when comp.kind = Passive -> None
-      | None -> None
-      | Some (cenv, comp) ->
-          let component =
-            match full_name ienv Component i.component with
-            | Some n -> n
-            | None -> Ast.string_of_qual_ident i.component.data
-          in
-          Some
-            {
-              instance = full;
-              component;
-              component_kind = comp.kind;
-              queue_size = Option.bind i.queue_size (eval_int ienv);
-              inputs = async_inputs cenv (resolve_component cenv comp);
-            })
+  match instance_def ctx full with
+  | Stdlib.Error _ -> None
+  | Ok d when d.comp.kind = Passive -> None
+  | Ok d ->
+      Some
+        {
+          instance = full;
+          component = d.comp_name;
+          component_kind = d.comp.kind;
+          queue_size = Option.bind d.inst.queue_size (eval_int d.inst_env);
+          inputs = async_inputs d.comp_env (resolve_component d.comp_env d.comp);
+        }
 
 let queues (tu : Ast.translation_unit) =
   let root = build_tu_env tu.tu_members in
