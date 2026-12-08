@@ -116,6 +116,29 @@ Hierarchical state machine
     "P.__anchor__" -> "P.__anchor__" [label=<<b>s1</b>>];
   }
 
+A target is the innermost state of its name: the edge from A.C.D goes to A.Y
+  $ cat > inner.fpp <<EOF
+  > state machine M {
+  >   signal go
+  >   initial enter A
+  >   state A {
+  >     initial enter C
+  >     state C {
+  >       initial enter D
+  >       state D { on go enter Y }
+  >     }
+  >     state Y
+  >   }
+  >   state Y
+  > }
+  > EOF
+  $ ofpp dot inner.fpp | grep -e '->'
+    "__init__" -> "A.__anchor__" [lhead="cluster_A"];
+    "A.C.D" -> "__e0" [arrowhead=none];
+    "__e0" -> "A.Y";
+    "A.C.__init__" -> "A.C.D";
+    "A.__init__" -> "A.C.__anchor__" [lhead="cluster_A.C"];
+
 External state machine (no body) produces no output
   $ cat > ext.fpp <<EOF
   > state machine M

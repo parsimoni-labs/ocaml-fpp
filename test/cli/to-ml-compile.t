@@ -114,6 +114,105 @@ Signal dispatch
   $ compile && run && echo "cycle_ok: OK"
   cycle_ok: OK
 
+States and choices of one name in two states are named by their path
+  $ cat > t.fpp <<EOF
+  > state machine M {
+  >   signal go
+  >   signal back
+  >   initial enter A
+  >   state A {
+  >     initial enter X
+  >     state X { on go enter B }
+  >   }
+  >   state B {
+  >     initial enter X
+  >     state X { on back enter A }
+  >   }
+  > }
+  > EOF
+  $ ofpp to-ml t.fpp > sm.ml
+  $ cat >> sm.ml <<'IMPL'
+  > let () =
+  >   let m = Make.create () in
+  >   assert (Make.state m = State A_X);
+  >   let m = Make.step m Go in
+  >   assert (Make.state m = State B_X);
+  >   let m = Make.step m Back in
+  >   assert (Make.state m = State A_X);
+  >   ignore m
+  > IMPL
+  $ compile && run && echo "path_names_ok: OK"
+  path_names_ok: OK
+
+  $ cat > t.fpp <<EOF
+  > state machine M {
+  >   signal s
+  >   guard g
+  >   initial enter A
+  >   state A {
+  >     initial enter C
+  >     choice C { if g enter X else enter Y }
+  >     state X { on s enter B }
+  >     state Y
+  >   }
+  >   state B {
+  >     initial enter C
+  >     choice C { if g enter X else enter Y }
+  >     state X { on s enter A }
+  >     state Y
+  >   }
+  > }
+  > EOF
+  $ ofpp to-ml t.fpp > sm.ml
+  $ cat >> sm.ml <<'IMPL'
+  > module G = struct
+  >   type ctx = { mutable flag : bool }
+  >   let g ctx = ctx.flag
+  > end
+  > module M = Make (G)
+  > let () =
+  >   let ctx = G.{ flag = true } in
+  >   let m = M.create ctx in
+  >   assert (M.state m = State A_X);
+  >   let m = M.step m S in
+  >   assert (M.state m = State B_X);
+  >   let m = M.step m S in
+  >   assert (M.state m = State A_X);
+  >   ignore m
+  > IMPL
+  $ compile && run && echo "path_choices_ok: OK"
+  path_choices_ok: OK
+
+A leaf inherits the transition of its innermost ancestor on a signal
+  $ cat > t.fpp <<EOF
+  > state machine M {
+  >   signal s
+  >   initial enter G
+  >   state G {
+  >     on s enter H
+  >     initial enter P
+  >     state P {
+  >       on s enter K
+  >       initial enter L
+  >       state L
+  >     }
+  >   }
+  >   state H
+  >   state K
+  > }
+  > EOF
+  $ ofpp to-ml t.fpp > sm.ml
+  $ cat >> sm.ml <<'IMPL'
+  > let () =
+  >   let m = Make.create () in
+  >   assert (Make.state m = State L);
+  >   let m = Make.step m S in
+  >   assert (Make.state m = State K);
+  >   ignore m
+  > IMPL
+  $ compile && run && echo "inherit_ok: OK"
+  inherit_ok: OK
+
 Actions
   $ cat > t.fpp <<EOF
   > state machine M {
