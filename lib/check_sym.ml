@@ -175,9 +175,9 @@ let def_deps ~path env (n : Ast.module_member Ast.node) =
       | Some s when s.kind = kind -> Some (kind, s.full_name)
       | _ -> None
     in
-    Some ((kind, path ^ id.data), id.loc, List.filter_map dep uses)
+    Some ((kind, path ^ id.data), n.Ast.loc, List.filter_map dep uses)
   in
-  match n.Ast.data with
+  match n.data with
   | Ast.Def_constant c -> def Constant c.name (expr_uses c.value)
   | Ast.Def_alias_type t -> def Type t.name (type_uses t.type_)
   | Ast.Def_array a -> def Type a.name (type_uses a.elt_type)

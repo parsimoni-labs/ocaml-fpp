@@ -295,11 +295,12 @@ let located : Ast.loc_spec_kind -> Ast.loc_spec_kind = function
    whether it is a dictionary definition, which [seen] checks against the
    first one; the definition, if this translation unit holds it, is checked at
    the first one, against [flags] for a dictionary definition. *)
-let check_spec_loc ~scope ~seen ~flags ~path ~root tu_env (sl : Ast.spec_loc) =
+let check_spec_loc ~scope ~seen ~flags ~path ~root ~loc tu_env
+    (sl : Ast.spec_loc) =
   let name = Ast.string_of_qual_ident sl.name.data in
   let qi = in_module path sl.name in
   let key = (located sl.kind, Ast.string_of_qual_ident qi) in
-  let misuse fmt = [ error ~sm_name:scope sl.name.loc (Fmt.str fmt name) ] in
+  let misuse fmt = [ error ~sm_name:scope loc (Fmt.str fmt name) ] in
   match Hashtbl.find_opt seen key with
   | Some (first : Ast.spec_loc) ->
       if specified first <> specified sl then
@@ -363,9 +364,10 @@ let check_spec_locs ~scope tu_env root =
   let rec go ~scope ~path tu_env members =
     List.concat_map
       (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
+        let n = Ast.unannotate ann in
+        match n.Ast.data with
         | Ast.Spec_loc sl ->
-            check_spec_loc ~scope ~seen ~flags ~path ~root tu_env sl
+            check_spec_loc ~scope ~seen ~flags ~path ~root ~loc:n.loc tu_env sl
         | Ast.Def_module m ->
             go
               ~scope:(scope ^ "." ^ m.name.data)
@@ -520,7 +522,7 @@ let check_enum_duplicate_values ~scope tu_env (e : Ast.def_enum) =
     e.constants;
   (values, List.rev !diags)
 
-let check_enum_mixed_values ~scope (e : Ast.def_enum) =
+let check_enum_mixed_values ~scope ~loc (e : Ast.def_enum) =
   let has_explicit = ref false in
   List.concat_map
     (fun ann ->
@@ -532,7 +534,7 @@ let check_enum_mixed_values ~scope (e : Ast.def_enum) =
       | None ->
           if !has_explicit then
             [
-              error ~sm_name:scope c.name.loc
+              error ~sm_name:scope loc
                 (Fmt.str
                    "enum constant '%s' must have explicit value after explicit \
                     constant"
@@ -586,11 +588,11 @@ let check_enum_default ~scope tu_env (e : Ast.def_enum) =
               err "cannot convert %s to enum %s in enum default"
                 (string_of_value_type v) e.name.data))
 
-let check_enum_def ~scope tu_env (e : Ast.def_enum) =
+let check_enum_def ~scope ~loc tu_env (e : Ast.def_enum) =
   let empty =
     if e.constants = [] then
       [
-        error ~sm_name:scope e.name.loc
+        error ~sm_name:scope loc
           (Fmt.str "enum '%s' has no constants" e.name.data);
       ]
     else []
@@ -610,7 +612,7 @@ let check_enum_def ~scope tu_env (e : Ast.def_enum) =
   in
   let const_types = check_enum_constant_types ~scope tu_env e in
   let _, dup_diags = check_enum_duplicate_values ~scope tu_env e in
-  let mixed = check_enum_mixed_values ~scope e in
+  let mixed = check_enum_mixed_values ~scope ~loc e in
   let default = check_enum_default ~scope tu_env e in
   empty @ rep_type @ const_types @ dup_diags @ mixed @ default
 
@@ -721,7 +723,7 @@ let check_definitions ~scope tu_env members =
       let n = Ast.unannotate ann in
       match n.Ast.data with
       | Ast.Def_array a -> check_array_def ~scope tu_env a
-      | Ast.Def_enum e -> check_enum_def ~scope tu_env e
+      | Ast.Def_enum e -> check_enum_def ~scope ~loc:n.loc tu_env e
       | Ast.Def_struct s -> check_struct_def ~scope tu_env s
       | _ -> [])
     members
@@ -734,10 +736,11 @@ let check_dictionary_defs ~scope tu_env members =
   in
   List.concat_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
       | Ast.Def_array a when a.dictionary && not_displayable a.elt_type ->
           [
-            error ~sm_name:scope a.name.loc
+            error ~sm_name:scope n.loc
               (Fmt.str "dictionary array '%s' element type is not displayable"
                  a.name.data);
           ]
@@ -747,7 +750,7 @@ let check_dictionary_defs ~scope tu_env members =
               let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
               if not_displayable m.type_ then
                 Some
-                  (error ~sm_name:scope m.name.loc
+                  (error ~sm_name:scope n.loc
                      (Fmt.str
                         "dictionary struct '%s' member '%s' type is not \
                          displayable"
@@ -756,7 +759,7 @@ let check_dictionary_defs ~scope tu_env members =
             s.members
       | Ast.Def_alias_type t when t.dictionary && not_displayable t.type_ ->
           [
-            error ~sm_name:scope t.name.loc
+            error ~sm_name:scope n.loc
               (Fmt.str "dictionary type '%s' aliases a non-displayable type"
                  t.name.data);
           ]
@@ -764,7 +767,7 @@ let check_dictionary_defs ~scope tu_env members =
           match fst (eval_expr ~scope tu_env c.value) with
           | Array _ | Struct _ ->
               [
-                error ~sm_name:scope c.name.loc
+                error ~sm_name:scope n.loc
                   (Fmt.str
                      "dictionary constant '%s' must have a numeric, Boolean, \
                       string or enum type"
