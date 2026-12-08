@@ -268,29 +268,35 @@ let resolve_connection env ~port
       Some (pre, { n with data }, post)
   | _ -> None
 
-let channel env (qi : Ast.qual_ident Ast.node) =
+(* The channel [qi] with the full name of its instance, or [None] when its
+   instance is not defined. *)
+let channel env error (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Qualified (inst, name) ->
-      { qi with data = Ast.Qualified (qualify env Instance inst, name) }
-  | Ast.Unqualified _ | Ast.Absolute _ -> qi
+      if defined env error inst then
+        Some { qi with data = Ast.Qualified (qualify env Instance inst, name) }
+      else None
+  | Ast.Unqualified _ | Ast.Absolute _ -> Some qi
 
-let qualify_packet_set env (ps : Ast.spec_tlm_packet_set) =
+let qualify_packet_set env error (ps : Ast.spec_tlm_packet_set) =
+  let channel = channel env error in
   let packet_member ((pre, n, post) as member) =
     match n.Ast.data with
     | Ast.Packet p ->
-        let packet_channels = List.map (channel env) p.channels in
+        let packet_channels = List.filter_map channel p.channels in
         let data = Ast.Packet { p with channels = packet_channels } in
         (pre, { n with data }, post)
     | Ast.Include _ -> member
   in
   let packet_set_members = List.map packet_member ps.members in
-  let packet_set_omit = List.map (channel env) ps.omit in
+  let packet_set_omit = List.filter_map channel ps.omit in
   { ps with members = packet_set_members; omit = packet_set_omit }
 
 (** [own_member env error ~port seen_ports member] is [member] with full names
     for its instances and ports, or [None] when it is an import, names no
     instance, or is a duplicate of a port in [seen_ports]. It reports to [error]
-    the instances of connections and ports that are not defined. *)
+    the instances of connections, ports and packet channels that are not
+    defined. *)
 let own_member env error ~port seen_ports
     ((pre, (n : Ast.topology_member Ast.node), post) as member) =
   let some (data : Ast.topology_member) =
@@ -322,7 +328,7 @@ let own_member env error ~port seen_ports
           (Ast.Connection_graph
              (Pattern { p with pattern_source; pattern_targets }))
   | Ast.Tlm_packet_set ps ->
-      some (Ast.Tlm_packet_set (qualify_packet_set env ps))
+      some (Ast.Tlm_packet_set (qualify_packet_set env error ps))
   | Ast.Port p ->
       let name = p.name.data in
       if Hashtbl.mem seen_ports name then (
