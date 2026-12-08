@@ -29,11 +29,13 @@ let definition = function
   | Ast.Spec_template_expand _ ->
       None
 
-(** Names that [definitions] puts twice in the same space. *)
+(** Names that [definitions] puts twice in the same space, at the members that
+    define them. *)
 let duplicates ~scope definitions members =
   let seen = Hashtbl.create 16 in
   List.concat_map
     (fun ann ->
+      let n = Ast.unannotate ann in
       List.filter_map
         (fun ((id : Ast.ident Ast.node), spaces) ->
           let key space = (id.data, space) in
@@ -43,13 +45,13 @@ let duplicates ~scope definitions members =
           match previous with
           | Some (prev : Ast.loc) ->
               Some
-                (errorf ~sm_name:scope id.loc
+                (errorf ~sm_name:scope n.Ast.loc
                    "duplicate definition '%s' (first defined at %a)" id.data
                    Ast.pp_loc prev)
           | None ->
-              List.iter (fun s -> Hashtbl.replace seen (key s) id.loc) spaces;
+              List.iter (fun s -> Hashtbl.replace seen (key s) n.loc) spaces;
               None)
-        (definitions (Ast.unannotate ann).Ast.data))
+        (definitions n.data))
     members
 
 let check_enum_constant_redefs ~scope (e : Ast.def_enum) =

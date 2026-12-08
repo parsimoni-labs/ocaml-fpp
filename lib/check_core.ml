@@ -26,31 +26,33 @@ let duplicate_names ~sm_name ~sm_loc members =
   Hashtbl.replace seen (string_of_kind Type, "State") sm_loc;
   Hashtbl.replace seen (string_of_kind Constant, "State") sm_loc;
   let diags = ref [] in
-  let add kind (id : Ast.ident Ast.node) =
+  let add loc kind (id : Ast.ident Ast.node) =
     let key = (string_of_kind kind, id.data) in
     match Hashtbl.find_opt seen key with
     | Some (prev_loc : Ast.loc) ->
         diags :=
-          error ~sm_name id.loc
+          error ~sm_name loc
             (Fmt.str "duplicate %s '%s' (first defined at %a)"
                (string_of_kind kind) id.data Ast.pp_loc prev_loc)
           :: !diags
-    | None -> Hashtbl.replace seen key id.loc
+    | None -> Hashtbl.replace seen key loc
   in
   List.iter
     (fun ann ->
-      match Ast.unannotate ann with
-      | { Ast.data = Ast.Def_action a; _ } -> add Action a.name
-      | { data = Ast.Def_guard g; _ } -> add Guard g.name
-      | { data = Ast.Def_signal s; _ } -> add Signal s.name
-      | { data = Ast.Def_state s; _ } -> add State s.name
-      | { data = Ast.Def_choice c; _ } -> add Choice c.name
-      | { data = Ast.Def_constant c; _ } -> add Constant c.name
-      | { data = Ast.Def_abs_type t; _ } -> add Type t.name
-      | { data = Ast.Def_alias_type t; _ } -> add Type t.name
-      | { data = Ast.Def_array a; _ } -> add Type a.name
-      | { data = Ast.Def_enum e; _ } -> add Type e.name
-      | { data = Ast.Def_struct s; _ } -> add Type s.name
+      let n = Ast.unannotate ann in
+      let add = add n.Ast.loc in
+      match n.data with
+      | Ast.Def_action a -> add Action a.name
+      | Ast.Def_guard g -> add Guard g.name
+      | Ast.Def_signal s -> add Signal s.name
+      | Ast.Def_state s -> add State s.name
+      | Ast.Def_choice c -> add Choice c.name
+      | Ast.Def_constant c -> add Constant c.name
+      | Ast.Def_abs_type t -> add Type t.name
+      | Ast.Def_alias_type t -> add Type t.name
+      | Ast.Def_array a -> add Type a.name
+      | Ast.Def_enum e -> add Type e.name
+      | Ast.Def_struct s -> add Type s.name
       | _ -> ())
     members;
   List.rev !diags
@@ -58,22 +60,23 @@ let duplicate_names ~sm_name ~sm_loc members =
 let rec state_duplicate_names ~sm_name (st : Ast.def_state) =
   let seen = Hashtbl.create 8 in
   let diags = ref [] in
-  let add kind (id : Ast.ident Ast.node) =
+  let add loc kind (id : Ast.ident Ast.node) =
     let key = (string_of_kind kind, id.data) in
     match Hashtbl.find_opt seen key with
     | Some (prev_loc : Ast.loc) ->
         diags :=
-          error ~sm_name id.loc
+          error ~sm_name loc
             (Fmt.str "duplicate %s '%s' (first defined at %a)"
                (string_of_kind kind) id.data Ast.pp_loc prev_loc)
           :: !diags
-    | None -> Hashtbl.replace seen key id.loc
+    | None -> Hashtbl.replace seen key loc
   in
   List.iter
     (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-      match Ast.unannotate ann with
-      | { Ast.data = Ast.Def_state s; _ } -> add State s.name
-      | { data = Ast.Def_choice c; _ } -> add Choice c.name
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
+      | Ast.Def_state s -> add n.loc State s.name
+      | Ast.Def_choice c -> add n.loc Choice c.name
       | _ -> ())
     st.members;
   let nested =
