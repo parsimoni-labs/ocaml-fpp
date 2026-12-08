@@ -664,12 +664,27 @@ let eval_binop ~scope loc op ((_, lv) as l) ((_, rv) as r) diags =
               error ~sm_name:scope loc
                 "invalid arithmetic operation on string type";
             ] )
-    | _ -> (Unknown, diags)
+    | ((Bool _ | Array _ | Struct _) as v), _
+    | _, ((Bool _ | Array _ | Struct _) as v) ->
+        let what =
+          match v with
+          | Bool _ -> "bool"
+          | Array _ -> "an array"
+          | _ -> "a struct"
+        in
+        ( Unknown,
+          diags
+          @ [
+              errorf ~sm_name:scope loc
+                "cannot convert %s to a numeric or string type" what;
+            ] )
+    | Unknown, _ | _, Unknown -> (Unknown, diags)
   in
   match (op, lv, rv) with
   | Ast.Div, (Int _ | Float _), Int 0 ->
       ( Unknown,
         diags @ [ error ~sm_name:scope loc "division by zero in constant" ] )
+  | Ast.Add, String a, String b -> (String (a ^ b), diags)
   | Ast.Add, _, _ -> arith ( + ) ( +. )
   | Ast.Sub, _, _ -> arith ( - ) ( -. )
   | Ast.Mul, _, _ -> arith ( * ) ( *. )
