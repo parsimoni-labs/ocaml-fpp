@@ -615,10 +615,6 @@ let rec module_member_node ind ppf (m : module_member node) =
       | None -> ()
       | Some ms -> Fmt.pf ppf " %a" (members module_member_node ind) ms)
 
-let pp_module_member ppf m = annotated module_member_node 0 ppf m
-let pp_component_member ppf m = annotated component_member_node 0 ppf m
-let pp_topology_member ppf m = annotated topology_member_node 0 ppf m
-
 (* A file: one element per line, a blank line between two, and a final
    newline unless there is no element. *)
 let file pp ppf = function

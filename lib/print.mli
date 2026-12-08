@@ -27,18 +27,6 @@ val pp_expr : Ast.expr Fmt.t
 val pp_type_name : Ast.type_name Fmt.t
 (** [pp_type_name] prints a type name. *)
 
-val pp_module_member : Ast.module_member Ast.node Ast.annotated Fmt.t
-(** [pp_module_member] prints a module member and its annotations, without a
-    final newline. *)
-
-val pp_component_member : Ast.component_member Ast.node Ast.annotated Fmt.t
-(** [pp_component_member] prints a component member and its annotations, without
-    a final newline. *)
-
-val pp_topology_member : Ast.topology_member Ast.node Ast.annotated Fmt.t
-(** [pp_topology_member] prints a topology member and its annotations, without a
-    final newline. *)
-
 val pp_topology_members : Ast.topology_member Ast.node Ast.annotated list Fmt.t
 (** [pp_topology_members] prints topology members as the content of a file
     included in a topology, such as a [.fppi] holding a telemetry packet set:
