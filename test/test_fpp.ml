@@ -148,6 +148,21 @@ let test_action_list () =
   |}
     ()
 
+(* A do expression lists its actions in braces, even a single one. *)
+let test_do_braces () =
+  List.iter
+    (fun s -> test_rejected s ())
+    [
+      "state machine M { state S { on s do a enter S } }";
+      "state machine M { state S { on s do a } }";
+      "state machine M { state S { entry do a } }";
+      "state machine M { state S { exit do a } }";
+      "state machine M { initial do a enter S }";
+      "state machine M { choice C { if g do a enter S else enter S } }";
+    ];
+  test_string
+    "state machine M { initial do { } enter S; state S { on s do { a } } }" ()
+
 let test_limits () =
   test_string
     {|
@@ -334,6 +349,7 @@ let suite =
       Alcotest.test_case "sizeof" `Quick test_sizeof;
       Alcotest.test_case "deployment" `Quick test_deployment;
       Alcotest.test_case "action_list" `Quick test_action_list;
+      Alcotest.test_case "do_braces" `Quick test_do_braces;
       Alcotest.test_case "action_list_spaces" `Quick
         (test_rejected "state machine M { state S { entry do { a b } } }");
       Alcotest.test_case "limits" `Quick test_limits;
