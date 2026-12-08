@@ -400,6 +400,39 @@ let test_no_visibility () =
   test_rejected "topology T { public instance c }" ();
   test_string "constant private = 0; constant public = 1" ()
 
+(* Module templates and their expansions, with and without arguments and an
+   expanded member list. *)
+let test_templates () =
+  List.iter
+    (fun s -> test_string s ())
+    [
+      "module template T { constant c = 0 }";
+      "module template T() { }";
+      "module template T(constant n: U32, type P, instance i: I) { }";
+      "module template T(\n  constant n: U32\n  type P\n) { }";
+      "module M { module template T { } }";
+      "expand T";
+      "expand T()";
+      "expand M.T(constant 1 + 2, type string, instance .M.c)";
+      "expand T { constant c = 0 }";
+      "expand T(constant 0) { }";
+      "module M { expand T }";
+      "locate template T at \"T.fpp\"";
+    ];
+  List.iter
+    (fun s -> test_rejected s ())
+    [
+      "module template T";
+      "module template T(n: U32) { }";
+      "module template T(constant n) { }";
+      "module template T(instance i) { }";
+      "expand T(1)";
+      "expand T(constant)";
+      "expand T(instance 0)";
+      "passive component C { expand T }";
+      "topology T { expand U }";
+    ]
+
 let with_files files f =
   let dir = Filename.temp_dir "fpp" "" in
   let path name = Filename.concat dir name in
@@ -534,6 +567,7 @@ let suite =
       Alcotest.test_case "separators" `Quick test_separators;
       Alcotest.test_case "no_visibility" `Quick test_no_visibility;
       Alcotest.test_case "reserved_words" `Quick test_reserved_words;
+      Alcotest.test_case "templates" `Quick test_templates;
       Alcotest.test_case "includes" `Quick test_includes;
       Alcotest.test_case "include_errors" `Quick test_include_errors;
     ]

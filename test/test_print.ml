@@ -362,6 +362,57 @@ instance i: M.C base id 0x100 type "Impl" at "C.hpp" queue size 10 stack size 10
 state machine Empty
 state machine E {}|}
 
+let test_templates () =
+  check_print
+    ~expected:
+      {|module template T(constant n: U32, type P, instance i: M.I) {
+  constant c = n
+
+  topology Top {
+    instance i
+  }
+}
+
+module template U {
+  constant d = 0
+}
+
+module template V(
+  @ The size
+  constant n: U32
+  type P @< The element type
+) {
+  array A = [n] P
+}
+
+expand T(constant 3, type string size 8, instance .M.c)
+
+expand U
+
+expand U {
+  constant d = 0
+}
+
+expand U { }
+
+locate template T at "T.fpp"
+|}
+    {|module template T(constant n: U32, type P, instance i: M.I) {
+  constant c = n
+  topology Top { instance i }
+}
+module template U() { constant d = 0 }
+module template V(
+  @ The size
+  constant n: U32,
+  type P @< The element type
+) { array A = [n] P }
+expand T(constant 3, type string size 8, instance .M.c)
+expand U()
+expand U { constant d = 0 }
+expand U {}
+locate template T at "T.fpp"|}
+
 let test_empty () =
   Alcotest.(check string) "empty" "" (roundtrip "");
   Alcotest.(check string)
@@ -435,6 +486,7 @@ let suite =
       Alcotest.test_case "negative" `Quick test_negative;
       Alcotest.test_case "component" `Quick test_component;
       Alcotest.test_case "misc" `Quick test_misc;
+      Alcotest.test_case "templates" `Quick test_templates;
       Alcotest.test_case "empty" `Quick test_empty;
       Alcotest.test_case "upstream_roundtrip" `Quick test_upstream_roundtrip;
       Alcotest.test_case "upstream_idempotent" `Quick test_upstream_idempotent;
