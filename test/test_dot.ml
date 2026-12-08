@@ -1,30 +1,8 @@
 (** Tests for {!Fpp.Dot}: state machine to Graphviz DOT rendering. *)
 
-let parse s =
-  match Fpp.parse_string s with
-  | tu -> tu
-  | exception Fpp.Parse_error e ->
-      Alcotest.failf "parse error: %a" Fpp.pp_error e
+open Test_helpers
 
-let render s =
-  let tu = parse s in
-  let sms = Fpp.state_machines tu in
-  let buf = Buffer.create 256 in
-  let ppf = Format.formatter_of_buffer buf in
-  List.iter (fun sm -> Fpp.Dot.pp ppf sm) sms;
-  Format.pp_print_flush ppf ();
-  Buffer.contents buf
-
-let contains ~substr s =
-  let len = String.length substr in
-  let slen = String.length s in
-  if len > slen then false
-  else
-    let found = ref false in
-    for i = 0 to slen - len do
-      if String.sub s i len = substr then found := true
-    done;
-    !found
+let render = render (fun _ -> Fpp.Dot.pp) Fpp.state_machines
 
 (* {1 Basic rendering} *)
 
@@ -41,15 +19,19 @@ let test_basic_sm () =
   in
   Alcotest.(check bool)
     "digraph header" true
-    (contains ~substr:{|digraph "M"|} dot);
+    (msg_contains ~substr:{|digraph "M"|} dot);
   Alcotest.(check bool)
     "compound=true" true
-    (contains ~substr:"compound=true" dot);
-  Alcotest.(check bool) "state node" true (contains ~substr:{|shape=box|} dot);
-  Alcotest.(check bool) "init node" true (contains ~substr:{|"__init__"|} dot);
+    (msg_contains ~substr:"compound=true" dot);
+  Alcotest.(check bool)
+    "state node" true
+    (msg_contains ~substr:{|shape=box|} dot);
+  Alcotest.(check bool)
+    "init node" true
+    (msg_contains ~substr:{|"__init__"|} dot);
   Alcotest.(check bool)
     "self-loop edge" true
-    (contains ~substr:{|"S" -> "S"|} dot)
+    (msg_contains ~substr:{|"S" -> "S"|} dot)
 
 let test_external_sm () =
   let dot = render {| state machine M |} in
@@ -69,9 +51,11 @@ let test_choice_node () =
   in
   Alcotest.(check bool)
     "choice diamond" true
-    (contains ~substr:"shape=diamond" dot);
-  Alcotest.(check bool) "guard label" true (contains ~substr:{|[ g ]|} dot);
-  Alcotest.(check bool) "else label" true (contains ~substr:{|<b>else</b>|} dot)
+    (msg_contains ~substr:"shape=diamond" dot);
+  Alcotest.(check bool) "guard label" true (msg_contains ~substr:{|[ g ]|} dot);
+  Alcotest.(check bool)
+    "else label" true
+    (msg_contains ~substr:{|<b>else</b>|} dot)
 
 let test_hierarchical () =
   let dot =
@@ -90,11 +74,11 @@ let test_hierarchical () =
   in
   Alcotest.(check bool)
     "subgraph cluster" true
-    (contains ~substr:{|subgraph "cluster_P"|} dot);
-  Alcotest.(check bool) "child state" true (contains ~substr:{|"P.A"|} dot);
+    (msg_contains ~substr:{|subgraph "cluster_P"|} dot);
+  Alcotest.(check bool) "child state" true (msg_contains ~substr:{|"P.A"|} dot);
   Alcotest.(check bool)
     "nested init" true
-    (contains ~substr:{|"P.__init__"|} dot)
+    (msg_contains ~substr:{|"P.__init__"|} dot)
 
 (* The quoted identifiers of a DOT line: its first, and the one after [->]
    when it is an edge. *)
@@ -159,10 +143,10 @@ let test_composite_edges () =
     (String.split_on_char '\n' dot);
   Alcotest.(check bool)
     "edge into P clipped" true
-    (contains ~substr:{|lhead="cluster_P"|} dot);
+    (msg_contains ~substr:{|lhead="cluster_P"|} dot);
   Alcotest.(check bool)
     "edge out of P clipped" true
-    (contains ~substr:{|ltail="cluster_P"|} dot)
+    (msg_contains ~substr:{|ltail="cluster_P"|} dot)
 
 let test_entry_exit_actions () =
   let dot =
@@ -181,13 +165,15 @@ let test_entry_exit_actions () =
     }
   |}
   in
-  Alcotest.(check bool) "HTML table label" true (contains ~substr:"<table" dot);
+  Alcotest.(check bool)
+    "HTML table label" true
+    (msg_contains ~substr:"<table" dot);
   Alcotest.(check bool)
     "entry action" true
-    (contains ~substr:"<b>entry</b> / a1" dot);
+    (msg_contains ~substr:"<b>entry</b> / a1" dot);
   Alcotest.(check bool)
     "exit action" true
-    (contains ~substr:"<b>exit</b> / a2" dot)
+    (msg_contains ~substr:"<b>exit</b> / a2" dot)
 
 let test_structured_labels () =
   let dot =
@@ -211,17 +197,19 @@ let test_structured_labels () =
   in
   Alcotest.(check bool)
     "label node for cross-edge" true
-    (contains ~substr:"__e0" dot);
-  Alcotest.(check bool) "guard in label" true (contains ~substr:{|[ g ]|} dot);
+    (msg_contains ~substr:"__e0" dot);
+  Alcotest.(check bool)
+    "guard in label" true
+    (msg_contains ~substr:{|[ g ]|} dot);
   Alcotest.(check bool)
     "actions in label" true
-    (contains ~substr:"/ a1, a2" dot);
+    (msg_contains ~substr:"/ a1, a2" dot);
   Alcotest.(check bool)
     "self-loop with inline label" true
-    (contains ~substr:{|"S2" -> "S2" [label=<<b>s</b>>]|} dot);
+    (msg_contains ~substr:{|"S2" -> "S2" [label=<<b>s</b>>]|} dot);
   Alcotest.(check bool)
     "label node to target" true
-    (contains ~substr:{|"__e0" -> "S2"|} dot)
+    (msg_contains ~substr:{|"__e0" -> "S2"|} dot)
 
 let test_choice_with_actions () =
   let dot =
@@ -238,27 +226,20 @@ let test_choice_with_actions () =
   in
   Alcotest.(check bool)
     "choice diamond" true
-    (contains ~substr:"shape=diamond" dot);
+    (msg_contains ~substr:"shape=diamond" dot);
   Alcotest.(check bool)
     "guard in edge label" true
-    (contains ~substr:{|[ g ]|} dot);
+    (msg_contains ~substr:{|[ g ]|} dot);
   Alcotest.(check bool)
     "action in choice edge" true
-    (contains ~substr:"/ a1" dot);
+    (msg_contains ~substr:"/ a1" dot);
   Alcotest.(check bool)
     "label node for choice edge" true
-    (contains ~substr:"__e0" dot)
+    (msg_contains ~substr:"__e0" dot)
 
 (* {1 Topology rendering} *)
 
-let render_topology s =
-  let tu = parse s in
-  let topos = Fpp.topologies tu in
-  let buf = Buffer.create 256 in
-  let ppf = Format.formatter_of_buffer buf in
-  List.iter (fun topo -> Fpp.Dot.pp_topology tu ppf topo) topos;
-  Format.pp_print_flush ppf ();
-  Buffer.contents buf
+let render_topology = Test_helpers.render Fpp.Dot.pp_topology Fpp.topologies
 
 let basic_topology_fpp =
   {|
@@ -278,28 +259,32 @@ let test_basic_topology () =
   let dot = render_topology basic_topology_fpp in
   Alcotest.(check bool)
     "digraph header" true
-    (contains ~substr:{|digraph "T"|} dot);
-  Alcotest.(check bool) "rankdir=LR" true (contains ~substr:"rankdir=LR" dot);
-  Alcotest.(check bool) "sender node" true (contains ~substr:{|"s"|} dot);
-  Alcotest.(check bool) "receiver node" true (contains ~substr:{|"r"|} dot);
-  Alcotest.(check bool) "edge exists" true (contains ~substr:{|"s" -> "r"|} dot)
+    (msg_contains ~substr:{|digraph "T"|} dot);
+  Alcotest.(check bool)
+    "rankdir=LR" true
+    (msg_contains ~substr:"rankdir=LR" dot);
+  Alcotest.(check bool) "sender node" true (msg_contains ~substr:{|"s"|} dot);
+  Alcotest.(check bool) "receiver node" true (msg_contains ~substr:{|"r"|} dot);
+  Alcotest.(check bool)
+    "edge exists" true
+    (msg_contains ~substr:{|"s" -> "r"|} dot)
 
 let test_topology_component_colors () =
   let dot = render_topology basic_topology_fpp in
   (* Active component: green fill *)
   Alcotest.(check bool)
     "active green fill" true
-    (contains ~substr:{|fillcolor="#dcedc8"|} dot);
+    (msg_contains ~substr:{|fillcolor="#dcedc8"|} dot);
   (* Passive component: blue fill *)
   Alcotest.(check bool)
     "passive blue fill" true
-    (contains ~substr:{|fillcolor="#e8f0fe"|} dot)
+    (msg_contains ~substr:{|fillcolor="#e8f0fe"|} dot)
 
 let test_topology_edge_labels () =
   let dot = render_topology basic_topology_fpp in
   Alcotest.(check bool)
     "port names in edge" true
-    (contains ~substr:{|out → inp|} dot)
+    (msg_contains ~substr:{|out → inp|} dot)
 
 let test_topology_with_import () =
   let dot =
@@ -325,7 +310,7 @@ let test_topology_with_import () =
   in
   Alcotest.(check bool)
     "import cluster" true
-    (contains ~substr:{|subgraph "cluster_Sub"|} dot)
+    (msg_contains ~substr:{|subgraph "cluster_Sub"|} dot)
 
 (* A diagram shows every connection: those of a [Dataflow] graph, and those
    that a pattern graph makes. *)
@@ -366,16 +351,16 @@ let test_topology_all_connections () =
   in
   Alcotest.(check bool)
     "Dataflow edge" true
-    (contains ~substr:{|"w1" -> "w2" [label=<dataOut → dataIn>|} dot);
+    (msg_contains ~substr:{|"w1" -> "w2" [label=<dataOut → dataIn>|} dot);
   Alcotest.(check bool)
     "command edge" true
-    (contains ~substr:{|"disp" -> "w1" [label=<cmdOut → cmdIn>|} dot);
+    (msg_contains ~substr:{|"disp" -> "w1" [label=<cmdOut → cmdIn>|} dot);
   Alcotest.(check bool)
     "command registration edge" true
-    (contains ~substr:{|"w2" -> "disp" [label=<cmdRegOut → regIn>|} dot);
+    (msg_contains ~substr:{|"w2" -> "disp" [label=<cmdRegOut → regIn>|} dot);
   Alcotest.(check bool)
     "command response edge" true
-    (contains ~substr:{|"w1" -> "disp" [label=<cmdRespOut → respIn>|} dot)
+    (msg_contains ~substr:{|"w1" -> "disp" [label=<cmdRespOut → respIn>|} dot)
 
 (* {1 Suite} *)
 

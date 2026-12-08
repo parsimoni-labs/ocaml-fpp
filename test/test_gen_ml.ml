@@ -5,17 +5,8 @@ open Test_helpers
 
 (* {1 Helpers} *)
 
-(* [render pp s] is what [pp] formats for each topology of [s]. *)
-let render pp s =
-  let tu = parse s in
-  let buf = Buffer.create 256 in
-  let ppf = Format.formatter_of_buffer buf in
-  List.iter (pp tu ppf) (Fpp.topologies tu);
-  Format.pp_print_flush ppf ();
-  Buffer.contents buf
-
-let render_topo = render Fpp.Gen_ml.pp_topology
-let render_topo_mli = render Fpp.Gen_ml.pp_topology_mli
+let render_topo = render Fpp.Gen_ml.pp_topology Fpp.topologies
+let render_topo_mli = render Fpp.Gen_ml.pp_topology_mli Fpp.topologies
 
 (* {1 Topology: default (unannotated) mode} *)
 
