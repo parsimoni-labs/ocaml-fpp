@@ -245,6 +245,22 @@ let test_sizeof_displayable () =
     constant c = sizeof(S)
   |}
 
+(* ── Array promotion ───────────────────────────────────────────────── *)
+
+(* A scalar element of an array expression is promoted to the array type of
+   the other elements. *)
+let test_array_promotion () =
+  expect_error ~substr:"array index 3 is out of bounds (length 3)"
+    {|
+    constant c = [ 1, [ 2, 3, 5 ] ]
+    constant e = c[0][3]
+  |};
+  expect_error ~substr:"default has 2 elements but declared size is 1"
+    {|
+    constant c = [ 1, [ 2, 3, 5 ] ]
+    array A = [c[0][2]] U8 default [ 1, 2 ]
+  |}
+
 let suite =
   ( "check_tu_env",
     [
@@ -276,4 +292,5 @@ let suite =
       Alcotest.test_case "string_concat" `Quick test_string_concat;
       Alcotest.test_case "binop_not_numeric" `Quick test_binop_not_numeric;
       Alcotest.test_case "sizeof_displayable" `Quick test_sizeof_displayable;
+      Alcotest.test_case "array_promotion" `Quick test_array_promotion;
     ] )
