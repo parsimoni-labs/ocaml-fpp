@@ -98,8 +98,8 @@ let check_cycle pos stack key =
         (Fmt.str "include cycle: %s" (String.concat " includes " cycle)))
     (include_cycle stack key)
 
-(* The location of the include specifier at [pos], in the inclusion that
-   [sites] maps its file to. *)
+(* The location [pos] of the file name of an include specifier, in the
+   inclusion that [sites] maps its file to. *)
 let site sites pos =
   {
     Ast.file = pos.Lexing.pos_fname;
@@ -113,7 +113,7 @@ let site sites pos =
    the including file. The parser takes its locations from the main [lexbuf], so
    that one is given the positions of each included token. Each inclusion names
    its file with a string of its own, which [sites] maps, by physical equality,
-   to the location of its include specifier. *)
+   to the location of the file name of its include specifier. *)
 let including_lexer base_lexer =
   (* The files being included, innermost first: normalized path, channel,
      lexbuf, and the position of the main lexbuf to go back to. *)
@@ -145,7 +145,7 @@ let including_lexer base_lexer =
     | Parser.INCLUDE, _ -> (
         match base_lexer lexbuf with
         | Parser.STRING name ->
-            enter main start name;
+            enter main lexbuf.Lexing.lex_start_p name;
             next main
         | _ -> parse_error start "syntax error")
     | Parser.EOF, (_, ic, _, back) :: rest ->

@@ -462,7 +462,7 @@ state_member:
   | EXIT acts = do_expr { node $startpos (Exit acts) }
   | INITIAL t = transition_expr { node $startpos (Initial t : state_member) }
   | t = spec_state_transition { node $startpos (Transition t) }
-  | INCLUDE s = STRING { node $startpos (Include (node $startpos s) : state_member) }
+  | INCLUDE s = STRING { node $startpos (Include (node $startpos(s) s) : state_member) }
 
 def_state:
   STATE n = ident ms = loption(delimited(LBRACE, annotated_seq(SEMI, state_member), RBRACE))
@@ -479,7 +479,7 @@ state_machine_member:
   | c = def_choice { node $startpos (Def_choice c) }
   | s = def_state { node $startpos (Def_state s) }
   | INITIAL t = transition_expr { node $startpos (Initial t) }
-  | INCLUDE s = STRING { node $startpos (Include (node $startpos s) : state_machine_member) }
+  | INCLUDE s = STRING { node $startpos (Include (node $startpos(s) s) : state_machine_member) }
   (* Type definitions in state machines *)
   | d = dictionary(def_array) { let dictionary, a = d in node $startpos (Def_array { a with dictionary } : state_machine_member) }
   | d = dictionary(def_constant) { let dictionary, c = d in node $startpos (Def_constant { c with dictionary } : state_machine_member) }
@@ -649,7 +649,7 @@ comp_member:
   | d = dictionary(def_struct) { let dictionary, s = d in node $startpos (Def_struct { s with dictionary } : component_member) }
   | d = dictionary(def_enum) { let dictionary, e = d in node $startpos (Def_enum { e with dictionary } : component_member) }
   | d = dictionary(def_constant) { let dictionary, c = d in node $startpos (Def_constant { c with dictionary } : component_member) }
-  | INCLUDE s = STRING { node $startpos (Spec_include (node $startpos s) : component_member) }
+  | INCLUDE s = STRING { node $startpos (Spec_include (node $startpos(s) s) : component_member) }
   | IMPORT i = qual_ident_node { node $startpos (Spec_import_interface i) }
 
 def_component:
@@ -766,7 +766,7 @@ tlm_packet:
 
 tlm_packet_set_member:
   | p = tlm_packet { node $startpos (Packet p) }
-  | INCLUDE s = STRING { node $startpos (Include (node $startpos s) : tlm_packet_set_member) }
+  | INCLUDE s = STRING { node $startpos (Include (node $startpos(s) s) : tlm_packet_set_member) }
 
 spec_tlm_packet_set:
   TELEMETRY PACKETS n = ident LBRACE
@@ -780,7 +780,7 @@ topo_member:
   | c = spec_comp_instance { node $startpos (Comp_instance c) }
   | g = spec_connection_graph { node $startpos (Connection_graph g) }
   | IMPORT t = qual_ident_node { node $startpos (Top_import t) }
-  | INCLUDE s = STRING { node $startpos (Include (node $startpos s)) }
+  | INCLUDE s = STRING { node $startpos (Include (node $startpos(s) s)) }
   | p = spec_tlm_packet_set { node $startpos (Tlm_packet_set p) }
   | PORT n = ident EQUALS p = port_instance_id { node $startpos (Port { name = n; port = p } : topology_member) }
 
@@ -877,6 +877,6 @@ module_member:
   | d = dictionary(def_constant) { let dictionary, c = d in node $startpos (Def_constant { c with dictionary }) }
   | s = def_state_machine { node $startpos (Def_state_machine s) }
   | l = spec_loc { node $startpos (Spec_loc l) }
-  | INCLUDE s = STRING { node $startpos (Spec_include (node $startpos s)) }
+  | INCLUDE s = STRING { node $startpos (Spec_include (node $startpos(s) s)) }
 
 %%
