@@ -645,6 +645,17 @@ let rec displayable ~visited env (tn : Ast.type_name) =
                 s.members
           | Enum_def _ | States_def -> true))
 
+(* [v] promoted to the shape of the array value [shape], as an element of an
+   array expression is promoted to the common type of the elements: a scalar
+   becomes an array of copies of itself. *)
+let rec promote shape v =
+  match (shape, v) with
+  | Array shape, (Int _ | Float _ | Bool _ | String _) ->
+      Array (List.map (fun s -> promote s v) shape)
+  | Array shape, Array vs when List.compare_lengths shape vs = 0 ->
+      Array (List.map2 promote shape vs)
+  | _ -> v
+
 let eval_visiting = Hashtbl.create 16
 
 (* [n << s] or [n >> s]: integer or enum operands and an amount in [0, 255].
@@ -773,7 +784,7 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
       match Option.bind qi (find tu_env (fun env -> env.constants)) with
       | Some (env, c) -> (fst (eval_constant ~scope env c), [])
       | None -> (Unknown, []))
-  | Ast.Array es ->
+  | Ast.Array es -> (
       let vals =
         List.map
           (fun e ->
@@ -781,7 +792,9 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
             v)
           es
       in
-      (Array vals, [])
+      match List.find_opt (function Array _ -> true | _ -> false) vals with
+      | Some shape -> (Array (List.map (promote shape) vals), [])
+      | None -> (Array vals, []))
   | Ast.Struct ms ->
       let vals =
         List.map
