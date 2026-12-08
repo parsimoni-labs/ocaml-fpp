@@ -388,6 +388,23 @@ let test_typed_action () =
     }
   |}
 
+(* Any string type converts to any other, as in FppTest's BasicString and
+   BasicGuardString *)
+let test_string_conversion () =
+  expect_no_errors
+    {|
+    state machine M {
+      type S = string size 10
+      action a: string
+      action b: string size 20
+      action c: S
+      guard g: string
+      signal s: string size 200
+      initial enter A
+      state A { on s if g do { a, b, c } enter A }
+    }
+  |}
+
 let test_component_state_machine () =
   expect_error ~substr:"undefined action"
     {|
@@ -728,6 +745,7 @@ let suite =
       Alcotest.test_case "undef_signal_hint_state" `Quick
         test_undef_signal_hint_state;
       Alcotest.test_case "typed_action" `Quick test_typed_action;
+      Alcotest.test_case "string_conversion" `Quick test_string_conversion;
       Alcotest.test_case "component_state_machine" `Quick
         test_component_state_machine;
       Alcotest.test_case "component_state_machine_types" `Quick
