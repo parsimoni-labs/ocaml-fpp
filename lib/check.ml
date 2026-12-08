@@ -290,8 +290,30 @@ let rec collect_state_machines tu_env scope members =
       | _ -> [])
     members
 
+(* Each constant argument converts to the type of its parameter. *)
+let conversions tu_env arguments =
+  List.concat_map
+    (fun (a : Expand.argument) ->
+      let env, def =
+        match a.type_.data with
+        | Qual q -> (
+            match Check_tu_env.find tu_env (fun e -> e.types) q.data with
+            | Some found -> found
+            | None -> (tu_env, Alias_def a.type_))
+        | _ -> (tu_env, Alias_def a.type_)
+      in
+      Check_tu_env.check_default ~scope:a.scope env def a.value
+      |> List.map (fun (d : diagnostic) ->
+          {
+            d with
+            msg =
+              Fmt.str "invalid argument for template parameter '%s': %s" a.name
+                d.msg;
+          }))
+    arguments
+
 let run config (tu : Ast.translation_unit) =
-  let tu, expansions = Expand.run tu in
+  let tu, expansions, arguments = Expand.run tu in
   let tu = { Ast.tu_members = Check_tu_env.merge_modules tu.tu_members } in
   let tu_env = Check_tu_env.build_tu_env tu.Ast.tu_members in
   let tu_diags =
@@ -304,4 +326,4 @@ let run config (tu : Ast.translation_unit) =
       (fun (tu_env, scope, sm) -> state_machine_in ~tu_env ~scope config sm)
       sms
   in
-  expansions @ tu_diags @ sm_diags
+  expansions @ conversions tu_env arguments @ tu_diags @ sm_diags

@@ -266,70 +266,110 @@ let is_type_displayable members tn = displayable (module_defs members) tn
 
 (* ── spec_loc validation ───────────────────────────────────────────── *)
 
-(* The path of [sl] names the file that holds the definition, if this
-   translation unit holds it. *)
-let check_path ~scope tu_env (sl : Ast.spec_loc) =
-  let defined = Option.is_some (resolve_symbol tu_env sl.name.data) in
-  let path = sl.path.data in
-  let source_file = sl.path.loc.file in
-  let source_base = Filename.basename source_file in
-  let declared_base = Filename.basename path in
-  if defined && source_base <> declared_base && declared_base <> "" then
-    [
-      error ~sm_name:scope sl.path.loc
-        (Fmt.str "location path '%s' does not match source file '%s'" path
-           source_base);
-    ]
-  else []
+(* The template that [qi] names among [members]. *)
+let rec template_loc members (qi : Ast.qual_ident) =
+  let find f =
+    List.find_map (fun ann -> f (Ast.unannotate ann).Ast.data) members
+  in
+  match qi with
+  | Ast.Unqualified id | Ast.Absolute id ->
+      find (function
+        | Ast.Def_module_template t when t.name.data = id.data ->
+            Some t.name.loc
+        | _ -> None)
+  | Ast.Qualified (q, id) ->
+      let inner = Ast.Unqualified id in
+      let rec modules = function
+        | Ast.Unqualified m | Ast.Absolute m -> [ m.Ast.data ]
+        | Ast.Qualified (q, m) -> modules q.data @ [ m.data ]
+      in
+      let rec go members = function
+        | [] -> template_loc members inner
+        | m :: rest ->
+            List.find_map
+              (fun ann ->
+                match (Ast.unannotate ann).Ast.data with
+                | Ast.Def_module d when d.name.data = m -> go d.members rest
+                | _ -> None)
+              members
+      in
+      go members (modules q.data)
 
-let rec check_spec_locs ~scope tu_env members =
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Spec_loc sl -> (
-          let name = Ast.string_of_qual_ident sl.name.data in
-          match sl.kind with
-          | Ast.Dictionary_type | Ast.Dictionary_constant ->
-              if not (def_is_dictionary name members) then
-                [
-                  error ~sm_name:scope sl.name.loc
-                    (Fmt.str
-                       "locate dictionary %s '%s' does not match a dictionary \
-                        definition"
-                       (if sl.kind = Ast.Dictionary_type then "type"
-                        else "constant")
-                       name);
-                ]
-              else check_path ~scope tu_env sl
-          | Ast.Type ->
-              if def_is_dictionary name members then
-                [
-                  error ~sm_name:scope sl.name.loc
-                    (Fmt.str
-                       "type '%s' is a dictionary type; use 'locate dictionary \
-                        type'"
-                       name);
-                ]
-              else check_path ~scope tu_env sl
-          | Ast.Constant ->
-              if def_is_dictionary name members then
-                [
-                  error ~sm_name:scope sl.name.loc
-                    (Fmt.str
-                       "constant '%s' is a dictionary constant; use 'locate \
-                        dictionary constant'"
-                       name);
-                ]
-              else check_path ~scope tu_env sl
-          | _ -> check_path ~scope tu_env sl)
-      | Ast.Def_module m ->
-          check_spec_locs
-            ~scope:(scope ^ "." ^ m.name.data)
-            (enter_module tu_env m.name.data)
-            m.members
-      | _ -> [])
-    members
+(* The path of [sl] names the file that holds the definition [def], if this
+   translation unit holds it, and the same path as the other specifiers of
+   [def], which [seen] records. *)
+let check_path ~scope ~seen def (sl : Ast.spec_loc) =
+  let path = sl.path.data in
+  let source_base = Filename.basename sl.path.loc.file in
+  let declared_base = Filename.basename path in
+  match def with
+  | None -> []
+  | Some (def : Ast.loc) -> (
+      let key = (sl.kind, def.file, def.line, def.col) in
+      match Hashtbl.find_opt seen key with
+      | Some first when first <> path ->
+          [
+            error ~sm_name:scope sl.path.loc
+              (Fmt.str "inconsistent location path '%s' (also located at '%s')"
+                 path first);
+          ]
+      | _ ->
+          Hashtbl.replace seen key path;
+          if source_base <> declared_base && declared_base <> "" then
+            [
+              error ~sm_name:scope sl.path.loc
+                (Fmt.str "location path '%s' does not match source file '%s'"
+                   path source_base);
+            ]
+          else [])
+
+let check_spec_loc ~scope ~seen ~root tu_env members (sl : Ast.spec_loc) =
+  let name = Ast.string_of_qual_ident sl.name.data in
+  let def =
+    match sl.kind with
+    | Ast.Template ->
+        let from = if Ast.is_absolute sl.name.data then root else members in
+        template_loc from sl.name.data
+    | _ -> Option.map snd (resolve_symbol tu_env sl.name.data)
+  in
+  let path () = check_path ~scope ~seen def sl in
+  let dictionary = def_is_dictionary name members in
+  let misuse fmt = [ error ~sm_name:scope sl.name.loc (Fmt.str fmt name) ] in
+  match sl.kind with
+  | (Ast.Dictionary_type | Ast.Dictionary_constant) when not dictionary ->
+      misuse
+        (if sl.kind = Ast.Dictionary_type then
+           "locate dictionary type '%s' does not match a dictionary definition"
+         else
+           "locate dictionary constant '%s' does not match a dictionary \
+            definition")
+  | Ast.Type when dictionary ->
+      misuse "type '%s' is a dictionary type; use 'locate dictionary type'"
+  | Ast.Constant when dictionary ->
+      misuse
+        "constant '%s' is a dictionary constant; use 'locate dictionary \
+         constant'"
+  | _ -> path ()
+
+(* Location specifiers in a template body resolve where the template is
+   defined. *)
+let check_spec_locs ~scope tu_env root =
+  let seen = Hashtbl.create 16 in
+  let rec go ~scope tu_env members =
+    List.concat_map
+      (fun ann ->
+        match (Ast.unannotate ann).Ast.data with
+        | Ast.Spec_loc sl -> check_spec_loc ~scope ~seen ~root tu_env members sl
+        | Ast.Def_module m ->
+            go
+              ~scope:(scope ^ "." ^ m.name.data)
+              (enter_module tu_env m.name.data)
+              m.members
+        | Ast.Def_module_template t -> go ~scope tu_env t.members
+        | _ -> [])
+      members
+  in
+  go ~scope tu_env root
 
 (* ── Shared validation helpers ────────────────────────────────────── *)
 

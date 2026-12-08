@@ -34,9 +34,13 @@ type def =
   | Struct_def of def_struct
   | Enum_def of def_enum
   | Template_def of def_module_template
+  | Interface_def of def_interface
+  | Component_def of def_component
+  | Instance_def of def_component_instance
+  | Topology_def of def_topology
   | Other
 
-type entry = { groups : group list; def : def }
+type entry = { groups : group list; def : def; loc : loc }
 
 (* The definitions of a scope, by name, and its nested scopes. *)
 type scope = { names : entry list SMap.t; subs : scope SMap.t }
@@ -51,7 +55,8 @@ let rec merge a b =
 
 let add (id : ident node) groups def s =
   let prev = Option.value ~default:[] (SMap.find_opt id.data s.names) in
-  { s with names = SMap.add id.data ({ groups; def } :: prev) s.names }
+  let e = { groups; def; loc = id.loc } in
+  { s with names = SMap.add id.data (e :: prev) s.names }
 
 let add_sub (id : ident node) sub s =
   let sub =
@@ -121,12 +126,14 @@ let rec module_scope members =
       match m.data with
       | Def_port p -> add p.name [ Port ] Other s
       | Def_component c ->
-          add c.name [ Component; Value; Type; State_machine ] Other s
+          add c.name
+            [ Component; Value; Type; State_machine ]
+            (Component_def c) s
           |> add_sub c.name (component_scope c)
-      | Def_component_instance i -> add i.name [ Instance ] Other s
-      | Def_topology t -> add t.name [ Instance ] Other s
+      | Def_component_instance i -> add i.name [ Instance ] (Instance_def i) s
+      | Def_topology t -> add t.name [ Instance ] (Topology_def t) s
       | Def_state_machine sm -> add_sm sm s
-      | Def_interface i -> add i.name [ Interface ] Other s
+      | Def_interface i -> add i.name [ Interface ] (Interface_def i) s
       | Def_module d ->
           add d.name all_groups Other s
           |> add_sub d.name (module_scope d.members)
@@ -587,14 +594,14 @@ let body full x : renamer =
 
 (* {2 Conversion of constant arguments} *)
 
-(* The names of [e] as absolute names, resolved at [path]. *)
-let absolute full path e =
-  expr
-    (fun _ g id ->
-      match resolve full path g id.data with
-      | Some (p, _) -> Path (p @ [ id.data ])
-      | None -> Keep)
-    [] e
+(* The renamer that makes each name absolute, resolved at [path]. *)
+let absolutely full path : renamer =
+ fun _ g id ->
+  match resolve full path g id.data with
+  | Some (p, _) -> Path (p @ [ id.data ])
+  | None -> Keep
+
+let absolute full path e = expr (absolutely full path) [] e
 
 let int_literal (e : expr node) =
   match e.data with Literal (Int s) -> int_of_string_opt s | _ -> None
@@ -637,7 +644,7 @@ let rec default_value full path (t : type_name node) =
           | None, (_, c, _) :: _ ->
               Some (node t.loc (abs_expr t.loc (inside @ [ c.data.name.data ])))
           | None, [] -> None)
-      | Some (_, (Alias _ | Template_def _ | Other)) | None -> None)
+      | Some _ | None -> None)
 
 and replicate full path (a : def_array) (v : expr node) =
   match int_literal a.size with
@@ -745,6 +752,262 @@ let check_args ~scope loc (t : def_module_template) args =
              ])
          t.params args)
 
+(* {2 Checks} *)
+
+let errorf = Check_env.errorf
+
+(* The errors of the members [ms] that may not appear in a template, or in the
+   member list of an expansion. *)
+let rec forbidden ~scope context ms =
+  List.concat_map
+    (fun (_, (m : module_member node), _) ->
+      let err fmt =
+        Fmt.kstr (fun msg -> [ errorf ~sm_name:scope m.loc "%s" msg ]) fmt
+      in
+      let inside =
+        match context with
+        | `Template -> "a module template"
+        | `Expansion -> "a module template expansion"
+      in
+      match (m.data, context) with
+      | Def_module d, _ -> forbidden ~scope context d.members
+      | Def_module_template _, `Template ->
+          err "module template definitions cannot be nested"
+      | Def_module_template _, `Expansion ->
+          err
+            "module template definitions cannot appear inside a template \
+             expansion"
+      | Spec_template_expand _, `Template ->
+          err "template expansion specifiers cannot appear inside %s" inside
+      | Spec_template_expand _, `Expansion ->
+          err "template expansions cannot be nested"
+      | Def_system _, _ ->
+          err "system definitions cannot appear inside %s" inside
+      | Def_topology { deployment = true; _ }, _ ->
+          err "deployment topology cannot appear inside %s" inside
+      | _ -> [])
+    ms
+
+(* The errors of the parameters of [t], defined in the module [at]. *)
+let check_params full ~scope ~at (t : def_module_template) =
+  let undefined what (q : qual_ident node) =
+    [
+      errorf ~sm_name:scope q.loc "undefined %s '%s'" what
+        (string_of_qual_ident q.data);
+    ]
+  in
+  List.concat_map
+    (fun (_, (p : template_param node), _) ->
+      match p.data with
+      | Constant_param { type_ = { data = Qual q; _ }; _ } -> (
+          match resolve_qi full at Type q.data with
+          | Some _ -> []
+          | None -> undefined "type" q)
+      | Instance_param { interface = q; _ } -> (
+          match resolve_qi full at Interface q.data with
+          | Some (_, { def = Interface_def _; _ }) -> []
+          | _ -> undefined "interface" q)
+      | Constant_param _ | Type_param _ -> [])
+    t.params
+
+let rec templates path ms =
+  List.concat_map
+    (fun (_, (m : module_member node), _) ->
+      match m.data with
+      | Def_module d -> templates (path @ [ d.name.data ]) d.members
+      | Def_module_template t -> [ (path, t) ]
+      | _ -> [])
+    ms
+
+let check_template full (at, (t : def_module_template)) =
+  let scope = scope_name at in
+  forbidden ~scope `Template t.members @ check_params full ~scope ~at t
+
+(* {3 Ports of interface instances} *)
+
+(* What an interface requires of a port: its kind, port type and size. *)
+type shape =
+  | General_port of general_port_kind * string list option * int option
+  | Special_port of special_port_kind * special_input_kind option
+
+type port = { name : string; shape : shape }
+
+let port_of full path : spec_port_instance -> port = function
+  | General g ->
+      let port_type (q : qual_ident node) =
+        match resolve_qi full path Port q.data with
+        | Some (p, _) -> p
+        | None -> List.map unnode (list_of_qual_ident q.data)
+      in
+      let size = match g.size with None -> Some 1 | Some e -> int_literal e in
+      {
+        name = g.name.data;
+        shape = General_port (g.kind, Option.map port_type g.port, size);
+      }
+  | Special s ->
+      { name = s.name.data; shape = Special_port (s.kind, s.input_kind) }
+
+let rec interface_ports full ~seen path (i : def_interface) =
+  List.concat_map
+    (fun (_, (m : interface_member node), _) ->
+      match m.data with
+      | Port_instance p -> [ port_of full path p ]
+      | Import q -> imported_ports full ~seen path q)
+    i.members
+
+and imported_ports full ~seen path (q : qual_ident node) =
+  match resolve_qi full path Interface q.data with
+  | Some (p, { def = Interface_def j; _ }) when not (List.mem p seen) ->
+      interface_ports full ~seen:(p :: seen) (parent p) j
+  | _ -> []
+
+let component_ports full path (c : def_component) =
+  List.concat_map
+    (fun (_, (m : component_member node), _) ->
+      match m.data with
+      | Spec_port_instance p -> [ port_of full path p ]
+      | Spec_import_interface q -> imported_ports full ~seen:[] path q
+      | _ -> [])
+    c.members
+
+(* The ports of the component instance or topology [p], with its definition
+   [e]. *)
+let rec instance_ports full ~seen (p, (e : entry)) =
+  let at = parent p in
+  match e.def with
+  | Instance_def i -> (
+      match resolve_qi full at Component i.component.data with
+      | Some (cp, { def = Component_def c; _ }) ->
+          Some (component_ports full cp c)
+      | _ -> None)
+  | Topology_def t when not (List.mem p seen) ->
+      let port (_, (m : topology_member node), _) =
+        match m.data with
+        | Port tp ->
+            let pid = tp.port.data in
+            Option.bind (resolve_qi full at Instance pid.component.data)
+              (fun r ->
+                Option.bind
+                  (instance_ports full ~seen:(p :: seen) r)
+                  (fun ps ->
+                    List.find_opt (fun (q : port) -> q.name = pid.port.data) ps))
+            |> Option.map (fun q -> { q with name = tp.name.data })
+        | _ -> None
+      in
+      Some (List.filter_map port t.members)
+  | _ -> None
+
+(* The errors of the argument [arg] of the instance parameter [name] of
+   interface [iface]. *)
+let check_instance_arg full ~scope ~at ~def_at name (iface : qual_ident node)
+    (arg : qual_ident node) =
+  match
+    ( resolve_qi full def_at Interface iface.data,
+      Option.bind
+        (resolve_qi full at Instance arg.data)
+        (instance_ports full ~seen:[]) )
+  with
+  | Some (ip, { def = Interface_def i; _ }), Some have ->
+      let problem (want : port) =
+        match List.find_opt (fun (h : port) -> h.name = want.name) have with
+        | None -> Some "is missing"
+        | Some h when h.shape <> want.shape ->
+            Some "does not match its definition in the interface"
+        | Some _ -> None
+      in
+      List.filter_map
+        (fun (want : port) ->
+          Option.map
+            (fun problem ->
+              errorf ~sm_name:scope arg.loc
+                "'%s' does not implement interface '%s' of template parameter \
+                 '%s': port '%s' %s"
+                (string_of_qual_ident arg.data)
+                (string_of_qual_ident iface.data)
+                name want.name problem)
+            (problem want))
+        (interface_ports full ~seen:[ ip ] (parent ip) i)
+  | _ -> []
+
+(* The errors of the ports that the members [ms] of an expansion use through
+   an instance parameter, which must be ports of its interface. *)
+let rec check_param_ports ~scope local params inner ms =
+  let endpoint (pid : port_instance_id node) =
+    match pid.data.component.data with
+    | Unqualified id when Option.is_none (resolve local inner Instance id.data)
+      -> (
+        match List.assoc_opt id.data params with
+        | Some ((iface : qual_ident node), ports)
+          when not
+                 (List.exists
+                    (fun (p : port) -> p.name = pid.data.port.data)
+                    ports) ->
+            [
+              errorf ~sm_name:scope pid.loc
+                "'%s' is not a port instance of interface '%s'"
+                pid.data.port.data
+                (string_of_qual_ident iface.data);
+            ]
+        | _ -> [])
+    | _ -> []
+  in
+  let topology_member (_, (m : topology_member node), _) =
+    match m.data with
+    | Connection_graph (Direct d) ->
+        List.concat_map
+          (fun (_, (c : connection node), _) ->
+            endpoint c.data.from_port @ endpoint c.data.to_port)
+          d.graph_connections
+    | Port p -> endpoint p.port
+    | _ -> []
+  in
+  List.concat_map
+    (fun (_, (m : module_member node), _) ->
+      match m.data with
+      | Def_module d ->
+          check_param_ports ~scope local params (inner @ [ d.name.data ])
+            d.members
+      | Def_topology t -> List.concat_map topology_member t.members
+      | _ -> [])
+    ms
+
+let param_group : template_param -> group = function
+  | Constant_param _ -> Value
+  | Instance_param _ -> Instance
+  | Type_param _ -> Type
+
+(* The errors of parameters that share a name in a name group, or with a
+   definition of the members of the expansion. *)
+let check_param_names ~scope local pairs =
+  let rec go seen = function
+    | [] -> []
+    | ((p : template_param node), (a : template_arg node)) :: rest ->
+        let g = param_group p.data and _, name = param_kind p.data in
+        let duplicate =
+          match List.assoc_opt (g, name.data) seen with
+          | Some (first : loc) ->
+              [
+                errorf ~sm_name:scope a.loc
+                  "duplicate template parameter '%s' (first bound at %s:%d:%d)"
+                  name.data first.file first.line first.col;
+              ]
+          | None -> []
+        in
+        let conflict =
+          match entry local g name.data with
+          | Some e ->
+              [
+                errorf ~sm_name:scope p.loc
+                  "template parameter '%s' conflicts with a definition in the \
+                   template body (at %s:%d:%d)"
+                  name.data e.loc.file e.loc.line e.loc.col;
+              ]
+          | None -> []
+        in
+        duplicate @ conflict @ go (((g, name.data), a.loc) :: seen) rest
+  in
+  go [] pairs
+
 (* {2 Walks} *)
 
 (* [members] with each expansion at the path [path] replaced by [f path node
@@ -767,45 +1030,112 @@ type pending = {
   members : module_member node annotated list;
 }
 
+type argument = {
+  scope : string;
+  name : string;
+  type_ : type_name node;
+  value : expr node;
+}
+
+(* The checks of an expansion [p] once the model [full] is known, and the
+   constant arguments that must convert to the types of their parameters. *)
+let check_expansion full p =
+  let scope = scope_name p.site in
+  let local = module_scope p.members in
+  let instance_params =
+    List.filter_map
+      (fun ((param : template_param node), (a : template_arg node)) ->
+        match (param.data, a.data) with
+        | Instance_param { name; interface }, Instance_arg _ ->
+            let ports =
+              match resolve_qi full p.template_at Interface interface.data with
+              | Some (ip, { def = Interface_def i; _ }) ->
+                  interface_ports full ~seen:[ ip ] (parent ip) i
+              | _ -> []
+            in
+            Some (name.data, (interface, ports))
+        | _ -> None)
+      p.pairs
+  in
+  let args =
+    List.concat_map
+      (fun ((param : template_param node), (a : template_arg node)) ->
+        match (param.data, a.data) with
+        | Instance_param { name; interface }, Instance_arg q ->
+            check_instance_arg full ~scope ~at:p.site ~def_at:p.template_at
+              name.data interface q
+        | _ -> [])
+      p.pairs
+  in
+  let arguments =
+    List.filter_map
+      (fun ((param : template_param node), (a : template_arg node)) ->
+        match (param.data, a.data) with
+        | Constant_param { name; type_ }, Constant_arg e ->
+            Some
+              {
+                scope;
+                name = name.data;
+                type_ = type_name (absolutely full p.template_at) [] type_;
+                value = absolute full p.site e;
+              }
+        | _ -> None)
+      p.pairs
+  in
+  ( check_param_names ~scope local p.pairs
+    @ args
+    @ check_param_ports ~scope local instance_params [] p.members,
+    arguments )
+
+(* The members that the expansion [e] at [path] stands for, before renaming;
+   [queue] records what to rename them with, and [report] its errors. *)
+let splice source queue report path (m : module_member node)
+    (e : spec_template_expand) =
+  let scope = scope_name path in
+  Option.iter (fun ms -> report (forbidden ~scope `Expansion ms)) e.members;
+  match resolve_qi source path Template e.template.data with
+  | Some (p, { def = Template_def t; _ }) -> (
+      match check_args ~scope m.loc t e.args with
+      | [] ->
+          let members = Option.value ~default:t.members e.members in
+          Queue.add
+            (Some
+               {
+                 site = path;
+                 template_at = parent p;
+                 pairs = List.map2 (fun (_, p, _) a -> (p, a)) t.params e.args;
+                 members;
+               })
+            queue;
+          members
+      | ds ->
+          Queue.add None queue;
+          report ds;
+          [])
+  | _ ->
+      Queue.add None queue;
+      report
+        [
+          errorf ~sm_name:scope e.template.loc "undefined template '%s'"
+            (string_of_qual_ident e.template.data);
+        ];
+      []
+
 let run (tu : translation_unit) =
   let source = module_scope tu.tu_members in
   let pending = Queue.create () and diags = ref [] in
-  let first path (m : module_member node) (e : spec_template_expand) =
-    let scope = scope_name path in
-    match resolve_qi source path Template e.template.data with
-    | Some (p, { def = Template_def t; _ }) -> (
-        match check_args ~scope m.loc t e.args with
-        | [] ->
-            let members = Option.value ~default:t.members e.members in
-            Queue.add
-              (Some
-                 {
-                   site = path;
-                   template_at = parent p;
-                   pairs = List.map2 (fun (_, p, _) a -> (p, a)) t.params e.args;
-                   members;
-                 })
-              pending;
-            members
-        | ds ->
-            Queue.add None pending;
-            diags := List.rev_append ds !diags;
-            [])
-    | _ ->
-        Queue.add None pending;
-        diags :=
-          Check_env.errorf ~sm_name:scope e.template.loc
-            "undefined template '%s'"
-            (string_of_qual_ident e.template.data)
-          :: !diags;
-        []
-  in
-  let spliced = walk first [] tu.tu_members in
+  let report ds = diags := List.rev_append ds !diags in
+  let spliced = walk (splice source pending report) [] tu.tu_members in
   let full = module_scope spliced in
+  report (List.concat_map (check_template full) (templates [] tu.tu_members));
+  let arguments = ref [] in
   let second _ _ _ =
     match Queue.take pending with
     | None -> []
     | Some p ->
+        let ds, args = check_expansion full p in
+        report ds;
+        arguments := List.rev_append args !arguments;
         let params =
           List.filter_map
             (fun (param, a) -> binding full ~def_at:p.template_at param a)
@@ -816,4 +1146,5 @@ let run (tu : translation_unit) =
         in
         members (body full x) [] p.members
   in
-  ({ tu_members = walk second [] tu.tu_members }, List.rev !diags)
+  let tu = { tu_members = walk second [] tu.tu_members } in
+  (tu, List.rev !diags, List.rev !arguments)
