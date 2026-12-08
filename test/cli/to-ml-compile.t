@@ -1,4 +1,4 @@
-Generated OCaml from state machines and topologies must compile and run correctly.
+The OCaml generated from state machines and topologies compiles and runs.
 
 Setup: compile helper using ocamlopt directly (avoids nested dune deadlock)
   $ compile() { local out; out=$(ocamlopt -w -23-32 sm.ml -o sm.exe 2>&1); local rc=$?; [ -n "$out" ] && printf '%s\n' "$out" | sed 's/Unbound module "\([^"]*\)"/Unbound module \1/g'; return $rc; }

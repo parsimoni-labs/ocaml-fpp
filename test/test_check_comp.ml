@@ -6,7 +6,7 @@
 
 open Test_helpers
 
-(* ── Pass cases ──────────────────────────────────────────────────────── *)
+(* {1 Pass cases} *)
 
 let test_passive_component () = expect_no_errors {| passive component C { } |}
 
@@ -30,7 +30,7 @@ let test_passive_with_members () =
     }
   |}
 
-(* ── Async input requirement ─────────────────────────────────────────── *)
+(* {1 Async input requirement} *)
 
 let test_active_requires_async () =
   expect_error ~substr:"must have at least one async input"
@@ -40,7 +40,7 @@ let test_queued_requires_async () =
   expect_error ~substr:"must have at least one async input"
     {| queued component C { } |}
 
-(* ── Passive restrictions ────────────────────────────────────────────── *)
+(* {1 Passive restrictions} *)
 
 let test_async_port_in_passive () =
   expect_error ~substr:"not allowed in passive"
@@ -67,7 +67,7 @@ let test_async_command_in_passive () =
     }
   |}
 
-(* ── Command spec checks ────────────────────────────────────────────── *)
+(* {1 Command spec checks} *)
 
 let test_command_negative_opcode () =
   expect_error ~substr:"non-negative"
@@ -79,7 +79,7 @@ let test_command_negative_opcode () =
     }
   |}
 
-(* ── Event spec checks ──────────────────────────────────────────────── *)
+(* {1 Event spec checks} *)
 
 let test_event_format_mismatch () =
   expect_error ~substr:"format string"
@@ -185,7 +185,7 @@ let test_container_priority () =
   expect_error ~substr:"container priority must be non-negative"
     {| passive component C { product container K default priority -1 } |}
 
-(* ── Undefined type in component ─────────────────────────────────────── *)
+(* {1 Undefined type in component} *)
 
 let test_undefined_type () =
   expect_error ~substr:"undefined type"
@@ -195,7 +195,7 @@ let test_undefined_type () =
     }
   |}
 
-(* ── Duplicate ID detection ──────────────────────────────────────────── *)
+(* {1 Duplicate ID detection} *)
 
 let test_duplicate_command_opcode () =
   expect_error ~substr:"duplicate command opcode"
@@ -246,7 +246,7 @@ let test_duplicate_param_command_name () =
     }
   |}
 
-(* ── Data product ports (checked against fpp-check) ─────────────────── *)
+(* {1 Data product ports (checked against fpp-check)} *)
 
 let test_product_get_no_request () =
   expect_no_errors
@@ -274,7 +274,7 @@ let test_product_request_needs_recv () =
     passive component C { product request port productRequestOut }
   |}
 
-(* ── Ports that dictionary specifiers need (checked against fpp-check) ── *)
+(* {1 Ports that dictionary specifiers need (checked against fpp-check)} *)
 
 let fw =
   {|
@@ -366,7 +366,7 @@ let test_all_ports () =
   |}
     )
 
-(* ── Interface imports ─────────────────────────────────────────────── *)
+(* {1 Interface imports} *)
 
 let test_import_undefined_interface () =
   expect_error ~substr:"undefined interface 'Fw.Nope'"

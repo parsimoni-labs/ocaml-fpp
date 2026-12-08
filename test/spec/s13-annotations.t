@@ -1,7 +1,7 @@
-FPP Spec §13 — Comments and Annotations
-========================================
+FPP specification, section 13: Comments and Annotations
+=======================================================
 
-§13.1 Pre-annotations
+Section 13.1 Pre-annotations
 
   $ cat > t.fpp <<EOF
   > @ This is a documentation comment
@@ -10,7 +10,7 @@ FPP Spec §13 — Comments and Annotations
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§13.1 Multi-line pre-annotations
+Section 13.1 Multi-line pre-annotations
 
   $ cat > t.fpp <<EOF
   > @ Line one
@@ -21,7 +21,7 @@ FPP Spec §13 — Comments and Annotations
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§13.2 Post-annotations
+Section 13.2 Post-annotations
 
   $ cat > t.fpp <<EOF
   > constant x = 42 @< This is a post-annotation
@@ -34,7 +34,7 @@ FPP Spec §13 — Comments and Annotations
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§13.3 Mixed pre and post annotations
+Section 13.3 Mixed pre and post annotations
 
   $ cat > t.fpp <<EOF
   > @ A struct with mixed annotations
@@ -50,7 +50,7 @@ FPP Spec §13 — Comments and Annotations
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§13.4 Annotations on enum constants
+Section 13.4 Annotations on enum constants
 
   $ cat > t.fpp <<EOF
   > @ Status codes for the system
@@ -64,7 +64,7 @@ FPP Spec §13 — Comments and Annotations
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§13.5 Annotations on component members
+Section 13.5 Annotations on component members
 
   $ cat > t.fpp <<EOF
   > @ A sensor component
@@ -78,7 +78,7 @@ FPP Spec §13 — Comments and Annotations
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§13.6 Custom annotations (ofpp extensions)
+Section 13.6 Custom annotations (ofpp extensions)
 
   $ cat > t.fpp <<EOF
   > @ ocaml.type Macaddr.t

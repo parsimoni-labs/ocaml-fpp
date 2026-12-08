@@ -1,17 +1,14 @@
-(** Tests for {!Check_tu}: translation unit orchestrator.
-
-    Verifies the top-level check pipeline that coordinates redefinition, symbol,
-    definition, component, and topology checks. These tests exercise
-    cross-module interactions that span multiple check phases. *)
+(** Tests for {!Check_tu}: the checks of a whole translation unit, on models
+    that need several of them at once. *)
 
 open Test_helpers
 
-(* ── Empty and minimal TUs ───────────────────────────────────────────── *)
+(* {1 Empty and minimal TUs} *)
 
 let test_empty_tu () = expect_no_errors ""
 let test_single_constant () = expect_no_errors {| constant a = 1 |}
 
-(* ── Module scoping ──────────────────────────────────────────────────── *)
+(* {1 Module scoping} *)
 
 let test_module_wrapping () =
   expect_no_errors
@@ -35,7 +32,7 @@ let test_nested_modules () =
     }
   |}
 
-(* ── Cross-phase interactions ────────────────────────────────────────── *)
+(* {1 Cross-phase interactions} *)
 
 let test_redef_and_usage () =
   expect_error ~substr:"redefinition of symbol"
@@ -58,7 +55,7 @@ let test_constant_used_in_enum () =
     enum E { X = $base, Y = $base + 1 }
   |}
 
-(* ── Full translation unit ───────────────────────────────────────────── *)
+(* {1 Full translation unit} *)
 
 let test_component_and_instance () =
   expect_no_errors

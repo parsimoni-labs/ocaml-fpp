@@ -1,14 +1,14 @@
-FPP Spec §14 — Translation Units
-=================================
+FPP specification, section 14: Translation Units
+================================================
 
-§14.1 Empty translation unit
+Section 14.1 Empty translation unit
 
   $ cat > t.fpp <<EOF
   > EOF
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§14.2 Translation unit with top-level members
+Section 14.2 Translation unit with top-level members
 
   $ cat > t.fpp <<EOF
   > constant A = 1
@@ -32,7 +32,7 @@ FPP Spec §14 — Translation Units
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§14.3 Multiple files (multi-file check)
+Section 14.3 Multiple files (multi-file check)
 
   $ cat > a.fpp <<EOF
   > passive component A { }

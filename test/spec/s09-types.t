@@ -1,7 +1,7 @@
-FPP Spec §9 — Type Names
-========================
+FPP specification, section 9: Type Names
+========================================
 
-§9.1 Primitive integer types
+Section 9.1 Primitive integer types
 
   $ cat > t.fpp <<EOF
   > struct Ints {
@@ -12,7 +12,7 @@ FPP Spec §9 — Type Names
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§9.2 Primitive float types
+Section 9.2 Primitive float types
 
   $ cat > t.fpp <<EOF
   > struct Floats { x: F32, y: F64 }
@@ -20,7 +20,7 @@ FPP Spec §9 — Type Names
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§9.3 Bool type
+Section 9.3 Bool type
 
   $ cat > t.fpp <<EOF
   > struct Flags { enabled: bool, \$on: bool }
@@ -28,7 +28,7 @@ FPP Spec §9 — Type Names
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§9.4 String type — bare and with size
+Section 9.4 String type: bare and with size
 
   $ cat > t.fpp <<EOF
   > struct Strings {
@@ -42,7 +42,7 @@ FPP Spec §9 — Type Names
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§9.5 Qualified type names
+Section 9.5 Qualified type names
 
   $ cat > t.fpp <<EOF
   > module Types {

@@ -1,5 +1,5 @@
-FPP Spec §5.14 — Topology Definitions
-======================================
+FPP specification, section 5.14: Topology Definitions
+=====================================================
 
 Empty topology
 
@@ -9,7 +9,7 @@ Empty topology
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.14 Component instance specifiers (§7.2)
+Section 5.14 Component instance specifiers (Section 7.2)
 
   $ cat > t.fpp <<EOF
   > passive component A { }
@@ -27,7 +27,7 @@ Empty topology
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.14 Direct connection graph (§7.3)
+Section 5.14 Direct connection graph (Section 7.3)
 
   $ cat > t.fpp <<EOF
   > passive component Src { output port p1: serial }
@@ -49,7 +49,7 @@ Empty topology
   ✗ 1/1 file failed
   [1]
 
-§5.14 Indexed connections
+Section 5.14 Indexed connections
 
   $ cat > t.fpp <<EOF
   > passive component Src { output port p1: [4] serial }
@@ -70,7 +70,7 @@ Empty topology
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.14 Unmatched connections
+Section 5.14 Unmatched connections
 
   $ cat > t.fpp <<EOF
   > port Ping
@@ -92,7 +92,7 @@ Empty topology
   ! t.fpp:11:12: warning in SM '<tu>.T': port 'a.pingIn' is not connected
   ✓ t.fpp
 
-§5.14 Topology import — from spec §7.12 example
+Section 5.14 Topology import: from spec Section 7.12 example
 
   $ cat > t.fpp <<EOF
   > passive component CompA {
@@ -134,7 +134,7 @@ Empty topology
   +---+-------------+--------+------------------------------+
   ✓ t.fpp
 
-§5.14 Pattern graph — command connections (§7.3)
+Section 5.14 Pattern graph: command connections (Section 7.3)
 
   $ cat > t.fpp <<EOF
   > module Fw {
@@ -180,7 +180,7 @@ Empty topology
   +---+-------------+--------+------------------------------------------------+
   ✓ t.fpp
 
-§5.14 Pattern graph — event connections (§7.3)
+Section 5.14 Pattern graph: event connections (Section 7.3)
 
   $ cat > t.fpp <<EOF
   > module Fw { port Log; port LogText; port Time }
@@ -212,7 +212,7 @@ Empty topology
   +---+-------------+--------+---------------------------------------------+
   ✓ t.fpp
 
-§5.14 Pattern graph — health connections (§7.3)
+Section 5.14 Pattern graph: health connections (Section 7.3)
 
   $ cat > t.fpp <<EOF
   > module Svc { port Ping }
@@ -235,7 +235,7 @@ Empty topology
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.14 Pattern graph — param connections (§7.3)
+Section 5.14 Pattern graph: param connections (Section 7.3)
 
   $ cat > t.fpp <<EOF
   > module Fw {
@@ -279,7 +279,7 @@ Empty topology
   ✗ 1/1 file failed
   [1]
 
-§5.14 Pattern graph — telemetry connections (§7.3)
+Section 5.14 Pattern graph: telemetry connections (Section 7.3)
 
   $ cat > t.fpp <<EOF
   > module Fw { port Tlm; port Time }
@@ -309,7 +309,7 @@ Empty topology
   +---+-------------+--------+----------------------------------------+
   ✓ t.fpp
 
-§5.14 Pattern graph — text event connections (§7.3)
+Section 5.14 Pattern graph: text event connections (Section 7.3)
 
   $ cat > t.fpp <<EOF
   > module Fw { port LogText }
@@ -332,7 +332,7 @@ Empty topology
   ! t.fpp:13:12: warning in SM '<tu>.T': port 'sensor.cmdIn' is not connected
   ✓ t.fpp
 
-§5.14 Pattern graph — time connections (§7.3)
+Section 5.14 Pattern graph: time connections (Section 7.3)
 
   $ cat > t.fpp <<EOF
   > module Fw { port Time }
@@ -364,7 +364,7 @@ Empty topology
   ✗ 1/1 file failed
   [1]
 
-§5.14 Pattern graph with explicit target list (§7.3)
+Section 5.14 Pattern graph with explicit target list (Section 7.3)
 
   $ cat > t.fpp <<EOF
   > module Fw { port Time }
@@ -404,7 +404,7 @@ Empty topology
   ✗ 1/1 file failed
   [1]
 
-§5.14 CDH topology — from spec Example 1 (abbreviated)
+Section 5.14 CDH topology: from spec Example 1 (abbreviated)
 
   $ cat > t.fpp <<EOF
   > module Fw {
@@ -487,7 +487,7 @@ Empty topology
   ✗ 1/1 file failed
   [1]
 
-§5.14 Topology import — from spec Example 2
+Section 5.14 Topology import: from spec Example 2
 
   $ cat > t.fpp <<EOF
   > passive component A { }
@@ -500,7 +500,7 @@ Empty topology
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.14 Telemetry packet sets — from spec §7.15 example
+Section 5.14 Telemetry packet sets: from spec Section 7.15 example
 
   $ cat > t.fpp <<EOF
   > module Fw { port Tlm; port Time }
@@ -564,7 +564,7 @@ Empty topology
   +---+-------------+--------+-------------------------------------------------+
   ✓ t.fpp
 
-§5.14 Telemetry packet — group is required, id is optional
+Section 5.14 Telemetry packet: group is required, id is optional
 
   $ cat > t.fpp <<EOF
   > module Fw { port Tlm; port Time }
@@ -592,7 +592,7 @@ Empty topology
   +---+-------------+--------+-----------------------------------+
   ✓ t.fpp
 
-§5.14 Instance param overrides — native FPP per-topology configuration
+Section 5.14 Instance param overrides: native FPP per-topology configuration
 
   $ cat > t.fpp <<'EOF'
   > port BlockConnect(name: string)
@@ -619,7 +619,7 @@ Empty topology
   ✓ t.fpp
 
 
-§5.14 Instance param overrides — multiple params with mixed types
+Section 5.14 Instance param overrides: multiple params with mixed types
 
   $ cat > t.fpp <<'EOF'
   > port NetConnect(ipv4Only: bool, ipv6Only: bool, _0: string)
@@ -637,7 +637,7 @@ Empty topology
   ! t.fpp:7:12: warning in SM '<tu>.T': port 'net.connect' is not connected
   ✓ t.fpp
 
-§5.14 Telemetry packet — missing group is a syntax error
+Section 5.14 Telemetry packet: missing group is a syntax error
 
   $ cat > t.fpp <<EOF
   > module Fw { port Tlm; port Time }

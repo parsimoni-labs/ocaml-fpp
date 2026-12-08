@@ -6,7 +6,7 @@
 
 open Test_helpers
 
-(* ── Location specifiers ─────────────────────────────────────────────── *)
+(* {1 Location specifiers} *)
 
 (* The path of a system location specifier names the file of the system, as
    the specifier resolves it. *)
@@ -174,14 +174,14 @@ let test_locate_dictionary () =
     {|locate constant c at "a.fpp"
       locate constant c at "b.fpp"|}
 
-(* ── Array pass cases ────────────────────────────────────────────────── *)
+(* {1 Array pass cases} *)
 
 let test_array_valid () = expect_no_errors {| array A = [3] U32 |}
 
 let test_array_with_default () =
   expect_no_errors {| array A = [3] U32 default [ 1, 2, 3 ] |}
 
-(* ── Array fail cases ────────────────────────────────────────────────── *)
+(* {1 Array fail cases} *)
 
 let test_array_negative_size () =
   expect_error ~substr:"must be positive" {| array A = [-1] U32 |}
@@ -204,7 +204,7 @@ let test_array_string_default () =
   expect_error ~substr:"must be an array expression, got string"
     {| array A = [3] U32 default "hello" |}
 
-(* ── Dictionary definitions ────────────────────────────────────────── *)
+(* {1 Dictionary definitions} *)
 
 let test_dictionary_in_component () =
   expect_error ~substr:"aliases a non-displayable type"
@@ -255,7 +255,7 @@ let test_dictionary_displayable () =
     dictionary constant d = "a"
   |}
 
-(* ── Enum pass cases ─────────────────────────────────────────────────── *)
+(* {1 Enum pass cases} *)
 
 let test_enum_valid () = expect_no_errors {| enum E { A, B, C } |}
 
@@ -265,7 +265,7 @@ let test_enum_with_default () =
 let test_enum_explicit_values () =
   expect_no_errors {| enum E { X = 0, Y = 1, Z = 2 } |}
 
-(* ── Enum fail cases ─────────────────────────────────────────────────── *)
+(* {1 Enum fail cases} *)
 
 (* The constants of an enum all have a value or none does, whichever comes
    first, and fpp-check reports the enum once. *)
@@ -342,7 +342,7 @@ let test_enum_default_constant () =
 let test_enum_no_constants () =
   expect_error ~substr:"has no constants" {| enum E { } |}
 
-(* ── Struct pass cases ───────────────────────────────────────────────── *)
+(* {1 Struct pass cases} *)
 
 let test_struct_valid () = expect_no_errors {| struct S { x: U32, y: F64 } |}
 
@@ -352,7 +352,7 @@ let test_struct_with_default () =
     struct S { x: U32, y: U32 } default { x = 1, y = 2 }
   |}
 
-(* ── Struct fail cases ───────────────────────────────────────────────── *)
+(* {1 Struct fail cases} *)
 
 (* The default replacement field converts any argument. *)
 let test_struct_format_default () =
@@ -369,14 +369,14 @@ let test_struct_unknown_default_member () =
     struct S { x: U32 } default { z = 5 }
   |}
 
-(* ── Type alias cases ────────────────────────────────────────────────── *)
+(* {1 Type alias cases} *)
 
 let test_type_alias_valid () = expect_no_errors {| type T = U32 |}
 
 let test_string_negative_size () =
   expect_error ~substr:"non-negative" {| array A = [3] string size -1 |}
 
-(* ── Constant pass cases ─────────────────────────────────────────────── *)
+(* {1 Constant pass cases} *)
 
 let test_constant_arithmetic () =
   expect_no_errors
@@ -388,7 +388,7 @@ let test_constant_arithmetic () =
 
 let test_constant_hex () = expect_no_errors {| constant a = 0xFF |}
 
-(* ── Constant fail cases ─────────────────────────────────────────────── *)
+(* {1 Constant fail cases} *)
 
 let test_constant_undefined_ref () =
   expect_error ~substr:"undefined" {| constant b = a |}

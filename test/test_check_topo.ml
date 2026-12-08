@@ -6,7 +6,7 @@
 
 open Test_helpers
 
-(* ── Instance pass cases ─────────────────────────────────────────────── *)
+(* {1 Instance pass cases} *)
 
 let test_passive_instance () =
   expect_no_errors
@@ -23,7 +23,7 @@ let test_topology_with_instance () =
     topology T { instance c }
   |}
 
-(* ── Instance property requirements ──────────────────────────────────── *)
+(* {1 Instance property requirements} *)
 
 let test_undefined_component () =
   expect_error ~substr:"undefined component"
@@ -69,7 +69,7 @@ let test_passive_cannot_have_priority () =
       priority 3
   |}
 
-(* ── Base ID validation ──────────────────────────────────────────────── *)
+(* {1 Base ID validation} *)
 
 let test_negative_base_id () =
   expect_error ~substr:"negative base ID"
@@ -99,7 +99,7 @@ let test_id_range_largest_id () =
   expect_error ~substr:"conflicts with 'c1'" (instances 0x110);
   expect_no_errors (instances 0x111)
 
-(* ── Topology duplicate detection ────────────────────────────────────── *)
+(* {1 Topology duplicate detection} *)
 
 let test_duplicate_instance_in_topology () =
   expect_error ~substr:"duplicate instance"
@@ -130,7 +130,7 @@ let test_undefined_topology_import () =
     }
   |}
 
-(* ── Special ports and pattern sources (checked against fpp-check) ───── *)
+(* {1 Special ports and pattern sources (checked against fpp-check)} *)
 
 let test_special_port_connection () =
   expect_no_errors
@@ -283,7 +283,7 @@ let test_command_source_inputs_connected () =
     }
   |}
 
-(* ── Expansion ────────────────────────────────────────────────────── *)
+(* {1 Expansion} *)
 
 let component =
   {|
@@ -502,7 +502,7 @@ let undefined_in_packets ~channel ~omit () =
     [ "undefined component instance 'u'" ]
     (List.map (fun (d : Fpp.Check.diagnostic) -> d.msg) about_u)
 
-(* ── Port numbering (expected numbers from fpp-to-layout) ─────────────── *)
+(* {1 Port numbering (expected numbers from fpp-to-layout)} *)
 
 let numbered src =
   List.concat_map
@@ -654,7 +654,7 @@ let test_numbering_matched () =
       "T Ping t3.pingOut[0] -> monitor.pingIn[1]";
     ]
 
-(* ── Message queues ─────────────────────────────────────────────────── *)
+(* {1 Message queues} *)
 
 let test_queues () =
   let src =

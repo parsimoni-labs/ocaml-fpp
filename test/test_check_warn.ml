@@ -5,7 +5,7 @@
 
 open Test_helpers
 
-(* ── Signal coverage ────────────────────────────────────────────────── *)
+(* {1 Signal coverage} *)
 
 let test_signal_coverage_gap () =
   expect_warning ~substr:"signal 's2' not handled in state 'S'"
@@ -55,7 +55,7 @@ let test_signal_coverage_no_signals () =
     }
   |}
 
-(* ── Liveness ───────────────────────────────────────────────────────── *)
+(* {1 Liveness} *)
 
 let test_liveness_cycle_no_exit () =
   expect_warning ~substr:"form a cycle with no exit"
@@ -145,7 +145,7 @@ let test_liveness_single_state () =
     }
   |}
 
-(* ── Unused declarations ────────────────────────────────────────────── *)
+(* {1 Unused declarations} *)
 
 let test_unused_action () =
   expect_warning ~substr:"unused action 'a'"
@@ -207,7 +207,7 @@ let test_action_used_in_entry () =
     }
   |}
 
-(* ── Transition shadowing ───────────────────────────────────────────── *)
+(* {1 Transition shadowing} *)
 
 let test_shadow_child_overrides_parent () =
   expect_warning ~substr:"shadows parent handler for signal 's'"
@@ -255,7 +255,7 @@ let test_shadow_grandchild () =
     }
   |}
 
-(* ── Deadlock detection ─────────────────────────────────────────────── *)
+(* {1 Deadlock detection} *)
 
 let test_deadlock_sink_state () =
   expect_warning ~substr:"no outgoing transitions (potential deadlock)"
@@ -291,7 +291,7 @@ let test_deadlock_no_signals () =
     }
   |}
 
-(* ── Unconnected ports: rate group scheduling ─────────────────────── *)
+(* {1 Unconnected ports: rate group scheduling} *)
 
 let test_unconnected_unscheduled_active () =
   expect_warning ~substr:"port 'sensor.schedIn' is not connected"
@@ -368,7 +368,7 @@ let test_unconnected_ports () =
     }
   |}))
 
-(* ── Warning spec ──────────────────────────────────────────────────── *)
+(* {1 Warning spec} *)
 
 let test_parse_spec_all () =
   match Fpp.Check.parse_spec "all" with
@@ -489,7 +489,7 @@ let test_config_only_deadlock () =
           (Fpp.Check.string_of_analysis a))
     Fpp.Check.all_analyses
 
-(* ── Suite ──────────────────────────────────────────────────────────── *)
+(* {1 Suite} *)
 
 let suite =
   ( "check_warn",

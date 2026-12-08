@@ -1,20 +1,7 @@
-(** Tests for {!Fpp.Gen_ml}: FPP to OCaml code generation.
+(** Tests for {!Fpp.Gen_ml}: each test compares the OCaml generated from an FPP
+    model with the exact expected text. *)
 
-    Each test shows the exact generated OCaml for a given FPP input. The tests
-    serve as living documentation of the codegen: if the output changes, the
-    diff tells you exactly what happened.
-
-    {b State machine features}: simple transitions, typed signals,
-    actions/guards, choices, nested states, entry/exit actions, do-actions,
-    typed actions/guards, choice chains, inherited transitions, type definitions
-    (enums, structs, arrays), catch-all patterns, external (bodyless) state
-    machines.
-
-    {b Topology features}: topologies, typed ports, functor application, default
-    functor convention, topology import, ocaml.type annotations, passive
-    components, bound leaf instances. *)
-
-(* ── Helpers ─────────────────────────────────────────────────────── *)
+(* {1 Helpers} *)
 
 let parse s =
   match Fpp.parse_string s with
@@ -66,7 +53,7 @@ let check_output ~msg actual expected =
     (strip_trailing_ws (String.trim expected))
     (strip_trailing_ws (String.trim actual))
 
-(* ── State machines: basic ───────────────────────────────────────── *)
+(* {1 State machines: basic} *)
 
 let test_simple_sm () =
   check_output ~msg:"two states, one signal"
@@ -308,7 +295,7 @@ end = struct
     { state = State Closed; ctx }
 end|}
 
-(* ── State machines: entry/exit, do, typed, inherited ────────────── *)
+(* {1 State machines: entry/exit, do, typed, inherited} *)
 
 let test_entry_exit_actions () =
   check_output ~msg:"entry/exit hooks in step"
@@ -589,7 +576,7 @@ end = struct
     { state = State Counting }
 end|}
 
-(* ── State machines: type definitions ────────────────────────────── *)
+(* {1 State machines: type definitions} *)
 
 let test_enum_type () =
   check_output ~msg:"enum inside state machine"
@@ -720,7 +707,7 @@ end = struct
     { state = State S }
 end|}
 
-(* ── State machines: edge cases ──────────────────────────────────── *)
+(* {1 State machines: edge cases} *)
 
 let test_external_sm () =
   check_output ~msg:"bodyless state machine produces nothing"
@@ -796,7 +783,7 @@ let test_unchecked_sm () =
     }
   |}
 
-(* ── Topology: default (unannotated) mode ────────────────────────── *)
+(* {1 Topology: default (unannotated) mode} *)
 
 let test_simple_topology () =
   check_output ~msg:"passive components, functor application"
@@ -846,7 +833,7 @@ let main = lazy (
   let* consumer = Consumer.in_ () in
   Producer.connect consumer)|}
 
-(* ── Topology: functor-application ────────────────────────────────── *)
+(* {1 Topology: functor-application} *)
 
 let test_annotated_topology () =
   check_output ~msg:"functor apps, auto-inferred connect args, Lwt"
@@ -1008,7 +995,7 @@ let c = lazy (
   let* http = Http.static () in
   Kv.connect http)|}
 
-(* ── Module type generation ──────────────────────────────────────── *)
+(* {1 Module type generation} *)
 
 let test_external_types () =
   check_output ~msg:"ocaml.type maps FPP types to OCaml"
@@ -1044,7 +1031,7 @@ let c = lazy (
   let* net = Net.write () in
   Eth.write net)|}
 
-(* ── Bound leaf instances ────────────────────────────────────────── *)
+(* {1 Bound leaf instances} *)
 
 let test_bound_leaf_instance () =
   check_output ~msg:"qualified leaf emits alias, auto-inits in connect"
@@ -1147,7 +1134,7 @@ let w = lazy (
   let* kv = Kv.get () in
   Srv.connect kv)|}
 
-(* ── Topology: multiple named connection groups ──────────────────── *)
+(* {1 Topology: multiple named connection groups} *)
 
 let test_multi_group () =
   check_output ~msg:"backward deps merge groups into one function"
@@ -1182,7 +1169,7 @@ let connect = lazy (
   let* b = B.in_ c in
   A.connect b)|}
 
-(* ── Topology: empty ──────────────────────────────────────────────── *)
+(* {1 Topology: empty} *)
 
 let test_empty_topology () =
   check_output ~msg:"empty topology emits no output"
@@ -1191,7 +1178,7 @@ let test_empty_topology () =
     } |})
     {||}
 
-(* ── Bound non-leaf instances ─────────────────────────────────────── *)
+(* {1 Bound non-leaf instances} *)
 
 let test_bound_nonleaf () =
   check_output ~msg:"qualified leaf gets alias, top-level lazy with deps"
@@ -1225,7 +1212,7 @@ let w = lazy (
   let* stack = Stack.provide () in
   Srv.connect stack)|}
 
-(* ── Topology: custom group name ──────────────────────────────────── *)
+(* {1 Topology: custom group name} *)
 
 let test_custom_group_name () =
   check_output ~msg:"group name propagates to val and calls"
@@ -1251,7 +1238,7 @@ let connect_device = lazy (
   let* logger = Logger.data_in () in
   Sensor.connect logger)|}
 
-(* ── Topology: runtime component convention ───────────────────────── *)
+(* {1 Topology: runtime component convention} *)
 
 let test_runtime () =
   check_output ~msg:"runtime labelled args inject thunk calls"
@@ -1333,7 +1320,7 @@ let connect = lazy (
   let* tcp = Tcp.connect ~ipv4_only:(runtime__ipv4_only ()) ~ipv6_only:(runtime__ipv6_only ()) in
   Stack.connect udp tcp)|}
 
-(* ── Topology .mli: import interface ─────────────────────────────── *)
+(* {1 Topology .mli: import interface} *)
 
 let test_mli_sig_path () =
   check_output ~msg:"import derives module type constraint in .mli"
@@ -1382,7 +1369,7 @@ module App : sig end
 val start : unit Lwt.t Lazy.t
 (** [start] starts the instances of its connection group when forced. *)|}
 
-(* ── Topology .mli: typed ports ──────────────────────────────────── *)
+(* {1 Topology .mli: typed ports} *)
 
 let test_mli_typed_ports () =
   check_output ~msg:"typed input ports appear as val in .mli"
@@ -1421,7 +1408,7 @@ end
 val connect : Eth.t Lwt.t Lazy.t
 (** [connect] starts the instances of its connection group when forced. *)|}
 
-(* ── Topology .mli: import + typed ports ──────────────────────────── *)
+(* {1 Topology .mli: import + typed ports} *)
 
 let test_mli_typed_port_sig () =
   check_output
@@ -1476,7 +1463,7 @@ val connect : Eth.t Lwt.t Lazy.t
 val start : unit Lwt.t Lazy.t
 (** [start] starts the instances of its connection group when forced. *)|}
 
-(* ── Topology .mli: import interface ──────────────────────────────── *)
+(* {1 Topology .mli: import interface} *)
 
 let test_mli_import_sig_path () =
   check_output
@@ -1529,35 +1516,35 @@ module App : sig end
 val start : unit Lwt.t Lazy.t
 (** [start] starts the instances of its connection group when forced. *)|}
 
-(* ── Suite ───────────────────────────────────────────────────────── *)
+(* {1 Suite} *)
 
 let suite =
   ( "gen_ml",
     [
-      (* State machines — basic *)
+      (* State machines: basic *)
       Alcotest.test_case "simple_sm" `Quick test_simple_sm;
       Alcotest.test_case "typed_signal" `Quick test_typed_signal;
       Alcotest.test_case "guard_choice" `Quick test_guard_choice;
       Alcotest.test_case "nested_state" `Quick test_nested_state;
       Alcotest.test_case "door" `Quick test_door;
-      (* State machines — entry/exit, do, typed, inherited *)
+      (* State machines: entry/exit, do, typed, inherited *)
       Alcotest.test_case "entry_exit_actions" `Quick test_entry_exit_actions;
       Alcotest.test_case "do_action" `Quick test_do_action;
       Alcotest.test_case "typed_action_guard" `Quick test_typed_action_guard;
       Alcotest.test_case "choice_chain" `Quick test_choice_chain;
       Alcotest.test_case "inherited_transition" `Quick test_inherited_transition;
-      (* State machines — type definitions *)
+      (* State machines: type definitions *)
       Alcotest.test_case "enum_type" `Quick test_enum_type;
       Alcotest.test_case "struct_type" `Quick test_struct_type;
       Alcotest.test_case "array_type" `Quick test_array_type;
-      (* State machines — edge cases *)
+      (* State machines: edge cases *)
       Alcotest.test_case "external_sm" `Quick test_external_sm;
       Alcotest.test_case "catchall_pattern" `Quick test_catchall_pattern;
       Alcotest.test_case "unchecked_sm" `Quick test_unchecked_sm;
-      (* Topology — basic *)
+      (* Topology: basic *)
       Alcotest.test_case "simple_topology" `Quick test_simple_topology;
       Alcotest.test_case "typed_port_topology" `Quick test_typed_port_topology;
-      (* Topology — functor application *)
+      (* Topology: functor application *)
       Alcotest.test_case "annotated_topology" `Quick test_annotated_topology;
       Alcotest.test_case "annotated_default_functor" `Quick
         test_annotated_default_functor;
@@ -1565,25 +1552,25 @@ let suite =
         test_module_nested_default_functor;
       Alcotest.test_case "topology_import" `Quick test_topology_import;
       Alcotest.test_case "passive_in_annotated" `Quick test_passive_in_annotated;
-      (* Topology — bound leaf instances *)
+      (* Topology: bound leaf instances *)
       Alcotest.test_case "bound_leaf_instance" `Quick test_bound_leaf_instance;
       Alcotest.test_case "mixed_bound_unbound" `Quick test_mixed_bound_unbound;
       Alcotest.test_case "all_leaves_bound" `Quick test_all_leaves_bound;
       (* Module types *)
       Alcotest.test_case "external_types" `Quick test_external_types;
-      (* Topology — bound non-leaf instances *)
+      (* Topology: bound non-leaf instances *)
       Alcotest.test_case "bound_nonleaf" `Quick test_bound_nonleaf;
-      (* Topology — empty *)
+      (* Topology: empty *)
       Alcotest.test_case "empty_topology" `Quick test_empty_topology;
-      (* Topology — multiple groups *)
+      (* Topology: multiple groups *)
       Alcotest.test_case "multi_group" `Quick test_multi_group;
-      (* Topology — custom group name *)
+      (* Topology: custom group name *)
       Alcotest.test_case "custom_group_name" `Quick test_custom_group_name;
-      (* Topology — runtime component *)
+      (* Topology: runtime component *)
       Alcotest.test_case "runtime" `Quick test_runtime;
       Alcotest.test_case "runtime_unbound_labelled_args" `Quick
         test_runtime_parameterised;
-      (* Topology — .mli sig_path *)
+      (* Topology: .mli sig_path *)
       Alcotest.test_case "mli_sig_path" `Quick test_mli_sig_path;
       Alcotest.test_case "mli_typed_ports" `Quick test_mli_typed_ports;
       Alcotest.test_case "mli_sig_with_typed_ports" `Quick

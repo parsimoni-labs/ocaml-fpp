@@ -6,7 +6,7 @@
 
 open Test_helpers
 
-(* ── Pass cases ──────────────────────────────────────────────────────── *)
+(* {1 Pass cases} *)
 
 let test_distinct_constants () =
   expect_no_errors {| constant a = 1; constant b = 2 |}
@@ -36,7 +36,7 @@ let test_kinds_share_name () =
     }
   |}
 
-(* ── Fail cases: top-level redefinitions ─────────────────────────────── *)
+(* {1 Fail cases: top-level redefinitions} *)
 
 let test_duplicate_in_reopened_module () =
   expect_error ~substr:"redefinition of symbol"
@@ -80,7 +80,7 @@ let test_duplicate_array () =
     array A = [4] F64
   |}
 
-(* ── Fail cases: cross-kind collisions ──────────────────────────────── *)
+(* {1 Fail cases: cross-kind collisions} *)
 
 let test_constant_module_collision () =
   expect_error ~substr:"redefinition of symbol"
@@ -89,7 +89,7 @@ let test_constant_module_collision () =
     module c { }
   |}
 
-(* ── Fail cases: member-level redefinitions ─────────────────────────── *)
+(* {1 Fail cases: member-level redefinitions} *)
 
 let test_duplicate_struct_member () =
   expect_error ~substr:"duplicate struct member"

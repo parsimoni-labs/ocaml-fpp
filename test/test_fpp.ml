@@ -491,8 +491,8 @@ let test_reserved_words () =
     reserved_words;
   test_string "constant seconds = 0; constant useconds = 1" ()
 
-(* FPP 3.2 dropped the visibility of an instance specifier, and [private] and
-   [public] are no longer reserved words. *)
+(* An instance specifier has no visibility, and [private] and [public] are
+   not reserved words. *)
 let test_no_visibility () =
   test_rejected "topology T { private instance c }" ();
   test_rejected "topology T { public instance c }" ();
@@ -578,7 +578,7 @@ let test_include_errors () =
           | exception Fpp.Parse_error _ -> ())
         [ "loop.fpp"; "none.fpp" ])
 
-(* ── Upstream tests ───────────────────────────────────────────────── *)
+(* {1 Upstream tests} *)
 
 (* The fpp-syntax tests are the functions that [run] lists. Each runs
    fpp-syntax on its inputs, with the includes resolved when its options have
