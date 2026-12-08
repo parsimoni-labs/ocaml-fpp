@@ -391,6 +391,100 @@ let test_component_state_machine_types () =
     }
   |}
 
+let test_module_alias_action () =
+  expect_no_errors
+    {|
+    module M {
+      type T = U32
+      state machine S {
+        action a: T
+        signal s: U32
+        initial enter A
+        state A { on s do { a } }
+      }
+    }
+  |}
+
+let test_module_alias_nested () =
+  expect_no_errors
+    {|
+    module M {
+      type T = U32
+      type V = T
+      module N {
+        passive component C {
+          type W = V
+          state machine S {
+            action a: W
+            guard g: V
+            signal s: U32
+            initial enter A
+            state A { on s if g do { a } }
+          }
+        }
+      }
+    }
+  |}
+
+let test_alias_of_alias () =
+  expect_no_errors
+    {|
+    state machine S {
+      type T = U32
+      type V = T
+      action a: V
+      signal s: U32
+      initial enter A
+      state A { on s do { a } }
+    }
+  |}
+
+let test_module_alias_mismatch () =
+  expect_error ~substr:"does not match context type"
+    {|
+    module M {
+      type T = U32
+      state machine S {
+        action a: T
+        signal s: F32
+        initial enter A
+        state A { on s do { a } }
+      }
+    }
+  |}
+
+let test_module_alias_shadowed () =
+  expect_error ~substr:"does not match context type"
+    {|
+    module M {
+      type T = U32
+      passive component C {
+        struct T { x: U32 }
+        state machine S {
+          action a: T
+          signal s: U32
+          initial enter A
+          state A { on s do { a } }
+        }
+      }
+    }
+  |}
+
+let test_module_alias_shadowed_in_sm () =
+  expect_error ~substr:"does not match context type"
+    {|
+    module M {
+      type T = U32
+      state machine S {
+        struct T { x: U32 }
+        action a: T
+        signal s: U32
+        initial enter A
+        state A { on s do { a } }
+      }
+    }
+  |}
+
 let suite =
   ( "check_core",
     [
@@ -434,4 +528,13 @@ let suite =
         test_component_state_machine;
       Alcotest.test_case "component_state_machine_types" `Quick
         test_component_state_machine_types;
+      Alcotest.test_case "module_alias_action" `Quick test_module_alias_action;
+      Alcotest.test_case "module_alias_nested" `Quick test_module_alias_nested;
+      Alcotest.test_case "alias_of_alias" `Quick test_alias_of_alias;
+      Alcotest.test_case "module_alias_mismatch" `Quick
+        test_module_alias_mismatch;
+      Alcotest.test_case "module_alias_shadowed" `Quick
+        test_module_alias_shadowed;
+      Alcotest.test_case "module_alias_shadowed_in_sm" `Quick
+        test_module_alias_shadowed_in_sm;
     ] )
