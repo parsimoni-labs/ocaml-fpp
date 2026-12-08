@@ -182,22 +182,23 @@ let check_command_params ~scope (cmd : Ast.spec_command) =
 
 (* ── Interface deep async check ───────────────────────────────────── *)
 
-let rec interface_has_async_input_deep tu_env visited (intf : Ast.def_interface)
-    =
-  List.exists
+(* The first async input port of [intf], directly or through its imports. *)
+let rec interface_async_input tu_env visited (intf : Ast.def_interface) =
+  List.find_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Port_instance (General g) -> g.kind = Async_input
-      | Ast.Port_instance (Special s) -> (
-          match s.input_kind with Some Async -> true | _ -> false)
+      | Ast.Port_instance (General g) when g.kind = Async_input -> Some g.name
+      | Ast.Port_instance (Special { input_kind = Some Async; name; _ }) ->
+          Some name
+      | Ast.Port_instance _ -> None
       | Ast.Import qi -> (
           let name = Ast.string_of_qual_ident qi.data in
-          if SSet.mem name visited then false
+          if SSet.mem name visited then None
           else
             let visited' = SSet.add name visited in
             match interface tu_env qi.data with
-            | Some sub -> interface_has_async_input_deep tu_env visited' sub
-            | None -> false))
+            | Some sub -> interface_async_input tu_env visited' sub
+            | None -> None))
     intf.members
 
 (* ── Port requirement checks ──────────────────────────────────────── *)
@@ -871,17 +872,17 @@ let check_passive_async_imports ~scope tu_env (comp : Ast.def_component) =
         match (Ast.unannotate ann).Ast.data with
         | Ast.Spec_import_interface qi -> (
             let name = Ast.string_of_qual_ident qi.data in
-            match interface tu_env qi.data with
-            | Some intf ->
-                if interface_has_async_input_deep tu_env SSet.empty intf then
-                  [
-                    error ~sm_name:scope qi.loc
-                      (Fmt.str
-                         "passive component '%s' imports interface '%s' which \
-                          has async input ports"
-                         comp.name.data name);
-                  ]
-                else []
+            match
+              Option.bind (interface tu_env qi.data)
+                (interface_async_input tu_env SSet.empty)
+            with
+            | Some port ->
+                [
+                  errorf ~sm_name:scope port.loc
+                    "passive component '%s' imports async input port '%s' \
+                     through interface '%s'"
+                    comp.name.data port.data name;
+                ]
             | None -> [])
         | _ -> [])
       comp.members
