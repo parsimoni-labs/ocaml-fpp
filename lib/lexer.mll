@@ -8,6 +8,15 @@ let error lexbuf msg = raise (Error (msg, lexbuf.Lexing.lex_start_p))
 
 let string_buf = Buffer.create 256
 
+(* The string that [rule] reads after its opening quote, located at that
+   quote. *)
+let string_token rule lexbuf =
+  let start = lexbuf.Lexing.lex_start_p in
+  Buffer.clear string_buf;
+  rule lexbuf;
+  lexbuf.Lexing.lex_start_p <- start;
+  STRING (Buffer.contents string_buf)
+
 (* Track whether a newline was crossed between tokens. The parser wrapper
    turns it into an end-of-line token. *)
 let _saw_newline = ref false
@@ -115,8 +124,8 @@ rule token = parse
   | '-'         { MINUS }
   | '*'         { STAR }
   | '/'         { SLASH }
-  | "\"\"\""    { Buffer.clear string_buf; multiline_string lexbuf; STRING (Buffer.contents string_buf) }
-  | '"'         { Buffer.clear string_buf; string_literal lexbuf; STRING (Buffer.contents string_buf) }
+  | "\"\"\""    { string_token multiline_string lexbuf }
+  | '"'         { string_token string_literal lexbuf }
   | float_lit as f { FLOAT f }
   | int_lit as i   { INT i }
   | ident as id    { lookup_ident id }
