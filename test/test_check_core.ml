@@ -48,6 +48,21 @@ let test_dup_constant () =
     state machine SM { constant c = 0; constant c = 1 }
   |}
 
+(* A state machine defines the enum State of its states. *)
+let test_dup_state_enum () =
+  expect_error ~substr:"duplicate type 'State'"
+    {|
+    state machine M { initial enter S; state S; type State = U32 }
+  |};
+  expect_error ~substr:"duplicate constant 'State'"
+    {|
+    state machine M { initial enter S; state S; constant State = 0 }
+  |};
+  expect_no_errors
+    {|
+    state machine M { initial enter State; state State }
+  |}
+
 let test_no_dup_ok () =
   expect_no_errors
     {|
@@ -712,6 +727,7 @@ let suite =
       Alcotest.test_case "dup_signal" `Quick test_dup_signal;
       Alcotest.test_case "dup_state" `Quick test_dup_state;
       Alcotest.test_case "dup_choice" `Quick test_dup_choice;
+      Alcotest.test_case "dup_state_enum" `Quick test_dup_state_enum;
       Alcotest.test_case "dup_constant" `Quick test_dup_constant;
       Alcotest.test_case "no_dup_ok" `Quick test_no_dup_ok;
       Alcotest.test_case "sm_no_initial" `Quick test_sm_no_initial;

@@ -56,7 +56,6 @@ let expected_failures =
     ("component_instance_def/shadowed_error", queue_size);
     ( "component_instance_def/conflicting_ids_record",
       "ID range of an instance ignores product record IDs" );
-    ("state_machine/redef/state_enum", "implied State enum not a symbol");
     ("top_ports/internal_port", "topology port to an internal port accepted");
     (* ofpp only reports errors that fpp-check does not point at *)
     ("command/duplicate_opcode_implicit", implicit_id);
