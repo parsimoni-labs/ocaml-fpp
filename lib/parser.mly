@@ -174,7 +174,7 @@ param_kind:
 
 formal_param:
   k = param_kind n = ident COLON t = type_name_node
-  { node $startpos { kind = k; name = n; type_ = t } }
+  { node $symbolstartpos { kind = k; name = n; type_ = t } }
 
 formal_params:
   LPAREN ps = annotated_seq(COMMA, formal_param) RPAREN { ps }
@@ -423,7 +423,7 @@ spec_record:
 (* Transition expression: actions and target *)
 transition_expr:
   acts = loption(do_expr) ENTER tgt = qual_ident_node
-  { node $startpos { actions = acts; target = tgt } }
+  { node $symbolstartpos { actions = acts; target = tgt } }
 
 do_expr:
   DO LBRACE is = seq(COMMA, ident) RBRACE { is }
@@ -786,10 +786,20 @@ implements:
   | { [] }
   | IMPLEMENTS is = seq(COMMA, qual_ident_node) { is }
 
+(* Two productions, so that a topology starts at its first token: an empty
+   [boption(DEPLOYMENT)] would start it at the token before. *)
 def_topology:
-  d = boption(DEPLOYMENT) TOPOLOGY n = ident is = implements
+  | t = topology_body
+    { let n, is, ms = t in
+      { deployment = false; name = n; implements = is; members = ms } }
+  | DEPLOYMENT t = topology_body
+    { let n, is, ms = t in
+      { deployment = true; name = n; implements = is; members = ms } }
+
+topology_body:
+  TOPOLOGY n = ident is = implements
   LBRACE ms = annotated_seq(SEMI, topo_member) RBRACE
-  { { deployment = d; name = n; implements = is; members = ms } }
+  { (n, is, ms) }
 
 def_system:
   SYSTEM n = ident COLON t = qual_ident_node
