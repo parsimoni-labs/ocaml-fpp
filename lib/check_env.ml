@@ -19,8 +19,6 @@ let errorf ~sm_name loc fmt = Fmt.kstr (error ~sm_name loc) fmt
 let warning ~sm_name loc msg = { severity = `Warning; loc; sm_name; msg }
 let warningf ~sm_name loc fmt = Fmt.kstr (warning ~sm_name loc) fmt
 
-(* ── Severity levels ────────────────────────────────────────────────── *)
-
 type level = Off | Warning | Error
 
 let run_analysis level f =
@@ -29,8 +27,6 @@ let run_analysis level f =
   | Warning -> f ()
   | Error ->
       f () |> List.map (fun (d : diagnostic) -> { d with severity = `Error })
-
-(* ── Environment ────────────────────────────────────────────────────── *)
 
 type env = {
   actions : Ast.loc SMap.t;
@@ -125,8 +121,6 @@ let build_state_env (st : Ast.def_state) parent_env =
           { env with choices = SMap.add c.name.data c.name.loc env.choices }
       | _ -> env)
     parent_env st.members
-
-(* ── Target helpers ─────────────────────────────────────────────────── *)
 
 let special_port_type = function
   | Ast.Command_recv -> "Fw.Cmd"
@@ -233,8 +227,6 @@ let target_node names ~scope (qi : Ast.qual_ident Ast.node) =
   resolve_name names ~scope (target_name qi)
 
 let choice_transitions (c : Ast.def_choice) = [ c.if_; c.else_ ]
-
-(* ── State introspection ────────────────────────────────────────────── *)
 
 let state_direct_signals (st : Ast.def_state) =
   List.fold_left

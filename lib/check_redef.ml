@@ -5,8 +5,6 @@
 
 open Check_env
 
-(* ── Scope-level duplicate checks ─────────────────────────────────── *)
-
 (** The name spaces of a definition. The same name can be defined once in each.
 *)
 let definition = function
@@ -146,8 +144,6 @@ let component_definitions : Ast.component_member -> _ = function
 let check_component_member_redefs ~scope (comp : Ast.def_component) =
   duplicates ~scope component_definitions comp.members
 
-(* ── Recursive TU traversal ───────────────────────────────────────── *)
-
 (* As in fpp-check, the definitions of a scope come before those of its
    expansions, so a name that both define is redefined by the expansion. *)
 let rec check_redefinitions ~scope members =
@@ -177,7 +173,5 @@ let rec check_redefinitions ~scope members =
       members
   in
   self @ nested
-
-(* ── Entry point ───────────────────────────────────────────────────── *)
 
 let run ~scope members = check_redefinitions ~scope members

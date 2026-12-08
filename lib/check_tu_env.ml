@@ -6,8 +6,6 @@
 
 open Check_env
 
-(* ── Symbol kinds ──────────────────────────────────────────────────── *)
-
 type symbol_kind =
   | Type
   | Constant
@@ -29,8 +27,6 @@ let string_of_symbol_kind = function
   | State_machine -> "state machine"
   | Module -> "module"
   | Interface -> "interface"
-
-(* ── TU environment ────────────────────────────────────────────────── *)
 
 type symbol = { kind : symbol_kind; loc : Ast.loc; full_name : string }
 
@@ -73,8 +69,6 @@ let empty_tu_env =
     enums = SMap.empty;
     root = None;
   }
-
-(* ── Build TU environment ──────────────────────────────────────────── *)
 
 (** Merge the parts of each module, which can be opened several times. *)
 let rec merge_modules members =
@@ -282,8 +276,6 @@ let enter_module env name =
   match SMap.find_opt name env.modules with
   | Some child -> overlay_env ~parent:env ~child
   | None -> env
-
-(* ── Symbol resolution ─────────────────────────────────────────────── *)
 
 (** [find env field qi] looks [qi] up in the maps that [field] selects. The
     first identifier is searched in all the enclosing modules, or only at the
@@ -507,8 +499,6 @@ let check_type_name ~scope tu_env (tn : Ast.type_name Ast.node) =
   match tn.data with
   | Ast.Qual qi -> check_symbol_as_type ~scope tu_env qi
   | _ -> []
-
-(* ── Expression evaluation ─────────────────────────────────────────── *)
 
 type eval_result =
   | Int of int
@@ -1133,8 +1123,6 @@ let check_struct_expr_dupes ~scope (e : Ast.expr Ast.node) =
       List.rev !diags
   | _ -> []
 
-(* ── Type helpers ──────────────────────────────────────────────────── *)
-
 (** Follow type aliases. *)
 let resolve_alias env (tn : Ast.type_name) =
   let rec go visited env (tn : Ast.type_name) =
@@ -1223,8 +1211,6 @@ let check_format ~scope env (fmt : string Ast.node) args =
           | Rational _, Ast.Float _ -> []
           | Rational _, _ -> [ err "%s is not a floating-point type" (name ()) ])
         (List.combine fields args)
-
-(* ── Component lookup ──────────────────────────────────────────────── *)
 
 let component env (qi : Ast.qual_ident Ast.node) =
   Option.map snd (find env (fun env -> env.components) qi.data)

@@ -7,8 +7,6 @@
 open Check_env
 open Check_tu_env
 
-(* ── Scopes ────────────────────────────────────────────────────────── *)
-
 (* The scope that [member] opens, its name and its definitions: a module, a
    component or a state machine. *)
 let sub_scope : Ast.module_member -> _ = function
@@ -33,8 +31,6 @@ let rec in_scopes f ~scope tu_env members =
               members
         | None -> [])
       members
-
-(* ── Expression checks for constant definitions ────────────────────── *)
 
 let check_constant_exprs ~scope tu_env members =
   List.concat_map
@@ -68,8 +64,6 @@ let check_constant_exprs ~scope tu_env members =
           | None -> [])
       | _ -> [])
     members
-
-(* ── Undefined constant reference checks ──────────────────────────── *)
 
 (* Whether [qi] names a symbol or the constant of an enum, or a prefix of it a
    constant whose value has the members that the rest selects. *)
@@ -183,8 +177,6 @@ let rec check_undef_constants ~scope ~root_env tu_env members =
       | _ -> [])
     members
 
-(* ── Dictionary annotation checks ─────────────────────────────────── *)
-
 (* Whether each type and constant definition of a module, by the location of
    its name, is a dictionary definition: fpp-check matches the location
    specifiers of these definitions only. *)
@@ -207,8 +199,6 @@ let module_dictionary_flags members =
   in
   go members;
   flags
-
-(* ── spec_loc validation ───────────────────────────────────────────── *)
 
 (* The definition that [qi] names among [members], as [name] gives the name
    of a member that is one. *)
@@ -384,8 +374,6 @@ let check_spec_locs ~scope tu_env root =
   in
   go ~scope ~path:[] tu_env root
 
-(* ── Shared validation helpers ────────────────────────────────────── *)
-
 let check_type_string_size ~scope tu_env (type_node : Ast.type_name Ast.node) =
   match type_node.data with
   | Ast.String (Some sz) -> (
@@ -409,8 +397,6 @@ let check_format_against_type ~scope tu_env fmt_opt type_node =
   match fmt_opt with
   | None -> []
   | Some fmt -> check_format ~scope tu_env fmt [ type_node ]
-
-(* ── Array definition checks ──────────────────────────────────────── *)
 
 let check_array_default ~scope tu_env (a : Ast.def_array) size_val =
   match a.default with
@@ -470,8 +456,6 @@ let check_array_def ~scope tu_env (a : Ast.def_array) =
   add (check_format_against_type ~scope tu_env a.format a.elt_type);
   add (check_array_default ~scope tu_env a v);
   List.rev !diags
-
-(* ── Enum definition checks ──────────────────────────────────────── *)
 
 let check_enum_constant_types ~scope tu_env (e : Ast.def_enum) =
   List.concat_map
@@ -605,8 +589,6 @@ let check_enum_def ~scope ~loc tu_env (e : Ast.def_enum) =
   let default = check_enum_default ~scope tu_env e in
   empty @ rep_type @ const_types @ dup_diags @ mixed @ default
 
-(* ── Struct definition checks ────────────────────────────────────── *)
-
 let check_struct_mem_size ~scope tu_env (m : Ast.struct_type_member) =
   match m.size with
   | None -> []
@@ -673,8 +655,6 @@ let check_struct_def ~scope tu_env (s : Ast.def_struct) =
   in
   member_diags @ default_diags @ conversion_diags
 
-(* ── Type alias checks ───────────────────────────────────────────── *)
-
 let check_type_def ~scope tu_env members =
   List.concat_map
     (fun ann ->
@@ -704,8 +684,6 @@ let check_type_def ~scope tu_env members =
       | _ -> [])
     members
 
-(* ── TU-level definition checks ──────────────────────────────────── *)
-
 let check_definitions ~scope tu_env members =
   List.concat_map
     (fun ann ->
@@ -716,8 +694,6 @@ let check_definitions ~scope tu_env members =
       | Ast.Def_struct s -> check_struct_def ~scope tu_env s
       | _ -> [])
     members
-
-(* ── Dictionary displayability checks ─────────────────────────────── *)
 
 let check_dictionary_defs ~scope tu_env members =
   let not_displayable (tn : Ast.type_name Ast.node) =
@@ -765,8 +741,6 @@ let check_dictionary_defs ~scope tu_env members =
           | _ -> [])
       | _ -> [])
     members
-
-(* ── Entry point ───────────────────────────────────────────────────── *)
 
 let run ~scope tu_env members =
   let exprs = in_scopes check_constant_exprs ~scope tu_env members in

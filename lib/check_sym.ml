@@ -7,8 +7,6 @@
 open Check_env
 open Check_tu_env
 
-(* ── Symbol kind checks ───────────────────────────────────────────── *)
-
 let article kind =
   match (string_of_symbol_kind kind).[0] with
   | 'a' | 'e' | 'i' | 'o' | 'u' -> "an"
@@ -134,8 +132,6 @@ let rec check_symbol_kinds ~scope ~root_env tu_env members =
             c.members
       | _ -> [])
     members
-
-(* ── Dependency cycle detection ────────────────────────────────────── *)
 
 (* The uses of [tn] and [e], implied ones included: the name group of each
    one and its name. *)
@@ -296,8 +292,6 @@ let check_cycles ~scope env members =
   in
   List.iter dfs order;
   List.rev !diags
-
-(* ── Entry point ───────────────────────────────────────────────────── *)
 
 let run ~scope tu_env members =
   let sym_kinds = check_symbol_kinds ~scope ~root_env:tu_env tu_env members in

@@ -9,8 +9,6 @@
 open Check_env
 open Check_tu_env
 
-(* ── Uses ──────────────────────────────────────────────────────────── *)
-
 type use = { kind : symbol_kind; name : string list; why : string }
 
 let of_type_name : Ast.type_name -> _ = function
@@ -45,8 +43,6 @@ let qual_ident loc use =
         (fun q y -> Ast.Qualified (Ast.node loc q, Ast.node loc y))
         (Ast.Absolute (Ast.node loc x))
         rest
-
-(* ── Uses of the model ─────────────────────────────────────────────── *)
 
 (* The implied uses of a model, with their locations: those of its type names,
    including the type names of [sizeof] expressions and of string sizes, and
@@ -188,8 +184,6 @@ let rec module_member : Ast.module_member -> _ = function
   | Def_abs_type _ | Def_system _ | Spec_include _ | Spec_loc _
   | Spec_template_expand _ ->
       []
-
-(* ── Check ─────────────────────────────────────────────────────────── *)
 
 let check ~scope env (loc, use) =
   match symbol ~want:[ use.kind ] env (qual_ident loc use) with

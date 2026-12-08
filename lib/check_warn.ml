@@ -7,8 +7,6 @@
 
 open Check_env
 
-(* ── Signal coverage ────────────────────────────────────────────────── *)
-
 let missing_signal_warnings ~sm_name all_signals covered (st : Ast.def_state) =
   let missing = SSet.diff all_signals covered in
   SSet.elements missing
@@ -31,8 +29,6 @@ let signal_coverage ~sm_name env members =
     List.concat_map
       (walk_state ~inherited:SSet.empty)
       (collect_sm_states members)
-
-(* ── Liveness analysis ──────────────────────────────────────────────── *)
 
 let transition_signals (st : Ast.def_state) =
   List.filter_map
@@ -247,8 +243,6 @@ let liveness ~sm_name members =
           ])
       sccs
 
-(* ── Unused declarations ────────────────────────────────────────────── *)
-
 (* The names of each namespace that are referenced. *)
 type used = {
   actions : (string, bool) Hashtbl.t;
@@ -319,8 +313,6 @@ let unused_declarations ~sm_name (env : env) members =
   @ check_unused "guard" used.guards env.guards
   @ check_unused "signal" used.signals env.signals
 
-(* ── Transition shadowing ───────────────────────────────────────────── *)
-
 (** Warn when a child state handles a signal that an ancestor already handles.
     The child's handler shadows the parent's -- this may be intentional
     (override) or accidental. *)
@@ -351,8 +343,6 @@ let transition_shadowing ~sm_name members =
   List.concat_map
     (walk_state ~parent_signals:SSet.empty)
     (collect_sm_states members)
-
-(* ── Sink state / deadlock detection ────────────────────────────────── *)
 
 (** Warn about leaf states that have no outgoing transitions (direct or
     inherited from ancestors) when the state machine has signals defined. A

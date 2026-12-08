@@ -20,8 +20,6 @@ let ocaml_variant_of_const name =
   in
   String.concat "_" (List.map title_case (String.split_on_char '_' name))
 
-(* ── AST collection helpers ───────────────────────────────────────── *)
-
 let collect_actions members =
   List.filter_map
     (fun ann ->
@@ -104,8 +102,6 @@ let target_name (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Unqualified id -> id.data
   | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident qi.data
-
-(* ── Leaf state collection ────────────────────────────────────────── *)
 
 (** Collect all states in the state machine (recursive). *)
 let rec collect_all_states (st : Ast.def_state) =
@@ -231,16 +227,12 @@ let leaf_entry_actions all_states leaf =
   | Some st -> entry_actions_for_leaf st all_states
   | None -> []
 
-(* ── Pretty-printing ──────────────────────────────────────────────── *)
-
 let pf = Fmt.pf
 
 (* A state machine that Check rejects: the generated code would not be
    OCaml. *)
 let unchecked what =
   Fmt.invalid_arg "Gen_ml.pp: unchecked state machine, %s" what
-
-(* ── Type definitions ─────────────────────────────────────────────── *)
 
 let pp_enum ppf (e : Ast.def_enum) =
   let name = sanitize_ident e.name.data in
@@ -283,8 +275,6 @@ let pp_type_defs ppf members =
       | Ast.Def_alias_type a -> pp_alias_type_def ppf a
       | _ -> ())
     members
-
-(* ── Phantom types ───────────────────────────────────────────────── *)
 
 let pp_phantom_types ppf leaves =
   List.iter
@@ -344,8 +334,6 @@ let pp_guards_sig ppf guards =
         pf ppf "@,  val %s : ctx%s -> bool" (snake_of_camel g.name.data) extra)
       guards;
     pf ppf "@,end")
-
-(* ── Choice enter functions ───────────────────────────────────────── *)
 
 (** Check whether any choice targets another choice (needs [let rec]). *)
 let choices_need_rec all_choices =
@@ -447,8 +435,6 @@ let pp_choice_fn ppf all_states all_choices ~action_types ~guard_types ~has_ctx
   body c.if_;
   pf ppf "@,    else (";
   body c.else_
-
-(* ── Step function ────────────────────────────────────────────────── *)
 
 let pp_transition ppf all_states all_choices ~action_types ~guard_types ~has_ctx
     ~sig_var (tr : Ast.spec_state_transition) =
@@ -565,8 +551,6 @@ let pp_step ppf leaves all_states all_choices signals ~action_types ~guard_types
   in
   if needs_final_catchall then pf ppf "@,    | _ -> t"
 
-(* ── Create function ──────────────────────────────────────────────── *)
-
 let pp_init_actions ppf ~action_types init_acts =
   List.iter
     (fun (act : Ast.ident Ast.node) ->
@@ -615,8 +599,6 @@ let pp_create ppf (leaves : Ast.def_state list) all_states all_choices ~has_ctx
       | leaf :: _ -> pf ppf "@,    %s" (mk_record leaf.name.data)
       | [] -> unchecked "no initial transition")
 
-(* ── Functor ──────────────────────────────────────────────────────── *)
-
 let pp_functor ppf leaves all_states all_choices signals ~action_types
     ~guard_types ~has_actions ~has_guards initial =
   let a_param = if has_actions then " (A : ACTIONS)" else "" in
@@ -656,8 +638,6 @@ let pp_functor ppf leaves all_states all_choices signals ~action_types
   (* Create function *)
   pp_create ppf leaves all_states all_choices ~has_ctx ~action_types initial;
   pf ppf "@,end"
-
-(* ── Top-level entry point (state machines) ──────────────────────── *)
 
 let pp ppf (sm : Ast.def_state_machine) =
   match sm.members with

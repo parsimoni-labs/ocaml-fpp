@@ -6,8 +6,6 @@
 
 open Check_env
 
-(* ── Name resolution ────────────────────────────────────────────────── *)
-
 type name_kind = Action | Guard | Signal | State | Choice | Constant | Type
 
 (* Spec: states and choices reside in the state name group, and each other
@@ -93,8 +91,6 @@ let rec state_duplicate_names ~sm_name (st : Ast.def_state) =
   in
   List.rev !diags @ nested
 
-(* ── Structural validation ──────────────────────────────────────────── *)
-
 (* Spec: a state machine has exactly one initial transition. The error is at
    the state machine. *)
 let validate_sm_initial ~sm_name ~sm_loc members =
@@ -161,8 +157,6 @@ let rec validate_state_initial ~sm_name ~loc (st : Ast.def_state) =
       st.members
   in
   diags @ nested
-
-(* ── Undefined reference detection ──────────────────────────────────── *)
 
 let resolve_target env (qi : Ast.qual_ident Ast.node) =
   let name =
@@ -270,8 +264,6 @@ let sm_undef_refs ~sm_name env members =
       | _ -> [])
     members
 
-(* ── Duplicate signal transitions ───────────────────────────────────── *)
-
 let dup_signal_trans ~sm_name (st : Ast.def_state) =
   let seen = Hashtbl.create 8 in
   let diags = ref [] in
@@ -312,8 +304,6 @@ let collect_dup_signals ~sm_name members =
           dup_signal_trans ~sm_name st @ collect_dup_signals_nested ~sm_name st
       | _ -> [])
     members
-
-(* ── Reachability analysis ──────────────────────────────────────────── *)
 
 (* The states and choices that no transition targets, by qualified name. *)
 let unreachable ~sm_name members =
@@ -364,8 +354,6 @@ let unreachable ~sm_name members =
             :: diags)
     names []
 
-(* ── Choice cycle detection ─────────────────────────────────────────── *)
-
 (* The choices are visited in source order, and a cycle is reported once, at
    the first of its choices that the visit reaches. *)
 let choice_cycles ~sm_name members =
@@ -414,8 +402,6 @@ let choice_cycles ~sm_name members =
     members;
   List.rev !diags
 
-(* ── Undefined type references ──────────────────────────────────────── *)
-
 let is_builtin_type name =
   match name with
   | "U8" | "U16" | "U32" | "U64" | "I8" | "I16" | "I32" | "I64" | "F32" | "F64"
@@ -456,8 +442,6 @@ let undef_type_refs ~sm_name ~tu_env env members =
             s.members
       | _ -> [])
     members
-
-(* ── Undefined constant references ──────────────────────────────────── *)
 
 let rec expr_ident_refs (e : Ast.expr Ast.node) =
   match e.data with
@@ -511,8 +495,6 @@ let undef_constant_refs ~sm_name env members =
       | _ -> [])
     members
 
-(* ── Type safety ────────────────────────────────────────────────────── *)
-
 (** [resolve_type ~tu_env env tn] is [tn] with the type aliases followed,
     stopping at a cycle: those of [env] for a name, those of the translation
     unit [tu_env] for a qualified name. *)
@@ -529,8 +511,6 @@ let resolve_type ~tu_env env (tn : Ast.type_name Ast.node) =
     | _ -> tn
   in
   go [] tn
-
-(* ── Initial transition scope validation ────────────────────────────── *)
 
 (** Collect names of states and choices directly defined in a state. *)
 let state_local_names (st : Ast.def_state) =
@@ -641,8 +621,6 @@ let rec validate_state_initial_scope ~sm_name names ~scope (st : Ast.def_state)
       st.members
   in
   self_diags @ nested
-
-(* ── Typed element mismatch detection ───────────────────────────────── *)
 
 let string_of_type_name (tn : Ast.type_name) =
   match tn with
@@ -927,8 +905,6 @@ let typed_element_checks ~sm_name ~tu_env env members =
       ms
   in
   choice_diags @ from_sm members
-
-(* ── Public entry point ─────────────────────────────────────────────── *)
 
 let run ~sm_name ~sm_loc ~tu_env env members =
   let dup_names = duplicate_names ~sm_name ~sm_loc members in

@@ -8,8 +8,6 @@
 open Check_env
 open Check_tu_env
 
-(* ── Component member predicates ──────────────────────────────────── *)
-
 let has_async_input (comp : Ast.def_component) =
   List.exists
     (fun ann ->
@@ -79,8 +77,6 @@ let has_records (comp : Ast.def_component) =
       | _ -> false)
     comp.members
 
-(* ── Component-local type environment ─────────────────────────────── *)
-
 let build_comp_types (comp : Ast.def_component) =
   let types = Hashtbl.create 8 in
   let constants = Hashtbl.create 8 in
@@ -102,8 +98,6 @@ let build_comp_types (comp : Ast.def_component) =
       | _ -> ())
     comp.members;
   (types, constants)
-
-(* ── Port type checks ─────────────────────────────────────────────── *)
 
 let check_async_port_type ~scope ~loc tu_env (qi : Ast.qual_ident Ast.node)
     port_name =
@@ -155,8 +149,6 @@ let check_no_ref_params ~scope ~loc what (name : Ast.ident Ast.node)
     ]
   else []
 
-(* ── Interface deep async check ───────────────────────────────────── *)
-
 (* The first async input port of [intf], directly or through its imports, at
    its specifier. *)
 let rec interface_async_input tu_env visited (intf : Ast.def_interface) =
@@ -178,8 +170,6 @@ let rec interface_async_input tu_env visited (intf : Ast.def_interface) =
             | Some sub -> interface_async_input tu_env visited' sub
             | None -> None))
     intf.members
-
-(* ── Port requirement checks ──────────────────────────────────────── *)
 
 let string_of_special_port_kind = function
   | Ast.Command_recv -> "command recv"
@@ -300,8 +290,6 @@ let check_port_requirements ~scope ~loc (comp : Ast.def_component) =
   async_diags
   @ check_required_ports ~scope ~loc comp
   @ check_product_port_reqs ~scope ~loc comp
-
-(* ── Per-member spec checks ───────────────────────────────────────── *)
 
 let check_command_spec ~scope ~loc tu_env (comp : Ast.def_component)
     (cmd : Ast.spec_command) =
@@ -457,8 +445,6 @@ let check_general_port_spec ~scope ~loc tu_env (comp : Ast.def_component)
     | None -> [])
   @ check_general_port_type ~scope ~loc tu_env g
 
-(* ── Component type definition checks ─────────────────────────────── *)
-
 let check_undef_refs ~scope tu_env comp_types comp_constants
     (e : Ast.expr Ast.node) =
   let ids = Check_core.expr_ident_refs e in
@@ -511,8 +497,6 @@ let check_enum_def ~scope tu_env comp_types comp_constants (e : Ast.def_enum) =
       | None -> ())
     e.constants;
   List.rev !diags
-
-(* ── Special port and constant helpers ────────────────────────────── *)
 
 let special_port_allows_input_kind = function
   | Ast.Product_recv -> true
@@ -616,8 +600,6 @@ let check_sm_instance ~scope ~loc tu_env (comp : Ast.def_component)
     ]
   else []
 
-(* ── Telemetry limits ─────────────────────────────────────────────── *)
-
 let string_of_limit_kind = function
   | Ast.Red -> "red"
   | Orange -> "orange"
@@ -649,8 +631,6 @@ let check_limits ~scope tu_env (t : Ast.spec_tlm_channel) =
         | [] -> check_converts ~scope tu_env e t.type_
         | diags -> diags)
       (t.low @ t.high)
-
-(* ── Per-member dispatch ──────────────────────────────────────────── *)
 
 let check_member ~scope ~loc tu_env (comp : Ast.def_component) comp_types
     comp_constants (member : Ast.component_member) =
@@ -718,8 +698,6 @@ let check_member ~scope ~loc tu_env (comp : Ast.def_component) comp_types
   | Ast.Def_constant c ->
       check_constant_def ~scope tu_env comp_types comp_constants c
   | _ -> []
-
-(* ── Dictionary identifiers ───────────────────────────────────────── *)
 
 type ids =
   | Opcode of int option
@@ -824,8 +802,6 @@ let check_all_duplicate_ids ~scope tu_env members =
               None))
     (numbered eval members)
 
-(* ── Duplicate special ports ──────────────────────────────────────── *)
-
 let check_duplicate_special_ports ~scope members =
   let seen = Hashtbl.create 8 in
   List.concat_map
@@ -848,8 +824,6 @@ let check_duplicate_special_ports ~scope members =
           diags
       | _ -> [])
     members
-
-(* ── Import constraint checks ─────────────────────────────────────── *)
 
 let check_passive_async_imports ~scope tu_env (comp : Ast.def_component) =
   if comp.kind <> Passive then []
@@ -949,8 +923,6 @@ let check_import_constraints ~scope tu_env (comp : Ast.def_component) =
   @ check_import_port_conflicts ~scope tu_env comp
   @ check_duplicate_interface_imports ~scope comp
 
-(* ── Port matching checks ─────────────────────────────────────────── *)
-
 let check_single_port_match ~scope ~loc port_names port_sizes
     (pm : Ast.spec_port_matching) =
   let p1 = pm.port1 in
@@ -1023,8 +995,6 @@ let check_port_matching ~scope tu_env (comp : Ast.def_component) =
       | _ -> [])
     comp.members
 
-(* ── Displayability checks for component members ─────────────────── *)
-
 let check_displayable_params ~scope tu_env what (params : Ast.formal_param_list)
     =
   List.filter_map
@@ -1059,8 +1029,6 @@ let check_displayable_members ~scope tu_env (comp : Ast.def_component) =
       | _ -> [])
     comp.members
 
-(* ── Component definition check ───────────────────────────────────── *)
-
 let check_component ~scope ~loc tu_env (comp : Ast.def_component) =
   let comp_types, comp_constants = build_comp_types comp in
   let resolved = Topology.resolve_component tu_env comp in
@@ -1078,12 +1046,8 @@ let check_component ~scope ~loc tu_env (comp : Ast.def_component) =
   @ check_port_matching ~scope tu_env resolved
   @ check_displayable_members ~scope inside comp
 
-(* ── Port definition checks ───────────────────────────────────────── *)
-
 let check_port_def ~scope (p : Ast.def_port) =
   check_duplicate_params ~scope p.params
-
-(* ── Interface checks ──────────────────────────────────────────────── *)
 
 let check_intf_duplicate_ports ~scope (intf : Ast.def_interface) =
   let seen = Hashtbl.create 8 in
@@ -1141,8 +1105,6 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
           diags
       | _ -> [])
     intf.members
-
-(* ── Entry point ───────────────────────────────────────────────────── *)
 
 let run ~scope tu_env members =
   let rec walk ~scope env members =

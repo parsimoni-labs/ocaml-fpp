@@ -6,8 +6,6 @@
 module SSet = Set.Make (String)
 module J = Jsont.Json
 
-(* ── Helpers ─────────────────────────────────────────────────────── *)
-
 let index_of x xs =
   let rec go i = function
     | [] -> 0
@@ -21,8 +19,6 @@ let connected_instances connections =
     (fun acc (c : Topology.connection) ->
       SSet.add c.from.instance (SSet.add c.to_.instance acc))
     SSet.empty connections
-
-(* ── Column layering via Kahn's algorithm ────────────────────────── *)
 
 let compute_layers names connections =
   let seen_edge = Hashtbl.create 64 in
@@ -64,16 +60,12 @@ let compute_layers names connections =
   done;
   layer
 
-(* ── JSON construction helpers ───────────────────────────────────── *)
-
 let jname s = J.name s
 let jmem k v = J.mem (jname k) v
 let jobject fields = J.object' fields
 let jarray items = J.list items
 let jstring s = J.string s
 let jint n = J.int n
-
-(* ── Port tracking ───────────────────────────────────────────────── *)
 
 (* A port number that FPP could not assign is shown as 0. *)
 let number (e : Topology.endpoint) = Option.value e.index ~default:0
@@ -102,8 +94,6 @@ let port_tables connections =
   in
   (in_order, out_order, numbers)
 
-(* ── Connection tuples ───────────────────────────────────────────── *)
-
 let build_connection_tuples connections inst_pos in_order out_order =
   List.map
     (fun (c : Topology.connection) ->
@@ -121,8 +111,6 @@ let build_connection_tuples connections inst_pos in_order out_order =
       ( (src_col, src_comp, src_pi, number c.from),
         (dst_col, dst_comp, dst_pi, number c.to_) ))
     connections
-
-(* ── JSON builders ───────────────────────────────────────────────── *)
 
 let build_columns_json columns in_order out_order numbers =
   let port_json ~out inst names =
@@ -166,8 +154,6 @@ let build_connections_json conn_tuples =
           jarray [ jint dc; jint di; jint dp; jint dn ];
         ])
     conn_tuples
-
-(* ── Topology → FPV JSON ────────────────────────────────────────── *)
 
 let pp_json ppf (t : Topology.t) =
   let connections = Topology.connections t.env t.members in

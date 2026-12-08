@@ -68,8 +68,6 @@ translation_unit:
   ms = annotated_seq(SEMI, module_member) EOF
   { { tu_members = ms } }
 
-(* ========== Element sequences ========== *)
-
 (* A sequence of [X] where each element but the last ends with the
    punctuation [P] or with an end of line. *)
 seq(P, X):
@@ -90,8 +88,6 @@ annotated_seq(P, X):
     xs = annotated_seq(P, X)
     { (pre, x, post) :: xs }
 
-(* ========== Annotations ========== *)
-
 annotation_pre:
   | { [] }
   | a = ANNOTATION_PRE rest = annotation_pre { a :: rest }
@@ -99,8 +95,6 @@ annotation_pre:
 annotation_post:
   | { [] }
   | a = ANNOTATION_POST rest = annotation_post { a :: rest }
-
-(* ========== Identifiers ========== *)
 
 (* Every keyword is reserved: [$] escapes one into an identifier, in the
    lexer. *)
@@ -114,8 +108,6 @@ qual_ident:
 
 qual_ident_node:
   q = qual_ident { node $startpos q }
-
-(* ========== Literals and Expressions ========== *)
 
 literal:
   | n = INT { (Int n : literal) }
@@ -151,8 +143,6 @@ struct_member_init:
   n = ident EQUALS e = expr_node
   { node $startpos ({ name = n; value = e } : struct_member) }
 
-(* ========== Type System ========== *)
-
 type_name_node:
   t = type_name { node $startpos t }
 
@@ -171,8 +161,6 @@ type_name:
   | STRING_KW SIZE e = expr_node { String (Some e) }
   | q = qual_ident_node { Qual q }
 
-(* ========== Formal Parameters ========== *)
-
 param_kind:
   | { Value }
   | REF { Ref }
@@ -187,8 +175,6 @@ formal_params:
 formal_params_opt:
   | { [] }
   | ps = formal_params { ps }
-
-(* ========== Common Clauses ========== *)
 
 priority_clause: PRIORITY e = expr_node { e }
 opcode_clause: OPCODE e = expr_node { e }
@@ -207,13 +193,9 @@ queue_full_clause:
 
 array_size: LBRACKET n = expr_node RBRACKET { n }
 
-(* ========== Port Definitions ========== *)
-
 port_def:
   PORT n = ident ps = formal_params_opt ret = option(preceded(ARROW, type_name_node))
   { node $startpos (Def_port { name = n; params = ps; return = ret }) }
-
-(* ========== Port Instance Specifications ========== *)
 
 general_port_kind:
   | ASYNC INPUT { Async_input }
@@ -334,16 +316,12 @@ spec_port_matching:
   MATCH p1 = ident WITH p2 = ident
   { { port1 = p1; port2 = p2 } }
 
-(* ========== Parameter Specification ========== *)
-
 (* Commands are inlined in comp_member to avoid conflict with COMMAND RECV/RESP/REG ports *)
 
 set_opcode_clause: SET OPCODE e = expr_node { e }
 save_opcode_clause: SAVE OPCODE e = expr_node { e }
 
 (* Parameters are inlined in comp_member to avoid conflict with PARAM GET/SET ports *)
-
-(* ========== Telemetry Specification ========== *)
 
 tlm_update:
   | UPDATE ALWAYS { Always }
@@ -374,8 +352,6 @@ spec_tlm_channel:
       low = lo;
       high = hi } }
 
-(* ========== Event Specification ========== *)
-
 event_severity:
   | SEVERITY FATAL { Fatal }
   | SEVERITY WARNING HIGH { Warning_high }
@@ -402,8 +378,6 @@ spec_event:
       format = fmt;
       throttle = thr } }
 
-(* ========== Data Product Specifications ========== *)
-
 default_priority_clause: DEFAULT PRIORITY e = expr_node { e }
 
 spec_container:
@@ -422,8 +396,6 @@ spec_record:
       type_ = t;
       array = arr;
       id = id } }
-
-(* ========== State Machine Definitions ========== *)
 
 (* Transition expression: actions and target *)
 transition_expr:
@@ -505,8 +477,6 @@ spec_state_machine_instance:
       priority = pri;
       queue_full = qf } }
 
-(* ========== Type Definitions ========== *)
-
 (* A definition of a type or a constant, which [dictionary] may mark. The
    definition itself reads [dictionary = false]. *)
 dictionary(X):
@@ -564,8 +534,6 @@ def_enum:
 def_constant:
   CONSTANT n = ident EQUALS e = expr_node
   { { name = n; value = e; dictionary = false } }
-
-(* ========== Component Definition ========== *)
 
 component_kind:
   | PASSIVE { Passive }
@@ -661,8 +629,6 @@ def_component:
       name = n;
       members = ms } }
 
-(* ========== Interface Definition ========== *)
-
 intf_member:
   | p = spec_port_instance { node $startpos (Port_instance p) }
   | IMPORT i = qual_ident_node { node $startpos (Import i) }
@@ -670,8 +636,6 @@ intf_member:
 def_interface:
   INTERFACE n = ident LBRACE ms = annotated_seq(SEMI, intf_member) RBRACE
   { ({ name = n; members = ms } : def_interface) }
-
-(* ========== Component Instance Definition ========== *)
 
 spec_init:
   PHASE n = expr_node s = STRING
@@ -698,8 +662,6 @@ def_component_instance:
       priority = pri;
       cpu = cpu;
       init = inits } }
-
-(* ========== Topology Definition ========== *)
 
 (* Parse ident.ident... and split: all but last = component, last = port *)
 port_instance_id:
@@ -810,8 +772,6 @@ def_system:
   SYSTEM n = ident COLON t = qual_ident_node
   { { name = n; topology = t } }
 
-(* ========== Location Specifiers ========== *)
-
 loc_spec_kind:
   | COMPONENT { Component }
   | INSTANCE { Component_instance }
@@ -831,8 +791,6 @@ spec_loc:
   { { kind = k;
       name = n;
       path = node $startpos(s) s } }
-
-(* ========== Module Templates ========== *)
 
 template_param:
   | CONSTANT n = ident COLON t = type_name_node
@@ -856,8 +814,6 @@ template_args_opt:
 
 module_members:
   LBRACE ms = annotated_seq(SEMI, module_member) RBRACE { ms }
-
-(* ========== Module Definition ========== *)
 
 module_member:
   | MODULE n = ident ms = module_members
