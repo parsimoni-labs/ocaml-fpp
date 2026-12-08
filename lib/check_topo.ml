@@ -1423,6 +1423,30 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
   in
   core @ unc @ sync
 
+(* ── Systems ───────────────────────────────────────────────────────── *)
+
+(* A model has at most one system definition. *)
+let check_one_system ~scope members =
+  let rec systems members =
+    List.concat_map
+      (fun ann ->
+        match (Ast.unannotate ann).Ast.data with
+        | Ast.Def_system (s : Ast.def_system) -> [ s.name ]
+        | Ast.Def_module m -> systems m.members
+        | _ -> [])
+      members
+  in
+  match systems members with
+  | [] -> []
+  | (first : Ast.ident Ast.node) :: rest ->
+      List.map
+        (fun (s : Ast.ident Ast.node) ->
+          errorf ~sm_name:scope s.loc
+            "duplicate system definition '%s': a model has at most one (first \
+             defined at %s:%d:%d)"
+            s.data first.loc.file first.loc.line first.loc.col)
+        rest
+
 (* ── Entry point ───────────────────────────────────────────────────── *)
 
 let run ~scope ~unconnected ~sync_cycle tu_env members =
@@ -1464,3 +1488,4 @@ let run ~scope ~unconnected ~sync_cycle tu_env members =
   walk instance ~scope ~path:"" tu_env members
   @ check_instance_id_conflicts ~scope tu_env members
   @ walk topology ~scope ~path:"" tu_env members
+  @ check_one_system ~scope members

@@ -557,6 +557,7 @@ type loc_spec_kind =
   | Interface
   | Port
   | State_machine
+  | System
   | Template
   | Topology
   | Type

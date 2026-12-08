@@ -266,17 +266,18 @@ let is_type_displayable members tn = displayable (module_defs members) tn
 
 (* ── spec_loc validation ───────────────────────────────────────────── *)
 
-(* The template that [qi] names among [members]. *)
-let rec template_loc members (qi : Ast.qual_ident) =
+(* The definition that [qi] names among [members], as [name] gives the name
+   of a member that is one. *)
+let rec def_loc name members (qi : Ast.qual_ident) =
   let find f =
     List.find_map (fun ann -> f (Ast.unannotate ann).Ast.data) members
   in
   match qi with
   | Ast.Unqualified id | Ast.Absolute id ->
-      find (function
-        | Ast.Def_module_template t when t.name.data = id.data ->
-            Some t.name.loc
-        | _ -> None)
+      find (fun m ->
+          match name m with
+          | Some (n : Ast.ident Ast.node) when n.data = id.data -> Some n.loc
+          | _ -> None)
   | Ast.Qualified (q, id) ->
       let inner = Ast.Unqualified id in
       let rec modules = function
@@ -284,7 +285,7 @@ let rec template_loc members (qi : Ast.qual_ident) =
         | Ast.Qualified (q, m) -> modules q.data @ [ m.data ]
       in
       let rec go members = function
-        | [] -> template_loc members inner
+        | [] -> def_loc name members inner
         | m :: rest ->
             List.find_map
               (fun ann ->
@@ -325,11 +326,17 @@ let check_path ~scope ~seen def (sl : Ast.spec_loc) =
 
 let check_spec_loc ~scope ~seen ~root tu_env members (sl : Ast.spec_loc) =
   let name = Ast.string_of_qual_ident sl.name.data in
+  let from = if Ast.is_absolute sl.name.data then root else members in
   let def =
     match sl.kind with
     | Ast.Template ->
-        let from = if Ast.is_absolute sl.name.data then root else members in
-        template_loc from sl.name.data
+        def_loc
+          (function Ast.Def_module_template t -> Some t.name | _ -> None)
+          from sl.name.data
+    | Ast.System ->
+        def_loc
+          (function Ast.Def_system s -> Some s.name | _ -> None)
+          from sl.name.data
     | _ -> Option.map snd (resolve_symbol tu_env sl.name.data)
   in
   let path () = check_path ~scope ~seen def sl in

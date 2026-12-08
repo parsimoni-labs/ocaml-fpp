@@ -573,6 +573,7 @@ let loc_kind : loc_spec_kind -> string = function
   | Interface -> "interface"
   | Port -> "port"
   | State_machine -> "state machine"
+  | System -> "system"
   | Template -> "template"
   | Topology -> "topology"
   | Type -> "type"

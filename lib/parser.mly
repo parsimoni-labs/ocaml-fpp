@@ -806,6 +806,7 @@ loc_spec_kind:
   | INTERFACE { Interface }
   | PORT { Port }
   | STATE MACHINE { State_machine }
+  | SYSTEM { System }
   | TEMPLATE { Template }
   | TOPOLOGY { Topology }
   | TYPE { Type }
