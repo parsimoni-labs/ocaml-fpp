@@ -101,16 +101,23 @@ deployment sequence of [doc/DeploySequence.fpp](doc/DeploySequence.fpp):
 
 ## Relation to the upstream tools
 
-The parser is written with Menhir, with no conflicts. It accepts the 782
-valid files of the 784 `.fpp` files imported from the upstream test suite
-under `test/upstream`; the other two are upstream's own syntax-error tests.
+The parser is written with Menhir, with no conflicts. It accepts the valid
+files imported from the upstream test suite under `test/upstream`, except
+those using syntax that it lacks: numeric shifts, `implements` in a
+topology and the location of a system.
 
-The checker runs on the upstream `fpp-check` tests: every file that
-upstream accepts passes, and every file that upstream rejects is rejected
-too, except an active instance with no queue size, which ofpp only warns
-about. Dictionary checks are not implemented. The warning-level analyses of
-`ofpp check` are additions, apart from `unconnected`, which corresponds to
-`fpp-check -u`.
+The checker runs on the `fpp-check` tests of the nasa/fpp commit named in
+`test/upstream/fpp-check/COMMIT`, which `scripts/sync_upstream.ml`
+refreshes from a nasa/fpp checkout. ofpp agrees with a test
+when it reports no error on an input that fpp-check accepts, and an error
+on a line that fpp-check points at on one it rejects. The tests that ofpp
+gets wrong are listed with the reason in `test/test_check.ml`: mostly
+checks that it lacks, such as the rules on the F Prime framework
+definitions, the implied uses of `FwSizeStoreType`, duplicate implicit
+IDs and the format strings of events and channels, and an active instance
+with no queue size, which ofpp only warns about. Dictionary checks are not
+implemented. The warning-level analyses of `ofpp check` are additions,
+apart from `unconnected`, which corresponds to `fpp-check -u`.
 
 The upstream tools draw topologies through `fpp-to-layout`,
 `fprime-layout` and fprime-visual, and do not draw state machines. `ofpp
@@ -317,7 +324,7 @@ Node and Playwright.
 
 FPP is the work of the F Prime team at NASA's Jet Propulsion Laboratory,
 who maintain its specification, its reference compiler and its test suite
-in [nasa/fpp](https://github.com/nasa/fpp). The 784 test files under
+in [nasa/fpp](https://github.com/nasa/fpp). The test files under
 `test/upstream/` come from that repository.
 
 ## Licence

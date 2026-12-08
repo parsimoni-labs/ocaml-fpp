@@ -522,6 +522,13 @@ let test_upstream_file (rel_path, abs_path) () =
           (pos.Lexing.pos_cnum - pos.Lexing.pos_bol)
           msg
 
+(* The fpp-check tests are parsed by Test_check, which lists those ofpp cannot
+   parse. *)
+let upstream_files =
+  List.filter
+    (fun (rel, _) -> not (String.starts_with ~prefix:"fpp-check/" rel))
+    (fpp_files upstream_dir "")
+
 let suite =
   ( "fpp",
     [
@@ -574,4 +581,4 @@ let suite =
     @ List.map
         (fun ((rel, _) as entry) ->
           Alcotest.test_case rel `Quick (test_upstream_file entry))
-        (fpp_files upstream_dir "") )
+        upstream_files )

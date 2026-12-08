@@ -1,0 +1,6 @@
+fpp-check
+[ local path prefix ]/compiler/tools/fpp-check/test/state_machine/undef/signal_error.fpp:3.16
+  state S { on s enter S }
+               ^
+error: symbol s is not defined
+note: looking for a signal here

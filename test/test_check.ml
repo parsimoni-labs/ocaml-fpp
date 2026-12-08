@@ -1,11 +1,13 @@
-(** Upstream semantic check tests.
+(** Conformance with the upstream fpp-check tests vendored under
+    [upstream/fpp-check] by [scripts/sync_upstream.ml].
 
-    Runs the checker against ALL upstream fpp-check test files. Files with "ok"
-    in the name must produce no errors; all others must produce at least one
-    error whose message matches the expected pattern for that folder/file. Test
-    failures indicate missing check implementations. *)
-
-(* ── Upstream directory discovery ──────────────────────────────────── *)
+    Each directory with a [tests.sh] holds the tests that file lists. Test [t]
+    checks [t.fpp], and [t.ref.txt] is what fpp-check prints on it: nothing when
+    it accepts the input, an error otherwise. ofpp agrees with an empty
+    [t.ref.txt] when it reports no error, and with an error when one of its
+    errors is on a line that [t.ref.txt] points at; warnings do not count. A
+    test that ofpp gets wrong must be in {!expected_failures}, and a test listed
+    there must still disagree. *)
 
 let upstream_dir =
   let dir = Filename.dirname Sys.executable_name in
@@ -15,227 +17,288 @@ let upstream_dir =
   List.find_opt (fun d -> Sys.file_exists d && Sys.is_directory d) candidates
   |> Option.value ~default:"upstream"
 
-(** Directories from fpp-check test suite. Excludes codegen/ (code generation
-    tests) and syntax/ (parser tests), which are handled by {!Test_fpp}. *)
-let check_dirs =
+let root = Filename.concat upstream_dir "fpp-check"
+
+(* ── How upstream runs a test ─────────────────────────────────────── *)
+
+(** The directories whose [run.sh] changes how fpp-check runs their tests, and
+    the files each test checks before its own. A directory with a [run.sh] that
+    is not listed here fails the suite. *)
+let run_sh =
   [
-    "array";
-    "command";
-    "component";
-    "component_instance_def";
-    "connection_direct";
-    "connection_pattern";
-    "constant";
-    "container";
-    "cycle";
-    "enum";
-    "event";
-    "expr";
-    "instance_spec";
-    "interface";
-    "internal_port";
-    "invalid_symbols";
-    "param";
-    "port";
-    "port_instance";
-    "port_matching";
-    "port_numbering";
-    "record";
-    "redef";
-    "spec_init";
-    "spec_loc";
-    "state_machine";
-    "state_machine_instance";
-    "struct";
-    "template";
-    "tlm_channel";
-    "tlm_packets";
-    "top_import";
-    "type";
-    "unconnected";
+    (* [ok] checks fpp-syntax/test/state-machine.fpp, vendored as ok.fpp. *)
+    ("state_machine", []);
+    (* Some tests also diff the -u report of unconnected ports, which is not
+       compared: ofpp reports unconnected input ports as warnings. *)
+    ("template", []);
+    ("unconnected", []);
+    ("tlm_packets", [ "instances.fpp" ]);
   ]
 
-(* ── File classification ───────────────────────────────────────────── *)
+(* ── Expected failures ────────────────────────────────────────────── *)
 
-(** Files that should pass but do not follow the _ok naming convention. *)
-let extra_pass =
+let shift = "numeric shift operators not parsed"
+let implements = "topology implements clause not parsed"
+let framework = "framework definition rules not checked"
+let size_store = "implied use of FwSizeStoreType not checked"
+let string_size = "implied use of FW_FIXED_LENGTH_STRING_SIZE not checked"
+let queue_size = "active instance with no queue size only warned about"
+let concat = "string concatenation not supported"
+let implicit_id = "duplicate implicit ID not detected"
+let prm_opcode = "param set and save opcodes not checked for duplicates"
+let prm_name = "clash with implied param SET or SAVE command not detected"
+let ref_params = "ref parameters of commands and events not rejected"
+let throttle = "event throttle values not range-checked"
+let format = "format string not checked against the type"
+let displayable = "event and param types not checked for displayability"
+let elsewhere = "error reported at another line"
+
+(** The tests ofpp gets wrong, with the reason. *)
+let expected_failures =
   [
-    "enum/explicit.fpp";
-    "enum/implied.fpp";
-    "state_machine/choice_f32_f64.fpp";
-    "state_machine/choice_i16_i32.fpp";
-    "state_machine/choice_u32_none.fpp";
-    "state_machine/external_state_machine.fpp";
-    "tlm_packets/instances.fpp";
-    "array/large_size.fpp";
-    "top_import/basic.fpp";
-    "port_instance/async_input_active.fpp";
-    "array/format_numeric.fpp";
-    "struct/format_numeric.fpp";
-    "struct/format_alias_numeric.fpp";
-    "component_instance_def/active_no_priority.fpp";
-    "component_instance_def/active_no_stack_size.fpp";
-    "component_instance_def/large_int.fpp";
-    "component_instance_def/two_empty_ranges.fpp";
-    "port_instance/async_input_ref_params.fpp";
-    "port_instance/async_product_recv_active.fpp";
-    "state_machine_instance/inside_active.fpp";
-    "state_machine_instance/outside_active.fpp";
-    "top_import/instance_public.fpp";
-    "unconnected/basic.fpp";
-    "unconnected/internal.fpp";
-    "port_matching/template_matched_remote_arg.fpp";
-    "port_matching/template_unmatched.fpp";
-    "port_matching/template_unmatched_remote_arg.fpp";
-    "template/basic_constant.fpp";
-    "template/chained_constants.fpp";
-    "template/constant_param_array_promote.fpp";
-    "template/constant_with_default.fpp";
-    "template/interfaces.fpp";
-    "template/interfaces_basic.fpp";
-    "template/interfaces_valid_port_instance_name_aliased.fpp";
-    "template/state_machine_enum.fpp";
-    "template/struct_parameter_anon_array_promote.fpp";
-    "template/struct_parameter_concat_primitives_promote.fpp";
-    "template/types.fpp";
+    (* ofpp cannot parse the input *)
+    ("numeric_shift/shift_amount_too_large_error", shift);
+    ("numeric_shift/shift_boolean_value_error", shift);
+    ("numeric_shift/shift_float_amount_error", shift);
+    ("numeric_shift/shift_float_value_error", shift);
+    ("numeric_shift/shift_invalid_type_error", shift);
+    ("numeric_shift/shift_negative_amount_error", shift);
+    ("numeric_shift/shift_negative_rshift_error", shift);
+    ("numeric_shift/shift_ok", shift);
+    ("spec_loc/system_ok", "location specifier of a system not parsed");
+    ("spec_loc/system_path_error", "location specifier of a system not parsed");
+    ("top_ports/implements", implements);
+    ("top_ports/implements_port_mismatch_1", implements);
+    ("top_ports/implements_port_mismatch_2", implements);
+    ("top_ports/implements_port_missing", implements);
+    (* ofpp accepts the input *)
+    ("framework_defs/dp_state_not_enum", framework);
+    ("framework_defs/fw_assert_arg_type_not_integer", framework);
+    ("framework_defs/fw_event_id_type_not_alias_type", framework);
+    ("framework_defs/fw_index_type_not_signed", framework);
+    ("framework_defs/fw_log_string_max_size_not_integer", framework);
+    ("framework_defs/fw_obj_simple_reg_buff_size_not_integer", framework);
+    ("framework_defs/fw_opcode_type_not_alias_type", framework);
+    ("framework_defs/fw_size_type_not_unsigned", framework);
+    ("framework_defs/invalid_nonnegative_integer_constant", framework);
+    ("framework_defs/invalid_positive_integer_constant", framework);
+    ("framework_defs/invalid_string_size", framework);
+    ("framework_defs/proc_type_not_module_qualified", framework);
+    ("framework_defs/user_data_size_not_integer", framework);
+    ("framework_defs/user_data_size_not_module_qualified", framework);
+    ("expr/sizeof_string_fw_store_type_not_defined", size_store);
+    ("template/type_arg_string", size_store);
+    ("template/type_param_implied_use", size_store);
+    ("type/string_missing_fw_size_store_type", size_store);
+    ("type/string_size_type_shadowed", size_store);
+    ("type/string_length_shadowed", string_size);
+    ("type/string_missing_default_size_constant", string_size);
+    ("cycle/sizeof_string_1", "cycle through an implied string size missed");
+    ("cycle/sizeof_string_2", "cycle through an implied string size missed");
+    ("component_instance_def/active_no_queue_size", queue_size);
+    ("component_instance_def/shadowed_error", queue_size);
+    ("expr/string_concat_error", concat);
+    ("expr/string_concat_ok", concat);
+    ( "component_instance_def/conflicting_ids_record",
+      "ID range of an instance ignores product record IDs" );
+    ("expr/sizeof_not_displayable", "sizeof of a type of unknown size accepted");
+    ( "port_instance/shadowed_time_get",
+      "implied use of Fw.Time not resolved from the root" );
+    ("state_machine/redef/state_enum", "implied State enum not a symbol");
+    ("system/duplicate", "second system definition not rejected");
+    ( "template/constant_param_array_promote_bad_subscript",
+      "subscript of a promoted array not range-checked" );
+    ("top_ports/internal_port", "topology port to an internal port accepted");
+    (* ofpp only reports errors that fpp-check does not point at *)
+    ("command/duplicate_opcode_implicit", implicit_id);
+    ("container/duplicate_id_implicit", implicit_id);
+    ("event/duplicate_id_implicit", implicit_id);
+    ("param/duplicate_id_implicit", implicit_id);
+    ("record/duplicate_id_implicit", implicit_id);
+    ("tlm_channel/duplicate_id_implicit", implicit_id);
+    ("param/duplicate_save_opcode_explicit", prm_opcode);
+    ("param/duplicate_save_opcode_implicit", prm_opcode);
+    ("param/duplicate_set_opcode_explicit", prm_opcode);
+    ("param/duplicate_set_opcode_implicit", prm_opcode);
+    ("command/duplicate_name_param_save", prm_name);
+    ("command/duplicate_name_param_set", prm_name);
+    ("command/ref_params", ref_params);
+    ("event/ref_params", ref_params);
+    ("event/bad_throttle_interval_extra_member", throttle);
+    ("event/bad_throttle_interval_seconds", throttle);
+    ("event/bad_throttle_interval_useconds", throttle);
+    ("event/bad_throttle_seconds", throttle);
+    ("event/throttle_too_large", throttle);
+    ("event/format_alias_not_numeric", format);
+    ("event/format_not_numeric", format);
+    ("tlm_channel/format_alias_not_numeric", format);
+    ("tlm_channel/format_missing_repl", format);
+    ("tlm_channel/format_not_numeric", format);
+    ("tlm_channel/format_too_many_repls", format);
+    ("event/not_displayable", displayable);
+    ("param/not_displayable", displayable);
+    ("tlm_channel/bad_limit_type", "limit not converted to the channel type");
+    ("tlm_channel/duplicate_limit_high", "duplicate limit not detected");
+    ("tlm_channel/duplicate_limit_low", "duplicate limit not detected");
+    ("param/bad_default", "default not converted to the param type");
+    ("container/priority_negative", "container priority not range-checked");
+    ("enum/undef_constant_2", "use of an undefined enum constant not reported");
+    (* ofpp reports the error at a line fpp-check does not point at *)
+    ("component_instance_def/queued_cpu", elsewhere);
+    ("component_instance_def/queued_priority", elsewhere);
+    ("component_instance_def/queued_stack_size", elsewhere);
+    ("container/missing_record", elsewhere);
+    ("event/zero_throttle_count", elsewhere);
+    ("port_matching/missing_connection", elsewhere);
+    ("port_matching/template_missing_connection", elsewhere);
+    ( "port_numbering/implicit_duplicate_connection_at_matched_output_port",
+      elsewhere );
+    ("port_numbering/missing_connection", elsewhere);
+    ("port_numbering/template_too_many_output_ports", elsewhere);
+    ("port_numbering/too_many_output_ports", elsewhere);
+    ("record/missing_container", elsewhere);
+    ("state_machine/initial_transitions/sm_multiple_transitions", elsewhere);
+    ("state_machine/initial_transitions/state_multiple_transitions", elsewhere);
+    ("top_ports/interface_instance_not_member", elsewhere);
   ]
 
-let is_ok_file ~dir name =
-  let rel = dir ^ "/" ^ name in
-  name = "ok.fpp"
-  || Filename.check_suffix name "_ok.fpp"
-  || List.mem rel extra_pass
+(* ── Running ofpp ─────────────────────────────────────────────────── *)
 
-(* ── Expected error patterns ───────────────────────────────────────── *)
+(* The errors of fpp-check, without the analyses of ofpp. *)
+let config =
+  Fpp.Check.config ~warning_spec:[ Fpp.Check.Disable_all ] ~error_spec:[]
 
-(** Expected error message substrings per test file. When defined, at least one
-    produced error must contain one of the listed substrings. This prevents
-    false passes where an unrelated check (e.g. instance-not-in-topology) masks
-    a missing check. Files not listed here use the default behaviour: any error
-    suffices. *)
-let expected_error_patterns =
-  [
-    (* connection_direct: each file tests a specific connection property *)
-    ("connection_direct/invalid_directions.fpp", [ "direction" ]);
-    ("connection_direct/internal_port.fpp", [ "internal" ]);
-    ( "connection_direct/invalid_port_instance.fpp",
-      [ "no port"; "has no port"; "undefined port" ] );
-    ( "connection_direct/invalid_port_number.fpp",
-      [ "port number"; "index"; "out of range"; "exceeds port size" ] );
-    (* data products: the rule of fpp-check, one message per missing piece *)
-    ("container/missing_ports.fpp", [ "no product get or request port" ]);
-    ("container/missing_product_recv_port.fpp", [ "no product recv port" ]);
-    ("container/missing_product_send_port.fpp", [ "no product send port" ]);
-    ("container/missing_record.fpp", [ "containers but no records" ]);
-    ("record/missing_container.fpp", [ "records but no containers" ]);
-    ("record/missing_ports.fpp", [ "no product get or request port" ]);
-    ("record/missing_product_recv_port.fpp", [ "no product recv port" ]);
-    ("record/missing_product_send_port.fpp", [ "no product send port" ]);
-    ( "tlm_packets/not_deployment_topology.fpp",
-      [ "only a deployment topology may specify a telemetry packet set" ] );
-    (* an absolute name skips the definition that shadows it *)
-    ("connection_direct/shadowed_instance_error.fpp", [ "port type mismatch" ]);
-    ("enum/default_shadowed_error.fpp", [ "enum default" ]);
-    ("state_machine/shadowed_state_error.fpp", [ "is not local" ]);
-    (* a relative name finds the definition that shadows the outer one *)
-    ("component/shadowed_type_error.fpp", [ "dependency cycle" ]);
-    ("component_instance_def/shadowed_error.fpp", [ "requires queue size" ]);
-    ("state_machine/types_shadowed_error.fpp", [ "dependency cycle" ]);
-    ("instance_spec/shadowed_error.fpp", [ "not a qualifier" ]);
-    ("constant/shadowed_error.fpp", [ "common type of bool and Integer" ]);
-    ( "component/shadowed_constant_error.fpp",
-      [ "common type of bool and Integer" ] );
-    ( "state_machine/constants_shadowed_error.fpp",
-      [ "common type of bool and Integer" ] );
-    ("array/default_shadowed_error.fpp", [ "to array A" ]);
-    ("struct/default_shadowed_error.fpp", [ "{ x: bool } to struct S" ]);
-    ( "top_import/deployment_topology.fpp",
-      [ "use of deployment topology is not allowed here" ] );
-    (* templates: the rule that each file tests *)
-    ( "template/interfaces_topology_arg_deployment.fpp",
-      [ "use of deployment topology is not allowed here" ] );
-    ("template/interfaces_arg_missing_port.fpp", [ "is missing" ]);
-    ("template/interfaces_arg_bad_signature.fpp", [ "does not match" ]);
-    ( "template/interfaces_invalid_port_instance.fpp",
-      [ "is not a port instance of interface" ] );
-    ( "template/param_conflict_body_def.fpp",
-      [ "conflicts with a definition in the template body" ] );
-    ( "template/param_conflict_same_name_group.fpp",
-      [ "duplicate template parameter" ] );
-    ("template/struct_parameter_bad_arg.fpp", [ "to struct S" ]);
-    ("template/nested_expand.fpp", [ "cannot be nested" ]);
-    ("template/nested_template_def.fpp", [ "cannot be nested" ]);
-    ( "spec_loc/template_body_inconsistent_path_error.fpp",
-      [ "inconsistent location path" ] );
-    ("spec_loc/template_path_error.fpp", [ "does not match source file" ]);
-    ("port_matching/template_missing_connection.fpp", [ "match" ]);
-  ]
+type error = { file : string; line : int; text : string }
 
-(* ── Check runner ──────────────────────────────────────────────────── *)
+(* The errors of ofpp on [files], checked together as [ofpp check] does, or
+   the parse error that stops it. *)
+let errors files =
+  match List.map (Fpp.parse_file ~includes:true) files with
+  | tus ->
+      let tu_members =
+        List.concat_map
+          (fun (tu : Fpp.Ast.translation_unit) -> tu.tu_members)
+          tus
+      in
+      Fpp.Check.run config { Fpp.Ast.tu_members }
+      |> List.filter_map (fun (d : Fpp.Check.diagnostic) ->
+          if d.severity = `Error then
+            Some
+              {
+                file = d.loc.file;
+                line = d.loc.line;
+                text = Fmt.str "%a" Fpp.Check.pp_diagnostic d;
+              }
+          else None)
+      |> Result.ok
+  | exception Fpp.Parse_error e -> Error e
 
-let all_errors_config =
-  Fpp.Check.config ~warning_spec:[ Fpp.Check.Enable_all ]
-    ~error_spec:[ Fpp.Check.Enable_all ]
+(* ── Discovery ────────────────────────────────────────────────────── *)
 
-let diags_of_file ?(config = Fpp.Check.default) path =
-  match Fpp.parse_file path with
-  | tu -> Fpp.Check.run config tu
-  | exception Fpp.Parse_error _ -> []
-  | exception Fpp.Lexer_error _ -> []
+type test = { name : string; files : string list; ref_txt : string }
 
-let errors_of_file ?config path =
-  diags_of_file ?config path
-  |> List.filter (fun (d : Fpp.Check.diagnostic) -> d.severity = `Error)
+let read path = In_channel.with_open_bin path In_channel.input_all
 
-let test_pass abs_path () =
-  let errs = errors_of_file abs_path in
-  if errs <> [] then
-    Alcotest.failf "expected no errors, got: [%s]"
-      (Test_helpers.format_diags errs)
+(* The tests of [tests.sh]: the words between the quotes of [tests="..."]. *)
+let names tests_sh =
+  match String.split_on_char '"' (read tests_sh) with
+  | _ :: names :: _ ->
+      String.split_on_char '\n' names
+      |> List.map String.trim
+      |> List.filter (( <> ) "")
+  | _ -> Fmt.failwith "%s: no tests=\"...\"" tests_sh
 
-let test_fail ~rel abs_path () =
-  let diags = diags_of_file ~config:all_errors_config abs_path in
-  if diags = [] then Alcotest.fail "expected check diagnostics but got none"
-  else
-    match List.assoc_opt rel expected_error_patterns with
-    | None -> ()
-    | Some patterns ->
-        let has_match =
-          List.exists
-            (fun (d : Fpp.Check.diagnostic) ->
-              List.exists
-                (fun pat -> Test_helpers.msg_contains ~substr:pat d.msg)
-                patterns)
-            diags
-        in
-        if not has_match then
-          Alcotest.failf
-            "diagnostics found but none match expected patterns [%s]: %s"
-            (String.concat "; " patterns)
-            (Test_helpers.format_diags diags)
+let rec dirs rel =
+  Sys.readdir (Filename.concat root rel)
+  |> Array.to_list |> List.sort String.compare
+  |> List.concat_map (fun name ->
+      let rel = if rel = "" then name else rel ^ "/" ^ name in
+      if Sys.is_directory (Filename.concat root rel) then rel :: dirs rel
+      else [])
 
-(* ── Suite construction ────────────────────────────────────────────── *)
-
-let discover_tests () =
+let tests () =
   List.concat_map
     (fun dir ->
-      let dir_path = Filename.concat upstream_dir dir in
-      if not (Sys.file_exists dir_path && Sys.is_directory dir_path) then []
+      let file name = Filename.concat (Filename.concat root dir) name in
+      if not (Sys.file_exists (file "tests.sh")) then []
       else
-        Sys.readdir dir_path |> Array.to_list |> List.sort String.compare
-        |> List.filter_map (fun name ->
-            if not (Filename.check_suffix name ".fpp") then None
-            else
-              let abs_path = Filename.concat dir_path name in
-              let rel = dir ^ "/" ^ name in
-              if is_ok_file ~dir name then
-                Some
-                  (Alcotest.test_case ("pass/" ^ rel) `Quick
-                     (test_pass abs_path))
-              else
-                Some
-                  (Alcotest.test_case ("fail/" ^ rel) `Quick
-                     (test_fail ~rel abs_path))))
-    check_dirs
+        let before =
+          match List.assoc_opt dir run_sh with
+          | Some before -> before
+          | None when Sys.file_exists (file "run.sh") ->
+              Fmt.failwith "%s/run.sh: not in Test_check.run_sh" dir
+          | None -> []
+        in
+        List.map
+          (fun t ->
+            {
+              name = dir ^ "/" ^ t;
+              files = List.map file (before @ [ t ^ ".fpp" ]);
+              ref_txt = read (file (t ^ ".ref.txt"));
+            })
+          (names (file "tests.sh")))
+    (dirs "")
 
-let suite = ("check", discover_tests ())
+(* ── Verdict ──────────────────────────────────────────────────────── *)
+
+(* The lines that fpp-check output points at, as file base names and line
+   numbers: those of [path.fpp:line.col] anywhere in the text. *)
+let ref_lines ref_txt =
+  String.split_on_char '\n' ref_txt
+  |> List.concat_map (String.split_on_char ' ')
+  |> List.filter_map (fun word ->
+      match String.rindex_opt word ':' with
+      | None -> None
+      | Some i -> (
+          let path = String.sub word 0 i in
+          let pos = String.sub word (i + 1) (String.length word - i - 1) in
+          match String.split_on_char '.' pos with
+          | [ line; _ ]
+            when Filename.check_suffix path ".fpp"
+                 || Filename.check_suffix path ".fppi" ->
+              Option.map
+                (fun line -> (Filename.basename path, line))
+                (int_of_string_opt line)
+          | _ -> None))
+
+let texts errs = String.concat "\n" (List.map (fun e -> e.text) errs)
+
+(* [None] when ofpp agrees with fpp-check on [t], or why it does not. Every
+   input of the fpp-check tests parses, so a parse error never agrees. *)
+let disagreement t =
+  match (t.ref_txt, errors t.files) with
+  | _, Error e -> Fmt.kstr Option.some "ofpp cannot parse it: %a" Fpp.pp_error e
+  | "", Ok [] -> None
+  | "", Ok errs -> Some ("fpp-check accepts it; ofpp reports\n" ^ texts errs)
+  | _, Ok [] -> Some ("ofpp accepts it; fpp-check reports\n" ^ t.ref_txt)
+  | _, Ok errs ->
+      let lines = ref_lines t.ref_txt in
+      let at e = List.mem (Filename.basename e.file, e.line) lines in
+      if lines = [] || List.exists at errs then None
+      else
+        Fmt.kstr Option.some
+          "no error of ofpp is at a line of fpp-check:\n%s\nofpp:\n%s" t.ref_txt
+          (texts errs)
+
+let test_case t =
+  Alcotest.test_case t.name `Quick (fun () ->
+      match (disagreement t, List.assoc_opt t.name expected_failures) with
+      | None, None | Some _, Some _ -> ()
+      | Some why, None -> Alcotest.failf "%s: %s" t.name why
+      | None, Some reason ->
+          Alcotest.failf
+            "%s agrees with fpp-check: remove it from expected_failures (%s)"
+            t.name reason)
+
+let test_expected_failures tests () =
+  List.iter
+    (fun (name, _) ->
+      if not (List.exists (fun t -> t.name = name) tests) then
+        Alcotest.failf "expected_failures: %s is not an upstream test" name)
+    expected_failures
+
+let suite =
+  let tests = tests () in
+  ( "check",
+    Alcotest.test_case "expected_failures" `Quick (test_expected_failures tests)
+    :: List.map test_case tests )
