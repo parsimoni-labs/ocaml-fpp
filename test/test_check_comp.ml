@@ -146,6 +146,32 @@ let test_telemetry_limits () =
     }
   |}
 
+let test_ref_params () =
+  expect_error ~substr:"command 'C' cannot have ref parameters"
+    {| passive component C { sync command C(ref a: U32) } |};
+  expect_error ~substr:"event 'E' cannot have ref parameters"
+    {|
+    passive component C {
+      event E(ref a: U32) severity activity low format "{}"
+    }
+  |}
+
+(* The types of event parameters and of parameters are displayable, wherever
+   they are defined. *)
+let test_displayable_members () =
+  expect_error ~substr:"event parameter 'x' type is not displayable"
+    {|
+    type T
+    passive component C {
+      event E(x: T) severity activity low format "{}"
+    }
+  |};
+  expect_error ~substr:"parameter 'P' type is not displayable"
+    {|
+    module M { type T }
+    passive component C { param P: M.T }
+  |}
+
 (* ── Undefined type in component ─────────────────────────────────────── *)
 
 let test_undefined_type () =
@@ -378,6 +404,8 @@ let suite =
       Alcotest.test_case "event_throttle_ranges" `Quick
         test_event_throttle_ranges;
       Alcotest.test_case "telemetry_limits" `Quick test_telemetry_limits;
+      Alcotest.test_case "ref_params" `Quick test_ref_params;
+      Alcotest.test_case "displayable_members" `Quick test_displayable_members;
       Alcotest.test_case "undefined_type" `Quick test_undefined_type;
       Alcotest.test_case "duplicate_command_opcode" `Quick
         test_duplicate_command_opcode;

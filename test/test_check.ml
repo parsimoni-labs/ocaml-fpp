@@ -38,8 +38,6 @@ let run_sh =
 (* ── Expected failures ────────────────────────────────────────────── *)
 
 let queue_size = "active instance with no queue size only warned about"
-let ref_params = "ref parameters of commands and events not rejected"
-let displayable = "event and param types not checked for displayability"
 let elsewhere = "error reported at another line"
 
 (** The tests ofpp gets wrong, with the reason. *)
@@ -51,10 +49,6 @@ let expected_failures =
     ("component_instance_def/shadowed_error", queue_size);
     ("top_ports/internal_port", "topology port to an internal port accepted");
     (* ofpp only reports errors that fpp-check does not point at *)
-    ("command/ref_params", ref_params);
-    ("event/ref_params", ref_params);
-    ("event/not_displayable", displayable);
-    ("param/not_displayable", displayable);
     ("param/bad_default", "default not converted to the param type");
     ("container/priority_negative", "container priority not range-checked");
     ("enum/undef_constant_2", "use of an undefined enum constant not reported");
