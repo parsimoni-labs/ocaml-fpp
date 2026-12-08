@@ -34,8 +34,6 @@ let run_sh =
 
 let expected_failures : (string * string) list =
   [
-    ( "array/dictionary_not_displayable",
-      "ofpp locates a definition or specifier at its name" );
     ( "command/async_passive",
       "ofpp locates a definition or specifier at its name" );
     ( "command/duplicate_opcode_explicit",
@@ -53,8 +51,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "component/shadowed_constant_error",
       "ofpp locates a common type error at the element" );
-    ( "component/shadowed_type_error",
-      "ofpp locates a definition or specifier at its name" );
     ( "component/struct_default_error",
       "ofpp locates a struct conversion error at the member" );
     ( "component_instance_def/active_no_queue_size",
@@ -71,8 +67,6 @@ let expected_failures : (string * string) list =
       "ofpp reports the instance, not the missing port" );
     ( "connection_pattern/duplicate_pattern",
       "ofpp locates a definition or specifier at its name" );
-    ( "constant/dictionary_error",
-      "ofpp locates a definition or specifier at its name" );
     ( "constant/shadowed_error",
       "ofpp locates a common type error at the element" );
     ("constant/undef_3", "ofpp locates an undefined member at its qualifier");
@@ -86,21 +80,7 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "container/missing_product_send_port",
       "ofpp locates a definition or specifier at its name" );
-    ("cycle/alias", "ofpp locates a definition or specifier at its name");
-    ("cycle/array", "ofpp locates a definition or specifier at its name");
-    ("cycle/constant_1", "ofpp locates a definition or specifier at its name");
-    ("cycle/constant_2", "ofpp locates a definition or specifier at its name");
-    ("cycle/enum", "ofpp locates a definition or specifier at its name");
     ("cycle/enum_constant", "ofpp reports an undefined symbol, not the cycle");
-    ( "cycle/sizeof_string_1",
-      "ofpp locates a definition or specifier at its name" );
-    ( "cycle/sizeof_string_2",
-      "ofpp locates a definition or specifier at its name" );
-    ("cycle/struct", "ofpp locates a definition or specifier at its name");
-    ( "enum/invalid_constants",
-      "ofpp locates a definition or specifier at its name" );
-    ( "enum/missing_constant",
-      "ofpp locates a definition or specifier at its name" );
     ( "enum/undef_constant_2",
       "ofpp locates an undefined member at its qualifier" );
     ( "event/duplicate_id_explicit",
@@ -117,35 +97,12 @@ let expected_failures : (string * string) list =
     ("expr/dot_bad_expr", "ofpp locates a member selection at its stem");
     ( "expr/string_concat_error",
       "ofpp locates a binary expression at its left operand" );
-    ( "framework_defs/dp_state_not_enum",
-      "ofpp locates a definition or specifier at its name" );
-    ( "framework_defs/fw_assert_arg_type_not_integer",
-      "ofpp locates a definition or specifier at its name" );
-    ( "framework_defs/fw_event_id_type_not_alias_type",
-      "ofpp locates a definition or specifier at its name" );
-    ( "framework_defs/fw_index_type_not_signed",
-      "ofpp locates a definition or specifier at its name" );
-    ( "framework_defs/fw_log_string_max_size_not_integer",
-      "ofpp locates a definition or specifier at its name" );
-    ( "framework_defs/fw_obj_simple_reg_buff_size_not_integer",
-      "ofpp locates a definition or specifier at its name" );
-    ( "framework_defs/fw_opcode_type_not_alias_type",
-      "ofpp locates a definition or specifier at its name" );
-    ( "framework_defs/fw_size_type_not_unsigned",
-      "ofpp locates a definition or specifier at its name" );
-    ( "framework_defs/proc_type_not_module_qualified",
-      "ofpp locates a definition or specifier at its name" );
-    ( "framework_defs/user_data_size_not_integer",
-      "ofpp locates a definition or specifier at its name" );
-    ( "framework_defs/user_data_size_not_module_qualified",
-      "ofpp locates a definition or specifier at its name" );
     ( "instance_spec/duplicate_instance",
       "ofpp locates a definition or specifier at its name" );
     ( "interface/async_port_in_passive",
       "ofpp locates a definition or specifier at its name" );
     ( "interface/conflict_name",
       "ofpp locates a definition or specifier at its name" );
-    ("interface/cycles", "ofpp locates a definition or specifier at its name");
     ( "interface/duplicate_import",
       "ofpp locates a definition or specifier at its name" );
     ( "interface/duplicate_name",
@@ -229,18 +186,6 @@ let expected_failures : (string * string) list =
     ("record/not_displayable", "ofpp locates a type error at the specifier name");
     ( "spec_init/duplicate_phase",
       "ofpp locates a definition or specifier at its name" );
-    ( "spec_loc/abs_type_dictionary_error",
-      "ofpp locates a definition or specifier at its name" );
-    ( "spec_loc/alias_type_dictionary_error",
-      "ofpp locates a definition or specifier at its name" );
-    ( "spec_loc/array_dictionary_error",
-      "ofpp locates a definition or specifier at its name" );
-    ( "spec_loc/constant_dictionary_error",
-      "ofpp locates a definition or specifier at its name" );
-    ( "spec_loc/enum_dictionary_error",
-      "ofpp locates a definition or specifier at its name" );
-    ( "spec_loc/struct_dictionary_error",
-      "ofpp locates a definition or specifier at its name" );
     ( "state_machine/constants/shadowed_error",
       "ofpp locates a common type error at the element" );
     ( "state_machine/initial_transitions/choice_cycle",
@@ -311,8 +256,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a typed action at its transition" );
     ( "state_machine/typed_elements/state_transition_bad_guard_type",
       "ofpp locates a typed guard at its transition" );
-    ( "state_machine/types/shadowed_error",
-      "ofpp locates a definition or specifier at its name" );
     ( "state_machine/types/struct_default_error",
       "ofpp locates a struct conversion error at the member" );
     ( "state_machine_instance/inside_passive",
@@ -321,8 +264,6 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "struct/default_error",
       "ofpp locates a struct conversion error at the member" );
-    ( "struct/dictionary_not_displayable",
-      "ofpp locates a definition or specifier at its name" );
     ("system/duplicate", "ofpp locates a definition or specifier at its name");
     ( "system/not_deployment_topology",
       "ofpp locates a definition or specifier at its name" );
@@ -370,11 +311,7 @@ let expected_failures : (string * string) list =
       "ofpp locates a definition or specifier at its name" );
     ( "top_import/duplicate_topology",
       "ofpp locates a definition or specifier at its name" );
-    ( "top_import/shadowed_error",
-      "ofpp locates a definition or specifier at its name" );
     ("top_ports/out_to_out", "ofpp locates a direction error at the target port");
-    ( "type/alias_dictionary_not_displayable",
-      "ofpp locates a definition or specifier at its name" );
   ]
 
 (* ── Running ofpp ─────────────────────────────────────────────────── *)
