@@ -889,7 +889,7 @@ let rec check_param_ports ~scope local params inner ms =
         | Some ((iface : qual_ident node), ports)
           when not (List.mem pid.data.port.data ports) ->
             [
-              errorf ~sm_name:scope pid.loc
+              errorf ~sm_name:scope pid.data.port.loc
                 "'%s' is not a port instance of interface '%s'"
                 pid.data.port.data
                 (string_of_qual_ident iface.data);
@@ -922,8 +922,14 @@ let param_group : template_param -> group = function
   | Instance_param _ -> Instance
   | Type_param _ -> Type
 
-(* The errors of parameters that share a name in a name group, or with a
-   definition of the members of the expansion. *)
+(* The location of the value of an argument. *)
+let arg_loc : template_arg -> loc = function
+  | Constant_arg e -> e.loc
+  | Instance_arg qi -> qi.loc
+  | Type_arg t -> t.loc
+
+(* The errors of parameters that share a name in a name group, at the value of
+   the argument, or with a definition of the members of the expansion. *)
 let check_param_names ~scope local pairs =
   let rec go seen = function
     | [] -> []
@@ -933,7 +939,7 @@ let check_param_names ~scope local pairs =
           match List.assoc_opt (g, name.data) seen with
           | Some (first : loc) ->
               [
-                errorf ~sm_name:scope a.loc
+                errorf ~sm_name:scope (arg_loc a.data)
                   "duplicate template parameter '%s' (first bound at %a)"
                   name.data Ast.pp_loc first;
               ]
@@ -950,7 +956,8 @@ let check_param_names ~scope local pairs =
               ]
           | None -> []
         in
-        duplicate @ conflict @ go (((g, name.data), a.loc) :: seen) rest
+        duplicate @ conflict
+        @ go (((g, name.data), arg_loc a.data) :: seen) rest
   in
   go [] pairs
 

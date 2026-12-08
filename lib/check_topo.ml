@@ -608,6 +608,7 @@ let check_ports_exist ~scope conn from_comp to_comp from_inst to_inst
   in
   (from_port_opt, to_port_opt, diags)
 
+(* As fpp-check, a direction error is at the connection. *)
 let check_port_directions ~scope conn from_port to_port from_inst to_inst
     from_port_name to_port_name =
   (if is_input_port from_port then
@@ -620,7 +621,7 @@ let check_port_directions ~scope conn from_port to_port from_inst to_inst
   @
   if is_output_port to_port then
     [
-      errorf ~sm_name:scope conn.Ast.to_port.loc
+      errorf ~sm_name:scope conn.Ast.from_port.loc
         "connection target '%s.%s' has wrong direction: expected input port"
         to_inst to_port_name;
     ]

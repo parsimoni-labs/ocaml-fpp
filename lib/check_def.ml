@@ -680,7 +680,7 @@ let check_struct_def ~scope tu_env (s : Ast.def_struct) =
               (fun (m : Ast.struct_member Ast.node) ->
                 if not (List.mem m.data.name.data known) then
                   [
-                    error ~sm_name:scope m.data.name.loc
+                    error ~sm_name:scope e.loc
                       (Fmt.str "unknown member '%s' in struct '%s' default"
                          m.data.name.data s.name.data);
                   ]

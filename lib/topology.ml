@@ -497,10 +497,12 @@ type item = {
   mutable num_from : int option;
   mutable num_to : int option;
   loc : Ast.loc;
+  ends : Ast.loc * Ast.loc;
   unmatched : bool;
 }
 (** A connection being numbered. [src] are the numbers written in the source,
-    which order the connections; [num] are those assigned so far. *)
+    which order the connections; [num] are those assigned so far. [ends] are the
+    locations of its two ends. *)
 
 let int_of_index (e : Ast.expr Ast.node option) =
   match e with
@@ -529,6 +531,7 @@ let direct_items members =
                 num_from = f;
                 num_to = t;
                 loc = n.loc;
+                ends = (c.from_port.loc, c.to_port.loc);
                 unmatched = c.unmatched;
               })
             g.graph_connections
@@ -549,6 +552,7 @@ let pattern_items env members loc kind source targets =
       num_from = None;
       num_to = None;
       loc;
+      ends = (loc, loc);
       unmatched = false;
     }
   in
@@ -669,6 +673,9 @@ let at_end at i =
 
 let other_instance at i = if i.from_ = at then fst i.to_ else fst i.from_
 
+(* The location of the end of [i] at the port [at]. *)
+let end_loc at i = if i.from_ = at then fst i.ends else snd i.ends
+
 let used items at =
   List.filter_map
     (fun i -> match at_end at i with Some (n, _) -> n | None -> None)
@@ -730,7 +737,7 @@ let copy_numbers error items p1 p2 pairs =
       match (at_end p1 c1, at_end p2 c2) with
       | Some (Some n1, _), Some (Some n2, _) ->
           if n1 <> n2 then
-            errorf error c1.loc
+            errorf error (end_loc p1 c1)
               "port numbers %d at %s.%s and %d at %s.%s do not match" n1 inst
               (snd p1) n2 inst (snd p2);
           false
