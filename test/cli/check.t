@@ -132,3 +132,16 @@ No arguments
   Usage: ofpp check [--help] [OPTION]… FILE…
   ofpp: required argument FILE is missing
   [1]
+
+An error outside a state machine names no state machine.
+
+  $ cat > scopes.fpp <<EOF
+  > constant k = undefined_k
+  > module M { constant j = undefined_j }
+  > EOF
+  $ ofpp check scopes.fpp
+  ✗ scopes.fpp:1:14: error: undefined symbol 'undefined_k'
+  ✗ scopes.fpp:2:25: error: undefined symbol 'undefined_j'
+  
+  ✗ 1/1 file failed
+  [1]

@@ -55,3 +55,32 @@ Only the selected state machine is checked.
   $ ofpp to-ml both.fpp
   ✗ both.fpp:6:24: error in SM 'Typed': typed action 'a' (U32) used in untyped context
   [1]
+
+The definitions of a state machine are checked as ofpp check checks them,
+in its enclosing scopes: an undefined constant in a constant of the state
+machine, and an undefined type in a struct that it defines.
+
+  $ cat > constant.fpp <<EOF
+  > state machine C {
+  >   constant k = undefined_k
+  >   initial enter A
+  >   state A
+  > }
+  > EOF
+  $ ofpp to-ml -o constant.ml constant.fpp
+  ✗ constant.fpp:2:16: error in SM 'C': undefined symbol 'undefined_k'
+  [1]
+  $ test -e constant.ml
+  [1]
+  $ cat > struct.fpp <<EOF
+  > module M {
+  >   state machine S {
+  >     struct T { x: Missing }
+  >     initial enter A
+  >     state A
+  >   }
+  > }
+  > EOF
+  $ ofpp to-ml struct.fpp
+  ✗ struct.fpp:3:19: error in SM 'S': undefined type 'Missing'
+  [1]

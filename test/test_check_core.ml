@@ -801,6 +801,33 @@ let test_state_machine_in_scope () =
   in
   Alcotest.(check (list string)) "no errors" [] errors
 
+(* [Fpp.Check.state_machine] reports the errors of the definitions of a state
+   machine, and none of its enclosing scopes, as [Fpp.Check.run] does. *)
+let test_state_machine_definitions () =
+  let src =
+    {|
+    constant outside = undefined_outside
+    module M {
+      state machine S {
+        constant k = undefined_k
+        struct T { x: Missing }
+        initial enter A
+        state A
+      }
+    }
+  |}
+  in
+  let errors =
+    List.filter_map
+      (fun (d : Fpp.Check.diagnostic) ->
+        if d.severity = `Error then Some d.msg else None)
+      (Fpp.Check.state_machine Fpp.Check.default (parse src) "S")
+  in
+  Alcotest.(check (list string))
+    "its definitions"
+    [ "undefined type 'Missing'"; "undefined symbol 'undefined_k'" ]
+    errors
+
 let suite =
   ( "check_core",
     [
@@ -880,4 +907,6 @@ let suite =
         test_state_machine_at_definition;
       Alcotest.test_case "state_machine_in_scope" `Quick
         test_state_machine_in_scope;
+      Alcotest.test_case "state_machine_definitions" `Quick
+        test_state_machine_definitions;
     ] )
