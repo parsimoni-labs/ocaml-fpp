@@ -178,6 +178,30 @@ let test_choice_branches () =
   test_string
     "state machine M { choice C { if g enter S else do { a } enter S } }" ()
 
+(* [dictionary] marks a type or constant definition, wherever one appears, but
+   never an abstract type. *)
+let test_dictionary_definitions () =
+  List.iter
+    (fun s -> test_rejected s ())
+    [
+      "dictionary type T";
+      "module M { dictionary type T }";
+      "passive component C { dictionary type T }";
+      "state machine M { dictionary type T }";
+    ];
+  let defs =
+    "dictionary type T = U32; dictionary array A = [3] U32; dictionary struct \
+     S { x: U32 }; dictionary enum E { X }; dictionary constant c = 1"
+  in
+  List.iter
+    (fun s -> test_string s ())
+    [
+      defs;
+      "passive component C { " ^ defs ^ " }";
+      "state machine M { " ^ defs ^ " }";
+      "locate dictionary constant c at \"c.fpp\"";
+    ]
+
 let test_limits () =
   test_string
     {|
@@ -366,6 +390,8 @@ let suite =
       Alcotest.test_case "action_list" `Quick test_action_list;
       Alcotest.test_case "do_braces" `Quick test_do_braces;
       Alcotest.test_case "choice_branches" `Quick test_choice_branches;
+      Alcotest.test_case "dictionary_definitions" `Quick
+        test_dictionary_definitions;
       Alcotest.test_case "action_list_spaces" `Quick
         (test_rejected "state machine M { state S { entry do { a b } } }");
       Alcotest.test_case "limits" `Quick test_limits;

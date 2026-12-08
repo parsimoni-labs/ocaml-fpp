@@ -29,6 +29,14 @@ let test_array_string_default () =
   expect_error ~substr:"must be an array expression, got string"
     {| array A = [3] U32 default "hello" |}
 
+(* ── Dictionary definitions ────────────────────────────────────────── *)
+
+let test_dictionary_in_component () =
+  expect_error ~substr:"aliases a non-displayable type"
+    {| passive component C { type T1; dictionary type T2 = T1 } |};
+  expect_error ~substr:"non-displayable"
+    {| passive component C { dictionary constant c = { x = 1 } } |}
+
 (* ── Enum pass cases ─────────────────────────────────────────────────── *)
 
 let test_enum_valid () = expect_no_errors {| enum E { A, B, C } |}
@@ -132,6 +140,8 @@ let suite =
       Alcotest.test_case "string_negative_size" `Quick test_string_negative_size;
       Alcotest.test_case "constant_arithmetic" `Quick test_constant_arithmetic;
       Alcotest.test_case "constant_hex" `Quick test_constant_hex;
+      Alcotest.test_case "dictionary_in_component" `Quick
+        test_dictionary_in_component;
       Alcotest.test_case "constant_undefined_ref" `Quick
         test_constant_undefined_ref;
     ] )
