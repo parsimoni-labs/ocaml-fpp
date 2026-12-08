@@ -207,6 +207,13 @@ let test_separators () =
       "constant a = 0\n@< doc\n";
     ]
 
+(* FPP 3.2 dropped the visibility of an instance specifier, and [private] and
+   [public] are no longer reserved words. *)
+let test_no_visibility () =
+  test_rejected "topology T { private instance c }" ();
+  test_rejected "topology T { public instance c }" ();
+  test_string "constant private = 0; constant public = 1" ()
+
 let with_files files f =
   let dir = Filename.temp_dir "fpp" "" in
   let path name = Filename.concat dir name in
@@ -335,6 +342,7 @@ let suite =
            "passive component C { telemetry X: F32 low { red 3 orange 2 } }");
       Alcotest.test_case "pattern_targets" `Quick test_pattern_targets;
       Alcotest.test_case "separators" `Quick test_separators;
+      Alcotest.test_case "no_visibility" `Quick test_no_visibility;
       Alcotest.test_case "includes" `Quick test_includes;
       Alcotest.test_case "include_errors" `Quick test_include_errors;
     ]
