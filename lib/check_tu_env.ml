@@ -257,14 +257,33 @@ let hides kind other =
   | Topology, Instance | Instance, Topology -> true
   | _ -> false
 
+(* Whether [s] is in the name group of the kinds [want]. *)
+let visible ~want s = List.mem s.kind want || List.exists (hides s.kind) want
+
+(** [non_qualifier ~want env qi] is the innermost definition, in the name group
+    of [want], of the qualifier that starts [qi], if it has no members. [qi]
+    then names nothing. *)
+let non_qualifier ~want env qi =
+  match Ast.list_of_qual_ident qi with
+  | (id : Ast.ident Ast.node) :: _ :: _ -> (
+      let env = if Ast.is_absolute qi then root env else env in
+      let symbols =
+        Option.value ~default:[] (SMap.find_opt id.data env.symbols)
+      in
+      match List.find_opt (visible ~want) symbols with
+      | Some { kind = Module | Component | State_machine; _ } | None -> None
+      | Some _ as s -> s)
+  | _ -> None
+
 let symbol ?(want = []) env qi =
-  match find env (fun env -> env.symbols) qi with
-  | None | Some (_, []) -> None
-  | Some (_, (first :: _ as symbols)) -> (
-      let visible s = List.mem s.kind want || List.exists (hides s.kind) want in
-      match List.find_opt visible symbols with
-      | Some _ as s -> s
-      | None -> Some first)
+  if Option.is_some (non_qualifier ~want env qi) then None
+  else
+    match find env (fun env -> env.symbols) qi with
+    | None | Some (_, []) -> None
+    | Some (_, (first :: _ as symbols)) -> (
+        match List.find_opt (visible ~want) symbols with
+        | Some _ as s -> s
+        | None -> Some first)
 
 let resolve_symbol ?want env qi =
   Option.map (fun s -> (s.kind, s.loc)) (symbol ?want env qi)
@@ -274,14 +293,23 @@ let article kind =
   | 'a' | 'e' | 'i' | 'o' | 'u' -> "an"
   | _ -> "a"
 
+(* The error that [qi], resolved for [want], names no [what]. *)
+let undefined ~want ~scope tu_env (qi : Ast.qual_ident Ast.node) what =
+  let msg =
+    match non_qualifier ~want tu_env qi.data with
+    | Some s ->
+        Fmt.str "invalid use of %s '%s': not a qualifier"
+          (string_of_symbol_kind s.kind)
+          s.full_name
+    | None ->
+        Fmt.str "undefined %s '%s'" what (Ast.string_of_qual_ident qi.data)
+  in
+  [ error ~sm_name:scope qi.loc msg ]
+
 let check_symbol_as_type ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   match resolve_symbol ~want:[ Type ] tu_env qi.data with
   | Some (Type, _) -> []
-  | None ->
-      [
-        error ~sm_name:scope qi.loc
-          (Fmt.str "undefined type '%s'" (Ast.string_of_qual_ident qi.data));
-      ]
+  | None -> undefined ~want:[ Type ] ~scope tu_env qi "type"
   | Some (kind, _) ->
       [
         error ~sm_name:scope qi.loc
@@ -327,12 +355,7 @@ let check_symbol_as_component ~scope tu_env (qi : Ast.qual_ident Ast.node) =
              (article kind)
              (string_of_symbol_kind kind));
       ]
-  | None ->
-      [
-        error ~sm_name:scope qi.loc
-          (Fmt.str "undefined component '%s'"
-             (Ast.string_of_qual_ident qi.data));
-      ]
+  | None -> undefined ~want:[ Component ] ~scope tu_env qi "component"
 
 let check_symbol_as_topology ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   match resolve_symbol ~want:[ Topology ] tu_env qi.data with
@@ -345,11 +368,7 @@ let check_symbol_as_topology ~scope tu_env (qi : Ast.qual_ident Ast.node) =
              (article kind)
              (string_of_symbol_kind kind));
       ]
-  | None ->
-      [
-        error ~sm_name:scope qi.loc
-          (Fmt.str "undefined topology '%s'" (Ast.string_of_qual_ident qi.data));
-      ]
+  | None -> undefined ~want:[ Topology ] ~scope tu_env qi "topology"
 
 let is_builtin_port (qi : Ast.qual_ident) =
   match qi with Ast.Unqualified id -> id.data = "serial" | _ -> false
@@ -373,11 +392,7 @@ let check_symbol_as_port ~scope tu_env (qi : Ast.qual_ident Ast.node) =
                (article kind)
                (string_of_symbol_kind kind));
         ]
-    | None ->
-        [
-          error ~sm_name:scope qi.loc
-            (Fmt.str "undefined port '%s'" (Ast.string_of_qual_ident qi.data));
-        ]
+    | None -> undefined ~want:[ Port ] ~scope tu_env qi "port"
 
 let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   match resolve_symbol ~want:[ State_machine ] tu_env qi.data with
@@ -396,12 +411,7 @@ let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
              (article kind)
              (string_of_symbol_kind kind));
       ]
-  | None ->
-      [
-        error ~sm_name:scope qi.loc
-          (Fmt.str "undefined state machine '%s'"
-             (Ast.string_of_qual_ident qi.data));
-      ]
+  | None -> undefined ~want:[ State_machine ] ~scope tu_env qi "state machine"
 
 let check_symbol_as_interface ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   match resolve_symbol ~want:[ Interface ] tu_env qi.data with
@@ -414,12 +424,7 @@ let check_symbol_as_interface ~scope tu_env (qi : Ast.qual_ident Ast.node) =
              (article kind)
              (string_of_symbol_kind kind));
       ]
-  | None ->
-      [
-        error ~sm_name:scope qi.loc
-          (Fmt.str "undefined interface '%s'"
-             (Ast.string_of_qual_ident qi.data));
-      ]
+  | None -> undefined ~want:[ Interface ] ~scope tu_env qi "interface"
 
 let check_symbol_as_instance ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   match resolve_symbol ~want:[ Instance; Topology ] tu_env qi.data with
@@ -438,7 +443,9 @@ let check_symbol_as_instance ~scope tu_env (qi : Ast.qual_ident Ast.node) =
              (article kind)
              (string_of_symbol_kind kind));
       ]
-  | None -> []
+  | None ->
+      undefined ~want:[ Instance; Topology ] ~scope tu_env qi
+        "component instance"
 
 let check_type_name ~scope tu_env (tn : Ast.type_name Ast.node) =
   match tn.data with

@@ -219,14 +219,6 @@ let check_member_refs ~scope tu_env members =
       match (Ast.unannotate ann).Ast.data with
       | Ast.Comp_instance ci ->
           check_symbol_as_instance ~scope tu_env ci.instance
-          @
-          if Option.is_some (resolve_symbol tu_env ci.instance.data) then []
-          else
-            [
-              errorf ~sm_name:scope ci.instance.loc
-                "undefined component instance '%s'"
-                (Ast.string_of_qual_ident ci.instance.data);
-            ]
       | Ast.Top_import qi -> check_symbol_as_topology ~scope tu_env qi
       | _ -> [])
     members
