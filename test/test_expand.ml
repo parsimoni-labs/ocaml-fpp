@@ -161,17 +161,21 @@ let test_instance_param () =
 
 (* The instances of an expanded topology are those of its arguments. *)
 let test_unconnected () =
-  let warnings =
-    diags_with_config
-      ~warning_spec:[ Fpp.Check.Enable Fpp.Check.Unconnected ]
-      ~error_spec:[] (instance_src "c1")
-    |> List.filter (fun (d : Fpp.Check.diagnostic) -> d.severity = `Warning)
-  in
-  match warnings with
-  | [ d ] when msg_contains ~substr:"'c1.pIn2'" d.msg -> ()
-  | ds ->
-      Alcotest.failf "expected one warning on c1.pIn2, got [%s]"
-        (format_diags ds)
+  Alcotest.(check (list string))
+    "unconnected"
+    [
+      "port 'c1.pIn2' is not connected";
+      "port 'c1.pOut' is not connected";
+      "port 'c2.pIn' is not connected";
+      "port 'c2.pIn2' is not connected";
+    ]
+    (diags_with_config
+       ~warning_spec:
+         [ Fpp.Check.Disable_all; Fpp.Check.Enable Fpp.Check.Unconnected ]
+       ~error_spec:[] (instance_src "c1")
+    |> List.filter_map (fun (d : Fpp.Check.diagnostic) ->
+        if d.severity = `Warning then Some d.msg else None)
+    |> List.sort compare)
 
 let test_arguments () =
   let src args =

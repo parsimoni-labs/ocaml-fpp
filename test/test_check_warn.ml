@@ -294,8 +294,7 @@ let test_deadlock_no_signals () =
 (* ── Unconnected ports: rate group scheduling ─────────────────────── *)
 
 let test_unconnected_unscheduled_active () =
-  expect_warning
-    ~substr:"input port 'sensor.schedIn' has no incoming connection"
+  expect_warning ~substr:"port 'sensor.schedIn' is not connected"
     {|
     port Sched
     active component Sensor {

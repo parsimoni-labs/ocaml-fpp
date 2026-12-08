@@ -7,8 +7,10 @@
     [t.ref.txt] when it reports no error, and with an error when one of its
     errors is at the line and column of the location fpp-check prints before
     [error:], or on any line [t.ref.txt] points at when it prints none there.
-    Warnings do not count. A test that ofpp gets wrong must be in
-    {!expected_failures}, and a test listed there must still disagree. *)
+    Warnings do not count. When upstream also writes the report of
+    [fpp-check -u] to [t-unconnected.ref.txt], the warnings of ofpp about
+    unconnected ports name the same ports. A test that ofpp gets wrong must be
+    in {!expected_failures}, and a test listed there must still disagree. *)
 
 let root = Filename.concat Test_helpers.Upstream.dir "fpp-check"
 
@@ -21,8 +23,7 @@ let run_sh =
   [
     (* [ok] checks fpp-syntax/test/state-machine.fpp, vendored as ok.fpp. *)
     ("state_machine", []);
-    (* Some tests also diff the -u report of unconnected ports, which is not
-       compared: ofpp reports unconnected input ports as warnings. *)
+    (* Some tests also diff the -u report of unconnected ports. *)
     ("template", []);
     ("unconnected", []);
     ("tlm_packets", [ "instances.fpp" ]);
@@ -42,17 +43,19 @@ let config =
 
 type error = { file : string; line : int; col : int; text : string }
 
-(* The errors of ofpp on [files], checked together as [ofpp check] does, or
-   the parse error that stops it. *)
+(* [files] checked together, as [ofpp check] does. *)
+let parse files =
+  let tus = List.map (Fpp.parse_file ~includes:true) files in
+  {
+    Fpp.Ast.tu_members =
+      List.concat_map (fun (tu : Fpp.Ast.translation_unit) -> tu.tu_members) tus;
+  }
+
+(* The errors of ofpp on [files], or the parse error that stops it. *)
 let errors files =
-  match List.map (Fpp.parse_file ~includes:true) files with
-  | tus ->
-      let tu_members =
-        List.concat_map
-          (fun (tu : Fpp.Ast.translation_unit) -> tu.tu_members)
-          tus
-      in
-      Fpp.Check.run config { Fpp.Ast.tu_members }
+  match parse files with
+  | tu ->
+      Fpp.Check.run config tu
       |> List.filter_map (fun (d : Fpp.Check.diagnostic) ->
           if d.severity = `Error then
             Some
@@ -68,7 +71,12 @@ let errors files =
 
 (* ── Discovery ────────────────────────────────────────────────────── *)
 
-type test = { name : string; files : string list; ref_txt : string }
+type test = {
+  name : string;
+  files : string list;
+  ref_txt : string;
+  unconnected : string option;  (** The report of [fpp-check -u], if any. *)
+}
 
 let rec dirs rel =
   Sys.readdir (Filename.concat root rel)
@@ -93,10 +101,15 @@ let tests () =
         in
         List.map
           (fun t ->
+            let unconnected = file (t ^ "-unconnected.ref.txt") in
             {
               name = dir ^ "/" ^ t;
               files = List.map file (before @ [ t ^ ".fpp" ]);
               ref_txt = Test_helpers.Upstream.read (file (t ^ ".ref.txt"));
+              unconnected =
+                (if Sys.file_exists unconnected then
+                   Some (Test_helpers.Upstream.read unconnected)
+                 else None);
             })
           (Test_helpers.Upstream.tests (file "tests.sh")))
     (dirs "")
@@ -105,9 +118,71 @@ let tests () =
 
 let texts errs = String.concat "\n" (List.map (fun e -> e.text) errs)
 
+(* The report of [fpp-check -u]: a block for each topology with unconnected
+   ports, in no particular order, a line for each port, in order. *)
+let report blocks =
+  List.sort compare blocks
+  |> List.concat_map (fun (t, ports) ->
+      (("Topology " ^ t ^ ":") :: List.map (fun p -> "  " ^ p) ports) @ [ "" ])
+  |> String.concat "\n"
+
+let parse_report txt =
+  let rec ports acc = function
+    | p :: rest when String.starts_with ~prefix:"  " p ->
+        ports (String.trim p :: acc) rest
+    | rest -> (List.rev acc, rest)
+  in
+  let rec blocks acc = function
+    | [] -> List.rev acc
+    | line :: rest when String.starts_with ~prefix:"Topology " line ->
+        let name = String.sub line 9 (String.length line - 10) in
+        let ps, rest = ports [] rest in
+        blocks ((name, ps) :: acc) rest
+    | _ :: rest -> blocks acc rest
+  in
+  blocks [] (String.split_on_char '\n' txt)
+
+let unconnected_config =
+  Fpp.Check.config
+    ~warning_spec:
+      [ Fpp.Check.Disable_all; Fpp.Check.Enable Fpp.Check.Unconnected ]
+    ~error_spec:[]
+
+(* The quoted port of an unconnected warning, by topology. *)
+let unconnected_ports files =
+  let port msg =
+    match String.split_on_char '\'' msg with _ :: p :: _ -> p | _ -> msg
+  in
+  let topology (d : Fpp.Check.diagnostic) =
+    match String.index_opt d.sm_name '.' with
+    | Some i -> String.sub d.sm_name (i + 1) (String.length d.sm_name - i - 1)
+    | None -> d.sm_name
+  in
+  let tbl = Hashtbl.create 8 in
+  Fpp.Check.run unconnected_config (parse files)
+  |> List.iter (fun (d : Fpp.Check.diagnostic) ->
+      if d.severity = `Warning then
+        let t = topology d in
+        let ps = Option.value ~default:[] (Hashtbl.find_opt tbl t) in
+        Hashtbl.replace tbl t (port d.msg :: ps));
+  Hashtbl.fold (fun t ps acc -> (t, List.sort_uniq compare ps) :: acc) tbl []
+
+(* [None] when ofpp warns about the unconnected ports that [fpp-check -u]
+   reports. *)
+let unconnected_disagreement t =
+  match t.unconnected with
+  | None -> None
+  | Some ref_txt ->
+      let ofpp = unconnected_ports t.files in
+      let expected = report (parse_report ref_txt) and got = report ofpp in
+      if String.equal expected got then None
+      else
+        Fmt.kstr Option.some "fpp-check -u reports\n%s\nofpp reports\n%s"
+          expected got
+
 (* [None] when ofpp agrees with fpp-check on [t], or why it does not. Every
    input of the fpp-check tests parses, so a parse error never agrees. *)
-let disagreement t =
+let error_disagreement t =
   match (t.ref_txt, errors t.files) with
   | _, Error e -> Fmt.kstr Option.some "ofpp cannot parse it: %a" Fpp.pp_error e
   | "", Ok [] -> None
@@ -126,6 +201,11 @@ let disagreement t =
            ofpp:\n\
            %s"
           t.ref_txt (texts errs)
+
+let disagreement t =
+  match error_disagreement t with
+  | None -> unconnected_disagreement t
+  | why -> why
 
 (* fpp-check prints its error at the location before [error:], then notes. *)
 let test_ref_positions () =

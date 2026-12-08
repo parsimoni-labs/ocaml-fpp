@@ -421,6 +421,35 @@ Only enable deadlock with --warning
   ! coverage.fpp:6:9: warning in SM 'M': state 'T' has no outgoing transitions (potential deadlock)
   ✓ coverage.fpp
 
+Unconnected ports, as fpp-check -u lists them: output ports too, but not an
+internal port, and a port of the topology is not a connection
+  $ cat > unconnected.fpp <<EOF
+  > port P
+  > active component C {
+  >   output port out: P
+  >   output port out2: P
+  >   output port pOut: P
+  >   sync input port in: P
+  >   async input port extra: P
+  >   internal port tick
+  > }
+  > instance c: C base id 0x100 queue size 10 stack size 1024 priority 1
+  > topology T {
+  >   instance c
+  >   port p = c.pOut
+  >   connections G { c.out -> c.in }
+  > }
+  > EOF
+  $ ofpp check --warning=-all,+unc unconnected.fpp
+  +---+-----------------------+--------+---------------------------------+
+  |   | Location              | SM     | Warning                         |
+  +---+-----------------------+--------+---------------------------------+
+  | ! | unconnected.fpp:12:12 | <tu>.T | port 'c.extra' is not connected |
+  | ! | unconnected.fpp:12:12 | <tu>.T | port 'c.out2' is not connected  |
+  | ! | unconnected.fpp:12:12 | <tu>.T | port 'c.pOut' is not connected  |
+  +---+-----------------------+--------+---------------------------------+
+  ✓ unconnected.fpp
+
 Promote all warnings to errors with --error
   $ ofpp check --error=all livelock.fpp
   ✗ livelock.fpp:5:9: error in SM 'M': states {'A', 'B'} form a cycle with no exit

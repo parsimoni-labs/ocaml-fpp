@@ -251,8 +251,12 @@ let test_pattern_inputs_connected () =
   |}
 
 let test_command_source_inputs_connected () =
-  expect_no_warnings
-    {|
+  Alcotest.(check (list string))
+    "only the output port is not connected"
+    [ "port 'd.seqRespOut' is not connected" ]
+  @@ List.map (fun (d : Fpp.Check.diagnostic) -> d.msg)
+  @@ warnings
+       {|
     module Fw {
       port Cmd
       port CmdReg

@@ -89,6 +89,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
+  ! t.fpp:11:12: warning in SM '<tu>.T': port 'a.pingIn' is not connected
   ✓ t.fpp
 
 §5.14 Topology import — from spec §7.12 example
@@ -125,6 +126,12 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
+  +---+-------------+--------+------------------------------+
+  |   | Location    | SM     | Warning                      |
+  +---+-------------+--------+------------------------------+
+  | ! | t.fpp:15:12 | <tu>.A | port 'a.p2' is not connected |
+  | ! | t.fpp:15:12 | <tu>.A | port 'a.p3' is not connected |
+  +---+-------------+--------+------------------------------+
   ✓ t.fpp
 
 §5.14 Pattern graph — command connections (§7.3)
@@ -165,14 +172,12 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  +---+-------------+--------+-------------------------------------------------+
-  |   | Location    | SM     | Warning                                         |
-  +---+-------------+--------+-------------------------------------------------+
-  | ! | t.fpp:28:12 | <tu>.T | input port 'commandSequencer.cmdIn' has no      |
-  |   |             |        | incoming connection                             |
-  | ! | t.fpp:29:12 | <tu>.T | input port 'eventLogger.cmdIn' has no incoming  |
-  |   |             |        | connection                                      |
-  +---+-------------+--------+-------------------------------------------------+
+  +---+-------------+--------+------------------------------------------------+
+  |   | Location    | SM     | Warning                                        |
+  +---+-------------+--------+------------------------------------------------+
+  | ! | t.fpp:28:12 | <tu>.T | port 'commandSequencer.cmdIn' is not connected |
+  | ! | t.fpp:29:12 | <tu>.T | port 'eventLogger.cmdIn' is not connected      |
+  +---+-------------+--------+------------------------------------------------+
   ✓ t.fpp
 
 §5.14 Pattern graph — event connections (§7.3)
@@ -198,7 +203,13 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:16:12: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
+  +---+-------------+--------+---------------------------------------------+
+  |   | Location    | SM     | Warning                                     |
+  +---+-------------+--------+---------------------------------------------+
+  | ! | t.fpp:16:12 | <tu>.T | port 'sensor.cmdIn' is not connected        |
+  | ! | t.fpp:16:12 | <tu>.T | port 'sensor.textEventOut' is not connected |
+  | ! | t.fpp:16:12 | <tu>.T | port 'sensor.timeGet' is not connected      |
+  +---+-------------+--------+---------------------------------------------+
   ✓ t.fpp
 
 §5.14 Pattern graph — health connections (§7.3)
@@ -253,7 +264,16 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:22:12: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
+  +---+-------------+--------+-------------------------------------------+
+  |   | Location    | SM     | Warning                                   |
+  +---+-------------+--------+-------------------------------------------+
+  | ! | t.fpp:21:12 | <tu>.T | port 'paramDb.prmGetOut' is not connected |
+  | ! | t.fpp:22:12 | <tu>.T | port 'sensor.cmdIn' is not connected      |
+  | ! | t.fpp:22:12 | <tu>.T | port 'sensor.cmdRecv' is not connected    |
+  | ! | t.fpp:22:12 | <tu>.T | port 'sensor.cmdReg' is not connected     |
+  | ! | t.fpp:22:12 | <tu>.T | port 'sensor.cmdResp' is not connected    |
+  | ! | t.fpp:22:12 | <tu>.T | port 'sensor.prmGet' is not connected     |
+  +---+-------------+--------+-------------------------------------------+
   ✗ t.fpp:23:30: error in SM '<tu>.T': param pattern source has no Fw.PrmGet input port
   
   ✗ 1/1 file failed
@@ -281,7 +301,12 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:15:12: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
+  +---+-------------+--------+----------------------------------------+
+  |   | Location    | SM     | Warning                                |
+  +---+-------------+--------+----------------------------------------+
+  | ! | t.fpp:15:12 | <tu>.T | port 'sensor.cmdIn' is not connected   |
+  | ! | t.fpp:15:12 | <tu>.T | port 'sensor.timeGet' is not connected |
+  +---+-------------+--------+----------------------------------------+
   ✓ t.fpp
 
 §5.14 Pattern graph — text event connections (§7.3)
@@ -304,7 +329,7 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:13:12: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
+  ! t.fpp:13:12: warning in SM '<tu>.T': port 'sensor.cmdIn' is not connected
   ✓ t.fpp
 
 §5.14 Pattern graph — time connections (§7.3)
@@ -327,7 +352,13 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:13:12: warning in SM '<tu>.T': input port 'sensor.cmdIn' has no incoming connection
+  +---+-------------+--------+--------------------------------------------+
+  |   | Location    | SM     | Warning                                    |
+  +---+-------------+--------+--------------------------------------------+
+  | ! | t.fpp:13:12 | <tu>.T | port 'sensor.cmdIn' is not connected       |
+  | ! | t.fpp:13:12 | <tu>.T | port 'sensor.timeGet' is not connected     |
+  | ! | t.fpp:12:12 | <tu>.T | port 'timeSource.timeOut' is not connected |
+  +---+-------------+--------+--------------------------------------------+
   ✗ t.fpp:14:29: error in SM '<tu>.T': time pattern source has no Fw.Time input port
   
   ✗ 1/1 file failed
@@ -359,14 +390,15 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  +---+-------------+--------+-------------------------------------------------+
-  |   | Location    | SM     | Warning                                         |
-  +---+-------------+--------+-------------------------------------------------+
-  | ! | t.fpp:18:12 | <tu>.T | input port 'sensorA.cmdIn' has no incoming      |
-  |   |             |        | connection                                      |
-  | ! | t.fpp:19:12 | <tu>.T | input port 'sensorB.cmdIn' has no incoming      |
-  |   |             |        | connection                                      |
-  +---+-------------+--------+-------------------------------------------------+
+  +---+-------------+--------+--------------------------------------------+
+  |   | Location    | SM     | Warning                                    |
+  +---+-------------+--------+--------------------------------------------+
+  | ! | t.fpp:18:12 | <tu>.T | port 'sensorA.cmdIn' is not connected      |
+  | ! | t.fpp:18:12 | <tu>.T | port 'sensorA.timeGet' is not connected    |
+  | ! | t.fpp:19:12 | <tu>.T | port 'sensorB.cmdIn' is not connected      |
+  | ! | t.fpp:19:12 | <tu>.T | port 'sensorB.timeGet' is not connected    |
+  | ! | t.fpp:17:12 | <tu>.T | port 'timeSource.timeOut' is not connected |
+  +---+-------------+--------+--------------------------------------------+
   ✗ t.fpp:20:29: error in SM '<tu>.T': time pattern source has no Fw.Time input port
   
   ✗ 1/1 file failed
@@ -435,7 +467,21 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:44:12: warning in SM '<tu>.CDH': input port 'socketGroundInterface.comTlmIn' has no incoming connection
+  +---+-------------+----------+-----------------------------------------------+
+  |   | Location    | SM       | Warning                                       |
+  +---+-------------+----------+-----------------------------------------------+
+  | ! | t.fpp:41:12 | <tu>.CDH | port 'commandSequencer.cmdIn' is not          |
+  |   |             |          | connected                                     |
+  | ! | t.fpp:41:12 | <tu>.CDH | port 'commandSequencer.textEventOut' is not   |
+  |   |             |          | connected                                     |
+  | ! | t.fpp:41:12 | <tu>.CDH | port 'commandSequencer.timeGet' is not        |
+  |   |             |          | connected                                     |
+  | ! | t.fpp:41:12 | <tu>.CDH | port 'commandSequencer.tlmOut' is not         |
+  |   |             |          | connected                                     |
+  | ! | t.fpp:44:12 | <tu>.CDH | port 'socketGroundInterface.comTlmIn' is not  |
+  |   |             |          | connected                                     |
+  | ! | t.fpp:43:12 | <tu>.CDH | port 'timeSource.timeOut' is not connected    |
+  +---+-------------+----------+-----------------------------------------------+
   ✗ t.fpp:47:29: error in SM '<tu>.CDH': time pattern source has no Fw.Time input port
   
   ✗ 1/1 file failed
@@ -504,12 +550,17 @@ Empty topology
   +---+-------------+--------+-------------------------------------------------+
   |   | Location    | SM     | Warning                                         |
   +---+-------------+--------+-------------------------------------------------+
-  | ! | t.fpp:28:12 | <tu>.T | input port 'adcs.cmdIn' has no incoming         |
-  |   |             |        | connection                                      |
-  | ! | t.fpp:26:12 | <tu>.T | input port 'commandDispatcher.cmdIn' has no     |
-  |   |             |        | incoming connection                             |
-  | ! | t.fpp:27:12 | <tu>.T | input port 'rateGroup1Hz.cycleIn' has no        |
-  |   |             |        | incoming connection                             |
+  | ! | t.fpp:28:12 | <tu>.T | port 'adcs.cmdIn' is not connected              |
+  | ! | t.fpp:28:12 | <tu>.T | port 'adcs.timeGet' is not connected            |
+  | ! | t.fpp:28:12 | <tu>.T | port 'adcs.tlmOut' is not connected             |
+  | ! | t.fpp:26:12 | <tu>.T | port 'commandDispatcher.cmdIn' is not connected |
+  | ! | t.fpp:26:12 | <tu>.T | port 'commandDispatcher.timeGet' is not         |
+  |   |             |        | connected                                       |
+  | ! | t.fpp:26:12 | <tu>.T | port 'commandDispatcher.tlmOut' is not          |
+  |   |             |        | connected                                       |
+  | ! | t.fpp:27:12 | <tu>.T | port 'rateGroup1Hz.cycleIn' is not connected    |
+  | ! | t.fpp:27:12 | <tu>.T | port 'rateGroup1Hz.timeGet' is not connected    |
+  | ! | t.fpp:27:12 | <tu>.T | port 'rateGroup1Hz.tlmOut' is not connected     |
   +---+-------------+--------+-------------------------------------------------+
   ✓ t.fpp
 
@@ -532,7 +583,13 @@ Empty topology
   > }
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:10:12: warning in SM '<tu>.T': input port 's.cmdIn' has no incoming connection
+  +---+-------------+--------+-----------------------------------+
+  |   | Location    | SM     | Warning                           |
+  +---+-------------+--------+-----------------------------------+
+  | ! | t.fpp:10:12 | <tu>.T | port 's.cmdIn' is not connected   |
+  | ! | t.fpp:10:12 | <tu>.T | port 's.timeGet' is not connected |
+  | ! | t.fpp:10:12 | <tu>.T | port 's.tlmOut' is not connected  |
+  +---+-------------+--------+-----------------------------------+
   ✓ t.fpp
 
 §5.14 Instance param overrides — native FPP per-topology configuration
@@ -553,14 +610,12 @@ Empty topology
   > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
-  +---+-------------+---------+------------------------------------------------+
-  |   | Location    | SM      | Warning                                        |
-  +---+-------------+---------+------------------------------------------------+
-  | ! | t.fpp:7:12  | <tu>.T1 | input port 'blk.connect' has no incoming       |
-  |   |             |         | connection                                     |
-  | ! | t.fpp:10:12 | <tu>.T2 | input port 'blk.connect' has no incoming       |
-  |   |             |         | connection                                     |
-  +---+-------------+---------+------------------------------------------------+
+  +---+-------------+---------+-------------------------------------+
+  |   | Location    | SM      | Warning                             |
+  +---+-------------+---------+-------------------------------------+
+  | ! | t.fpp:7:12  | <tu>.T1 | port 'blk.connect' is not connected |
+  | ! | t.fpp:10:12 | <tu>.T2 | port 'blk.connect' is not connected |
+  +---+-------------+---------+-------------------------------------+
   ✓ t.fpp
 
 
@@ -579,7 +634,7 @@ Empty topology
   > constant FW_FIXED_LENGTH_STRING_SIZE = 80
   > EOF
   $ ofpp check t.fpp
-  ! t.fpp:7:12: warning in SM '<tu>.T': input port 'net.connect' has no incoming connection
+  ! t.fpp:7:12: warning in SM '<tu>.T': port 'net.connect' is not connected
   ✓ t.fpp
 
 §5.14 Telemetry packet — missing group is a syntax error
