@@ -469,9 +469,16 @@ type eval_result =
   | Float of float
   | String of string
   | Bool of bool
+  | Enum of { name : string; at : Ast.loc; value : int }
   | Array of eval_result list
   | Struct of (string * eval_result) list
   | Unknown
+
+let rec untyped = function
+  | Enum { value; _ } -> Int value
+  | Array vs -> Array (List.map untyped vs)
+  | Struct ms -> Struct (List.map (fun (name, v) -> (name, untyped v)) ms)
+  | (Int _ | Float _ | String _ | Bool _ | Unknown) as v -> v
 
 let eval_dot_access ~scope expr_loc v field diags =
   match v with
@@ -485,7 +492,7 @@ let eval_dot_access ~scope expr_loc v field diags =
                 error ~sm_name:scope field.loc
                   (Fmt.str "struct has no member '%s'" field.data);
               ] ))
-  | Int _ | Float _ | String _ | Bool _ ->
+  | Int _ | Float _ | String _ | Bool _ | Enum _ ->
       ( Unknown,
         diags
         @ [
@@ -503,7 +510,7 @@ let eval_subscript_access ~scope arr_val idx_val arr_loc idx_loc diags =
             error ~sm_name:scope idx_loc
               "array index must be a numeric expression";
           ] )
-  | Int n -> (
+  | Int n | Enum { value = n; _ } -> (
       match arr_val with
       | Array elts ->
           if n < 0 then
@@ -537,6 +544,7 @@ type value_type =
   | F64
   | Bool_type
   | String_type
+  | Enum_type of { name : string; at : Ast.loc }
   | Array_type of int * value_type
   | Struct_type of (string * value_type) list
   | Any
@@ -546,6 +554,7 @@ let rec pp_value_type ppf = function
   | F64 -> Fmt.string ppf "F64"
   | Bool_type -> Fmt.string ppf "bool"
   | String_type -> Fmt.string ppf "string"
+  | Enum_type { name; _ } -> Fmt.pf ppf "enum %s" name
   | Array_type (n, t) -> Fmt.pf ppf "[%d] %a" n pp_value_type t
   | Struct_type ms ->
       let pp_member ppf (name, t) = Fmt.pf ppf "%s: %a" name pp_value_type t in
@@ -554,13 +563,15 @@ let rec pp_value_type ppf = function
 
 let is_scalar = function
   | Array_type _ | Struct_type _ -> false
-  | Integer | F64 | Bool_type | String_type | Any -> true
+  | Integer | F64 | Bool_type | String_type | Enum_type _ | Any -> true
 
 (* The common type of [a] and [b], by the rules of the FPP specification. *)
 let rec common a b =
   let ( let* ) = Option.bind in
   match (a, b) with
   | Any, t | t, Any -> Some t
+  | Enum_type { at; _ }, Enum_type { at = at'; _ } when at = at' -> Some a
+  | Enum_type _, t | t, Enum_type _ -> common Integer t
   | (Integer | F64), (Integer | F64) ->
       Some (if a = F64 || b = F64 then F64 else Integer)
   | Bool_type, Bool_type -> Some Bool_type
@@ -611,6 +622,7 @@ let rec value_type = function
   | Float _ -> F64
   | Bool _ -> Bool_type
   | String _ -> String_type
+  | Enum { name; at; _ } -> Enum_type { name; at }
   | Array vs -> (
       match common_list (List.map value_type vs) with
       | Ok t -> Array_type (List.length vs, t)
@@ -650,7 +662,7 @@ let rec displayable ~visited env (tn : Ast.type_name) =
    becomes an array of copies of itself. *)
 let rec promote shape v =
   match (shape, v) with
-  | Array shape, (Int _ | Float _ | Bool _ | String _) ->
+  | Array shape, (Int _ | Float _ | Bool _ | String _ | Enum _) ->
       Array (List.map (fun s -> promote s v) shape)
   | Array shape, Array vs when List.compare_lengths shape vs = 0 ->
       Array (List.map2 promote shape vs)
@@ -663,7 +675,7 @@ let eval_visiting = Hashtbl.create 16
 let eval_shift ~scope op ((l : Ast.expr Ast.node), lv)
     ((r : Ast.expr Ast.node), rv) diags =
   let operand (e : Ast.expr Ast.node) = function
-    | Int _ | Unknown -> []
+    | Int _ | Enum _ | Unknown -> []
     | v ->
         [
           error ~sm_name:scope e.loc
@@ -673,27 +685,31 @@ let eval_shift ~scope op ((l : Ast.expr Ast.node), lv)
   in
   match (lv, rv, operand l lv @ operand r rv) with
   | _, _, (_ :: _ as errs) -> (Unknown, diags @ errs)
-  | _, Int s, [] when s < 0 || s > 255 ->
+  | _, (Int s | Enum { value = s; _ }), [] when s < 0 || s > 255 ->
       ( Unknown,
         diags
         @ [
             error ~sm_name:scope r.loc
               (Fmt.str "invalid shift amount %d: it must be in [0, 255]" s);
           ] )
-  | Int n, Int s, [] -> (
+  | (Int n | Enum { value = n; _ }), (Int s | Enum { value = s; _ }), [] -> (
       match op with
       | Ast.Rshift -> (Int (n asr min s (Sys.int_size - 1)), diags)
       | _ when s < Sys.int_size && (n lsl s) asr s = n -> (Int (n lsl s), diags)
       | _ -> (Unknown, diags))
   | _ -> (Unknown, diags)
 
+(* An enum operand of an arithmetic operation converts to its value. *)
 let eval_binop ~scope loc op ((_, lv) as l) ((_, rv) as r) diags =
   let arith int_op float_op =
     match (lv, rv) with
-    | Int a, Int b -> (Int (int_op a b), diags)
+    | (Int a | Enum { value = a; _ }), (Int b | Enum { value = b; _ }) ->
+        (Int (int_op a b), diags)
     | Float a, Float b -> (Float (float_op a b), diags)
-    | Int a, Float b -> (Float (float_op (Float.of_int a) b), diags)
-    | Float a, Int b -> (Float (float_op a (Float.of_int b)), diags)
+    | (Int a | Enum { value = a; _ }), Float b ->
+        (Float (float_op (Float.of_int a) b), diags)
+    | Float a, (Int b | Enum { value = b; _ }) ->
+        (Float (float_op a (Float.of_int b)), diags)
     | String _, _ | _, String _ ->
         ( Unknown,
           diags
@@ -718,7 +734,7 @@ let eval_binop ~scope loc op ((_, lv) as l) ((_, rv) as r) diags =
     | Unknown, _ | _, Unknown -> (Unknown, diags)
   in
   match (op, lv, rv) with
-  | Ast.Div, (Int _ | Float _), Int 0 ->
+  | Ast.Div, (Int _ | Float _ | Enum _), (Int 0 | Enum { value = 0; _ }) ->
       ( Unknown,
         diags @ [ error ~sm_name:scope loc "division by zero in constant" ] )
   | Ast.Add, String a, String b -> (String (a ^ b), diags)
@@ -728,7 +744,7 @@ let eval_binop ~scope loc op ((_, lv) as l) ((_, rv) as r) diags =
   | Ast.Div, _, _ -> arith ( / ) ( /. )
   | (Ast.Lshift | Ast.Rshift), _, _ -> eval_shift ~scope op l r diags
 
-let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
+let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
   match e.data with
   | Ast.Literal (Ast.Int s) -> (
       match int_of_string_opt s with
@@ -745,7 +761,7 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
       | None -> (Unknown, []))
   | Ast.Literal (Ast.String s) -> (String s, [])
   | Ast.Literal (Ast.Bool b) -> (Bool b, [])
-  | Ast.Paren inner -> eval_expr ~scope tu_env inner
+  | Ast.Paren inner -> eval_typed ~scope tu_env inner
   | Ast.Sizeof t -> (
       match t.data with
       | Bool | Int (I8 | U8) -> (Int 1, [])
@@ -762,9 +778,9 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
             ] )
       | Qual _ -> (Unknown, []))
   | Ast.Unop (Ast.Minus, inner) -> (
-      let v, diags = eval_expr ~scope tu_env inner in
+      let v, diags = eval_typed ~scope tu_env inner in
       match v with
-      | Int n -> (Int (-n), diags)
+      | Int n | Enum { value = n; _ } -> (Int (-n), diags)
       | Float f -> (Float (-.f), diags)
       | Struct _ | Array _ ->
           ( Unknown,
@@ -775,8 +791,8 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
               ] )
       | _ -> (Unknown, diags))
   | Ast.Binop (l, op, r) ->
-      let lv, ld = eval_expr ~scope tu_env l in
-      let rv, rd = eval_expr ~scope tu_env r in
+      let lv, ld = eval_typed ~scope tu_env l in
+      let rv, rd = eval_typed ~scope tu_env r in
       let diags = ld @ rd in
       eval_binop ~scope e.loc op (l, lv) (r, rv) diags
   | Ast.Ident _ | Ast.Absolute_ident _ -> (
@@ -788,7 +804,7 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
       let vals =
         List.map
           (fun e ->
-            let v, _ = eval_expr ~scope tu_env e in
+            let v, _ = eval_typed ~scope tu_env e in
             v)
           es
       in
@@ -799,15 +815,15 @@ let rec eval_expr ~scope tu_env (e : Ast.expr Ast.node) =
       let vals =
         List.map
           (fun (m : Ast.struct_member Ast.node) ->
-            let v, _ = eval_expr ~scope tu_env m.data.value in
+            let v, _ = eval_typed ~scope tu_env m.data.value in
             (m.data.name.data, v))
           ms
       in
       (Struct vals, [])
   | Ast.Dot (inner, field) -> eval_qual_or_dot ~scope tu_env e.loc inner field
   | Ast.Subscript (arr, idx) ->
-      let av, ad = eval_expr ~scope tu_env arr in
-      let iv, id = eval_expr ~scope tu_env idx in
+      let av, ad = eval_typed ~scope tu_env arr in
+      let iv, id = eval_typed ~scope tu_env idx in
       eval_subscript_access ~scope av iv arr.loc idx.loc (ad @ id)
 
 and eval_constant ~scope tu_env (c : Ast.def_constant) =
@@ -815,7 +831,7 @@ and eval_constant ~scope tu_env (c : Ast.def_constant) =
   if Hashtbl.mem eval_visiting key then (Unknown, [])
   else (
     Hashtbl.replace eval_visiting key ();
-    let r = eval_expr ~scope tu_env c.value in
+    let r = eval_typed ~scope tu_env c.value in
     Hashtbl.remove eval_visiting key;
     r)
 
@@ -844,13 +860,16 @@ and eval_qual_or_dot ~scope tu_env loc inner field =
                   let v =
                     match c.Ast.value with
                     | Some x -> (
-                        match eval_expr ~scope env x with
-                        | Int n, _ -> Some n
+                        match eval_typed ~scope env x with
+                        | (Int n | Enum { value = n; _ }), _ -> Some n
                         | _ -> None)
                     | None -> Option.map succ prev
                   in
                   if c.name.data = field.Ast.data then
-                    Option.map (fun n -> (Int n, [])) v
+                    Option.map
+                      (fun value ->
+                        (Enum { name = e.name.data; at = e.name.loc; value }, []))
+                      v
                   else match v with None -> None | v -> go v rest)
             in
             go (Some (-1)) e.constants))
@@ -861,8 +880,12 @@ and eval_qual_or_dot ~scope tu_env loc inner field =
       match enum_result () with
       | Some r -> r
       | None ->
-          let v, diags = eval_expr ~scope tu_env inner in
+          let v, diags = eval_typed ~scope tu_env inner in
           eval_dot_access ~scope loc v field diags)
+
+let eval_expr ~scope tu_env e =
+  let v, diags = eval_typed ~scope tu_env e in
+  (untyped v, diags)
 
 let check_expr ~scope tu_env (e : Ast.expr Ast.node) =
   let _, diags = eval_expr ~scope tu_env e in
@@ -905,7 +928,7 @@ let check_common_types ~scope tu_env (e : Ast.expr Ast.node) =
     match e.data with
     | Ast.Array es -> (
         let types =
-          List.map (fun e -> value_type (fst (eval_expr ~scope tu_env e))) es
+          List.map (fun e -> value_type (fst (eval_typed ~scope tu_env e))) es
         in
         List.concat_map walk es
         @
@@ -928,12 +951,12 @@ let check_common_types ~scope tu_env (e : Ast.expr Ast.node) =
   walk e
 
 (* Whether a value of type [t] converts to the type [tn] in [env]. A value
-   or a type that does not tell, such as an enum or an abstract type,
-   converts. *)
+   or a type that does not tell, such as an abstract type, converts. An enum
+   value converts to a numeric type, and only its own enum accepts it. *)
 let rec converts ~visited env t (tn : Ast.type_name) =
   match (t, tn) with
   | Any, _ -> true
-  | (Integer | F64), (Ast.Int _ | Ast.Float _) -> true
+  | (Integer | F64 | Enum_type _), (Ast.Int _ | Ast.Float _) -> true
   | Bool_type, Ast.Bool -> true
   | String_type, Ast.String _ -> true
   | _, Ast.Qual qi -> (
@@ -985,10 +1008,17 @@ and converts_def ~visited env t = function
             (fun (m : Ast.struct_type_member) ->
               converts ~visited env t m.type_.data)
             members)
-  | Abstract_def | Enum_def _ | States_def -> true
+  | Enum_def e -> (
+      match t with
+      | Enum_type { at; _ } -> at = e.name.loc
+      | Array_type _ | Struct_type _ | Integer | F64 | Bool_type | String_type
+        ->
+          false
+      | Any -> true)
+  | Abstract_def | States_def -> true
 
 let check_default ~scope env def (e : Ast.expr Ast.node) =
-  let t = value_type (fst (eval_expr ~scope env e)) in
+  let t = value_type (fst (eval_typed ~scope env e)) in
   if converts_def ~visited:[] env t def then []
   else
     let what =
@@ -1005,7 +1035,7 @@ let check_default ~scope env def (e : Ast.expr Ast.node) =
 
 let check_converts ~scope env (e : Ast.expr Ast.node)
     (tn : Ast.type_name Ast.node) =
-  let t = value_type (fst (eval_expr ~scope env e)) in
+  let t = value_type (fst (eval_typed ~scope env e)) in
   if converts ~visited:[] env t tn.data then []
   else
     [

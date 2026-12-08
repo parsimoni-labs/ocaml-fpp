@@ -122,12 +122,12 @@ let check_constant ~scope env name (c : Ast.def_constant) rule =
         (constant_rule rule);
     ]
   in
-  match (fst (eval_expr ~scope env c.value), rule) with
+  match (fst (eval_typed ~scope env c.value), rule) with
   | Int n, Nonnegative when n < 0 -> invalid "integer value" n
   | Int n, Positive when n <= 0 -> invalid "integer value" n
   | Int n, String_size when n < 0 || n > 0x7FFFFFFF -> invalid "string size" n
   | (Int _ | Unknown), _ -> []
-  | (Float _ | String _ | Bool _ | Array _ | Struct _), _ ->
+  | (Float _ | String _ | Bool _ | Enum _ | Array _ | Struct _), _ ->
       [
         errorf ~sm_name:scope c.name.loc
           "framework constant '%s' must have an integer type" name;

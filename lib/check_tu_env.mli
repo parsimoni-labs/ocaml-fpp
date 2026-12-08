@@ -166,6 +166,8 @@ type eval_result =
   | Float of float
   | String of string
   | Bool of bool
+  | Enum of { name : string; at : Ast.loc; value : int }
+      (** A constant of the enum named [name] and defined at [at]. *)
   | Array of eval_result list
   | Struct of (string * eval_result) list
   | Unknown  (** A value that cannot be computed. *)
@@ -176,7 +178,15 @@ val eval_expr :
   Ast.expr Ast.node ->
   eval_result * Check_env.diagnostic list
 (** [eval_expr ~scope env e] evaluates a constant expression, returning the
-    value and any diagnostics. *)
+    value and any diagnostics. An enum constant in the value is converted to its
+    integer value. *)
+
+val eval_typed :
+  scope:string ->
+  tu_env ->
+  Ast.expr Ast.node ->
+  eval_result * Check_env.diagnostic list
+(** [eval_typed] is {!eval_expr} with the enum constants in the value kept. *)
 
 val check_expr :
   scope:string -> tu_env -> Ast.expr Ast.node -> Check_env.diagnostic list

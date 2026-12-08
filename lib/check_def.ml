@@ -563,34 +563,13 @@ let enum_has_constant (e : Ast.def_enum) name =
       c.name.data = name)
     e.constants
 
-(* The enum of the constant that [e] denotes in [env], through the constants
-   that it names, if it denotes one. *)
-let enum_of_expr env e =
-  let rec go visited env (e : Ast.expr Ast.node) =
-    match (e.data, Ast.qual_ident_of_expr e) with
-    | Ast.Paren inner, _ -> go visited env inner
-    | _, None -> None
-    | _, Some qi -> (
-        match find env (fun env -> env.constants) qi with
-        | Some (env, c) when not (List.mem c.name.loc visited) ->
-            go (c.name.loc :: visited) env c.value
-        | Some _ -> None
-        | None -> (
-            match qi with
-            | Ast.Qualified (q, id) -> (
-                match find env (fun env -> env.enums) q.data with
-                | Some (_, en) when enum_has_constant en id.data -> Some en
-                | _ -> None)
-            | Ast.Unqualified _ | Ast.Absolute _ -> None))
-  in
-  go [] env e
-
 (* The type of the value [v], as fpp-check spells it. *)
 let string_of_value_type = function
   | Int _ -> "Integer"
   | Float _ -> "F64"
   | Bool _ -> "bool"
   | String _ -> "string"
+  | Enum { name; _ } -> "enum " ^ name
   | Array _ -> "an array"
   | Struct _ -> "a struct"
   | Unknown -> "an expression"
@@ -605,20 +584,20 @@ let check_enum_default ~scope tu_env (e : Ast.def_enum) =
   | None -> []
   | Some d -> (
       let err fmt = Fmt.kstr (fun m -> [ error ~sm_name:scope d.loc m ]) fmt in
-      match ((strip d).data, enum_of_expr tu_env d) with
+      match ((strip d).data, fst (eval_typed ~scope tu_env d)) with
       | Ast.Ident id, _ when enum_has_constant e id.data -> []
-      | _, Some en when en.name.loc = e.name.loc -> []
-      | _, Some en ->
-          err "cannot convert enum %s to enum %s in enum default" en.name.data
+      | _, Enum { at; _ } when at = e.name.loc -> []
+      | _, Enum { name; _ } ->
+          err "cannot convert enum %s to enum %s in enum default" name
             e.name.data
-      | _, None -> (
+      | _, _ -> (
           match Ast.qual_ident_of_expr (strip d) with
           | Some qi
             when Option.is_none (find tu_env (fun env -> env.constants) qi) ->
               err "enum default '%s' is not a valid enumerator"
                 (Ast.string_of_qual_ident qi)
           | _ ->
-              let v, _ = eval_expr ~scope tu_env d in
+              let v, _ = eval_typed ~scope tu_env d in
               err "cannot convert %s to enum %s in enum default"
                 (string_of_value_type v) e.name.data))
 
@@ -749,38 +728,6 @@ let check_type_def ~scope tu_env members =
       | _ -> [])
     members
 
-(* ── Array enum default check ─────────────────────────────────────── *)
-
-let is_enum_type members (tn : Ast.type_name) =
-  match tn with
-  | Ast.Qual qi ->
-      let name = Ast.string_of_qual_ident qi.data in
-      List.exists
-        (fun ann ->
-          match (Ast.unannotate ann).Ast.data with
-          | Ast.Def_enum e -> e.name.data = name
-          | _ -> false)
-        members
-  | _ -> false
-
-let check_enum_array_default ~scope members (a : Ast.def_array) =
-  if not (is_enum_type members a.elt_type.data) then []
-  else
-    match a.default with
-    | None -> []
-    | Some def -> (
-        match def.data with
-        | Ast.Literal (Ast.Int _)
-        | Ast.Literal (Ast.Float _)
-        | Ast.Literal (Ast.Bool _) ->
-            [
-              error ~sm_name:scope def.loc
-                (Fmt.str
-                   "array '%s' default must use an enum constant, not a literal"
-                   a.name.data);
-            ]
-        | _ -> [])
-
 (* ── TU-level definition checks ──────────────────────────────────── *)
 
 let check_definitions ~scope tu_env members =
@@ -788,9 +735,7 @@ let check_definitions ~scope tu_env members =
     (fun ann ->
       let n = Ast.unannotate ann in
       match n.Ast.data with
-      | Ast.Def_array a ->
-          check_array_def ~scope tu_env a
-          @ check_enum_array_default ~scope members a
+      | Ast.Def_array a -> check_array_def ~scope tu_env a
       | Ast.Def_enum e -> check_enum_def ~scope tu_env e
       | Ast.Def_struct s -> check_struct_def ~scope tu_env s
       | _ -> [])

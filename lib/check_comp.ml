@@ -368,11 +368,11 @@ let max_throttle = 0x7FFF_FFFF
 let check_throttle_period ~scope tu_env (e : Ast.expr Ast.node) =
   let period = "{ seconds: U32, useconds: U32 }" in
   let range name max = function
-    | Int n when n < 0 || n > max ->
+    | (Int n | Enum { value = n; _ }) when n < 0 || n > max ->
         [
           errorf ~sm_name:scope e.loc "%s %d is out of range [0, %d]" name n max;
         ]
-    | Int _ | Float _ | Unknown -> []
+    | Int _ | Float _ | Enum _ | Unknown -> []
     | Bool _ | String _ | Array _ | Struct _ ->
         [ errorf ~sm_name:scope e.loc "cannot convert %s to U32" name ]
   in
@@ -390,7 +390,7 @@ let check_throttle_period ~scope tu_env (e : Ast.expr Ast.node) =
           ]
       | None ->
           List.concat_map (fun (m, v) -> range m (List.assoc m members) v) ms)
-  | (Int _ | Float _) as v ->
+  | (Int _ | Float _ | Enum _) as v ->
       List.concat_map (fun (m, max) -> range m max v) members
   | Unknown -> []
   | Bool _ | String _ | Array _ ->
