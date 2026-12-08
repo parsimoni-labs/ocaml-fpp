@@ -107,6 +107,39 @@ let test_component_qualified_alias_format () =
     array A = [2] C.T format "{x}"
   |}
 
+(* A qualifier names the innermost definition of its name group, which must
+   have members: one that shadows a module of the same name is not a
+   qualifier, one of another name group does not shadow it. *)
+let test_shadowed_qualifier () =
+  let instances other =
+    Fmt.str
+      {|
+      module T {
+        passive component C { }
+        instance c: C base id 0x100
+        %s
+        topology U { instance T.c }
+      }
+    |}
+      other
+  in
+  let types other =
+    Fmt.str
+      {|
+      module M { struct S { } }
+      module N {
+        %s
+        array A = [1] M.S
+      }
+    |}
+      other
+  in
+  expect_no_errors (instances "struct T { }");
+  expect_no_errors (types "constant M = 0");
+  expect_error ~substr:"not a qualifier"
+    (instances "instance T: C base id 0x200");
+  expect_error ~substr:"not a qualifier" (types "array M = [1] U32")
+
 let suite =
   ( "check_tu_env",
     [
@@ -132,4 +165,5 @@ let suite =
         test_component_qualified_type;
       Alcotest.test_case "component_qualified_alias_format" `Quick
         test_component_qualified_alias_format;
+      Alcotest.test_case "shadowed_qualifier" `Quick test_shadowed_qualifier;
     ] )

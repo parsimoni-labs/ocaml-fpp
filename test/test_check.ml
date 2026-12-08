@@ -23,7 +23,6 @@ let check_dirs =
     "command";
     "component";
     "component_instance_def";
-    "component_instance_spec";
     "connection_direct";
     "connection_pattern";
     "constant";
@@ -32,6 +31,7 @@ let check_dirs =
     "enum";
     "event";
     "expr";
+    "instance_spec";
     "interface";
     "internal_port";
     "invalid_symbols";
@@ -126,6 +126,7 @@ let expected_error_patterns =
     ("component/shadowed_type_error.fpp", [ "dependency cycle" ]);
     ("component_instance_def/shadowed_error.fpp", [ "requires queue size" ]);
     ("state_machine/types_shadowed_error.fpp", [ "dependency cycle" ]);
+    ("instance_spec/shadowed_error.fpp", [ "not a qualifier" ]);
   ]
 
 (* ── Check runner ──────────────────────────────────────────────────── *)
