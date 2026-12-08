@@ -6,6 +6,23 @@ let parse s =
   | exception Fpp.Parse_error e ->
       Alcotest.failf "parse error: %a" Fpp.pp_error e
 
+let strip_trailing_ws s =
+  String.split_on_char '\n' s
+  |> List.map (fun line ->
+      let len = String.length line in
+      let i = ref (len - 1) in
+      while !i >= 0 && (line.[!i] = ' ' || line.[!i] = '\t') do
+        decr i
+      done;
+      String.sub line 0 (!i + 1))
+  |> String.concat "\n"
+
+let check_output ~msg actual expected =
+  Alcotest.(check string)
+    msg
+    (strip_trailing_ws (String.trim expected))
+    (strip_trailing_ws (String.trim actual))
+
 let diags s = Fpp.Check.run Fpp.Check.default (parse s)
 
 let diags_with_config ~warning_spec ~error_spec s =
