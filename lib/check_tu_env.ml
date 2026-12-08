@@ -40,7 +40,6 @@ type type_def =
   | Array_def of Ast.def_array
   | Enum_def of Ast.def_enum
   | Struct_def of Ast.def_struct
-  | States_def
 
 type tu_env = {
   symbols : symbol list SMap.t;
@@ -113,6 +112,51 @@ let add_symbol ~path kind (id : Ast.ident Ast.node) env =
 let add_type_symbol ~path def (id : Ast.ident Ast.node) env =
   let env = add_symbol ~path Type id env in
   { env with types = SMap.add id.data def env.types }
+
+(* The state enum of [sm]: [__FPRIME_UNINITIALIZED], then the leaf states in
+   the order of their names, each named by its path with [_], in the smallest
+   unsigned type that counts them. *)
+let state_enum (sm : Ast.def_state_machine) : Ast.def_enum =
+  let node data = { sm.name with data } in
+  let rec leaves prefix acc (st : Ast.def_state) =
+    let name = prefix ^ st.name.data in
+    let substates =
+      List.filter_map
+        (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
+          match (Ast.unannotate ann).Ast.data with
+          | Def_state st -> Some st
+          | _ -> None)
+        st.members
+    in
+    if substates = [] then name :: acc
+    else List.fold_left (leaves (name ^ "_")) acc substates
+  in
+  let states =
+    List.filter_map
+      (fun ann ->
+        match (Ast.unannotate ann).Ast.data with
+        | Ast.Def_state st -> Some st
+        | _ -> None)
+      (Option.value sm.members ~default:[])
+  in
+  let names =
+    "__FPRIME_UNINITIALIZED"
+    :: List.sort String.compare (List.fold_left (leaves "") [] states)
+  in
+  let n = List.length names in
+  let rep : Ast.type_int =
+    if n < 256 then U8 else if n < 65536 then U16 else U32
+  in
+  let constant name : Ast.def_enum_constant Ast.node Ast.annotated =
+    ([], node { Ast.name = node name; value = None }, [])
+  in
+  {
+    name = node "State";
+    type_ = Some (node (Ast.Int rep));
+    constants = List.map constant names;
+    default = None;
+    dictionary = false;
+  }
 
 (** [defs def members] is the definitions that [def] finds in [members]. *)
 let defs def members =
@@ -227,8 +271,10 @@ and sm_scope ~path (sm : Ast.def_state_machine) =
   | None -> empty_tu_env
   | Some members ->
       let path = path ^ sm.name.data ^ "." in
-      build_env ~path (defs state_machine_def members)
-      |> add_type_symbol ~path States_def { sm.name with data = "State" }
+      let state_enum =
+        ([], { sm.name with data = Ast.Def_enum (state_enum sm) }, [])
+      in
+      build_env ~path (defs state_machine_def members @ [ state_enum ])
 
 let build_tu_env members = build_env ~path:"" (merge_modules members)
 
@@ -655,7 +701,7 @@ let rec displayable ~visited env (tn : Ast.type_name) =
                   in
                   displayable ~visited env m.type_.data)
                 s.members
-          | Enum_def _ | States_def -> true))
+          | Enum_def _ -> true))
 
 (* [v] promoted to the shape of the array value [shape], as an element of an
    array expression is promoted to the common type of the elements: a scalar
@@ -994,7 +1040,7 @@ and converts_def ~visited env t = function
         ->
           false
       | Any -> true)
-  | Abstract_def | States_def -> true
+  | Abstract_def -> true
 
 let check_default ~scope env def (e : Ast.expr Ast.node) =
   let t = value_type (fst (eval_typed ~scope env e)) in
@@ -1005,7 +1051,7 @@ let check_default ~scope env def (e : Ast.expr Ast.node) =
       | Array_def a -> "array " ^ a.name.data
       | Struct_def s -> "struct " ^ s.name.data
       | Enum_def e -> "enum " ^ e.name.data
-      | Abstract_def | Alias_def _ | States_def -> "its type"
+      | Abstract_def | Alias_def _ -> "its type"
     in
     [
       error ~sm_name:scope e.loc

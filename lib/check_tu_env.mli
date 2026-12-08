@@ -33,7 +33,6 @@ type type_def =
   | Array_def of Ast.def_array
   | Enum_def of Ast.def_enum
   | Struct_def of Ast.def_struct
-  | States_def  (** The enum of the states of a state machine. *)
 
 type tu_env = {
   symbols : symbol list Check_env.SMap.t;

@@ -72,8 +72,7 @@ let check_constant_exprs ~scope tu_env members =
 (* ── Undefined constant reference checks ──────────────────────────── *)
 
 (* Whether [qi] names a symbol or the constant of an enum, or a prefix of it a
-   constant whose value has the members that the rest selects. The constants
-   of the state enum of a state machine are not known here. *)
+   constant whose value has the members that the rest selects. *)
 let any_prefix_resolves tu_env qi =
   let enum_constant q (id : Ast.ident Ast.node) =
     match find tu_env (fun env -> env.types) q with
@@ -84,7 +83,6 @@ let any_prefix_resolves tu_env qi =
                let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
                c.name.data = id.data)
              e.constants)
-    | Some (_, States_def) -> Some true
     | _ -> None
   in
   let rec prefix = function
