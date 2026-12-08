@@ -44,6 +44,9 @@ type tu_env = {
 }
 (** The type for symbol environments of a translation unit. *)
 
+val empty_tu_env : tu_env
+(** [empty_tu_env] is the environment that defines no symbol. *)
+
 val build_tu_env : Ast.module_member Ast.node Ast.annotated list -> tu_env
 (** [build_tu_env members] walks all module members and builds a symbol
     environment recording every definition with its kind and location. *)

@@ -219,13 +219,15 @@ let pp_diagnostic = Check_env.pp_diagnostic
 let run_analysis config analysis f =
   Check_env.run_analysis (level_of config analysis) f
 
-let state_machine_in ~scope config (sm : Ast.def_state_machine) =
+let state_machine_in ~tu_env ~scope config (sm : Ast.def_state_machine) =
   let sm_name = sm.name.data in
   match sm.members with
   | None -> []
   | Some members ->
       let env = Check_env.build_sm_env ~scope members in
-      let core = Check_core.run ~sm_name ~sm_loc:sm.name.loc env members in
+      let core =
+        Check_core.run ~sm_name ~sm_loc:sm.name.loc ~tu_env env members
+      in
       let coverage =
         run_analysis config Coverage (fun () ->
             Check_warn.signal_coverage ~sm_name env members)
@@ -252,7 +254,8 @@ let state_machine_in ~scope config (sm : Ast.def_state_machine) =
       in
       core @ coverage @ live @ unused @ shadow @ dead @ complete
 
-let state_machine = state_machine_in ~scope:Check_env.empty_env
+let state_machine =
+  state_machine_in ~tu_env:Check_tu_env.empty_tu_env ~scope:Check_env.empty_env
 
 (** The type defined by a module or component member, if any, and the type it
     aliases. *)
@@ -282,20 +285,23 @@ let add_types def scope members =
       | None -> scope)
     scope members
 
-(** State machines of modules and components, with the types in their scope. *)
-let rec collect_state_machines scope members =
+(** State machines of modules and components, with the translation unit scope
+    [tu_env] and the types of their enclosing scopes. *)
+let rec collect_state_machines tu_env scope members =
   let scope = add_types type_def scope members in
   List.concat_map
     (fun (_, n, _) ->
       match n.Ast.data with
-      | Ast.Def_state_machine sm -> [ (scope, sm) ]
-      | Ast.Def_module m -> collect_state_machines scope m.Ast.members
+      | Ast.Def_state_machine sm -> [ (tu_env, scope, sm) ]
+      | Ast.Def_module m ->
+          let tu_env = Check_tu_env.enter_module tu_env m.name.data in
+          collect_state_machines tu_env scope m.Ast.members
       | Ast.Def_component c ->
           let scope = add_types comp_type_def scope c.members in
           List.filter_map
             (fun (_, (n : Ast.component_member Ast.node), _) ->
               match n.Ast.data with
-              | Ast.Def_state_machine sm -> Some (scope, sm)
+              | Ast.Def_state_machine sm -> Some (tu_env, scope, sm)
               | _ -> None)
             c.members
       | _ -> [])
@@ -303,12 +309,15 @@ let rec collect_state_machines scope members =
 
 let run config (tu : Ast.translation_unit) =
   let tu = { Ast.tu_members = Check_tu_env.merge_modules tu.tu_members } in
+  let tu_env = Check_tu_env.build_tu_env tu.Ast.tu_members in
   let tu_diags =
     Check_tu.run ~unconnected:config.unconnected ~sync_cycle:config.sync_cycle
-      tu.Ast.tu_members
+      tu_env tu.Ast.tu_members
   in
-  let sms = collect_state_machines Check_env.empty_env tu.Ast.tu_members in
+  let sms = collect_state_machines tu_env Check_env.empty_env tu.tu_members in
   let sm_diags =
-    List.concat_map (fun (scope, sm) -> state_machine_in ~scope config sm) sms
+    List.concat_map
+      (fun (tu_env, scope, sm) -> state_machine_in ~tu_env ~scope config sm)
+      sms
   in
   tu_diags @ sm_diags

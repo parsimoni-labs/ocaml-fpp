@@ -5,9 +5,8 @@
     validation, and instance/topology checks. This module is internal to the
     [fpp] library. *)
 
-let run ~unconnected ~sync_cycle members =
+let run ~unconnected ~sync_cycle tu_env members =
   let scope = "<tu>" in
-  let tu_env = Check_tu_env.build_tu_env members in
   let redefs = Check_redef.run ~scope members in
   let syms = Check_sym.run ~scope tu_env members in
   let defs = Check_def.run ~scope tu_env members in

@@ -452,42 +452,36 @@ let is_builtin_type name =
       true
   | _ -> false
 
-let verify_type_name ~sm_name env (tn : Ast.type_name Ast.node) =
+let verify_type_name ~sm_name ~tu_env env (tn : Ast.type_name Ast.node) =
   match tn.data with
-  | Ast.Qual qi -> (
-      let name =
-        match qi.data with
-        | Ast.Unqualified id -> id.data
-        | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
-      in
-      match String.split_on_char '.' name with
-      | [ simple ] ->
-          if (not (SMap.mem simple env.types)) && not (is_builtin_type simple)
-          then [ error ~sm_name qi.loc (Fmt.str "undefined type '%s'" simple) ]
-          else []
-      | _ -> [])
+  | Ast.Qual { data = Ast.Unqualified id; loc } ->
+      if (not (SMap.mem id.data env.types)) && not (is_builtin_type id.data)
+      then [ error ~sm_name loc (Fmt.str "undefined type '%s'" id.data) ]
+      else []
+  | Ast.Qual ({ data = Ast.Qualified _; _ } as qi) ->
+      Check_tu_env.check_symbol_as_type ~scope:sm_name tu_env qi
   | _ -> []
 
-let verify_type_name_opt ~sm_name env = function
-  | Some tn -> verify_type_name ~sm_name env tn
+let verify_type_name_opt ~sm_name ~tu_env env = function
+  | Some tn -> verify_type_name ~sm_name ~tu_env env tn
   | None -> []
 
-let undef_type_refs ~sm_name env members =
+let undef_type_refs ~sm_name ~tu_env env members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_action a -> verify_type_name_opt ~sm_name env a.type_
-      | Ast.Def_guard g -> verify_type_name_opt ~sm_name env g.type_
-      | Ast.Def_signal s -> verify_type_name_opt ~sm_name env s.type_
-      | Ast.Def_array a -> verify_type_name ~sm_name env a.elt_type
-      | Ast.Def_enum e -> verify_type_name_opt ~sm_name env e.type_
+      | Ast.Def_action a -> verify_type_name_opt ~sm_name ~tu_env env a.type_
+      | Ast.Def_guard g -> verify_type_name_opt ~sm_name ~tu_env env g.type_
+      | Ast.Def_signal s -> verify_type_name_opt ~sm_name ~tu_env env s.type_
+      | Ast.Def_array a -> verify_type_name ~sm_name ~tu_env env a.elt_type
+      | Ast.Def_enum e -> verify_type_name_opt ~sm_name ~tu_env env e.type_
       | Ast.Def_struct s ->
           List.concat_map
             (fun ann ->
               let (m : Ast.struct_type_member) =
                 (Ast.unannotate ann).Ast.data
               in
-              verify_type_name ~sm_name env m.type_)
+              verify_type_name ~sm_name ~tu_env env m.type_)
             s.members
       | _ -> [])
     members
@@ -603,40 +597,38 @@ let validate_defaults ~sm_name members =
       | _ -> [])
     members
 
-(** [resolve_type env tn] is [tn] with the type aliases of [env] followed,
-    stopping at a cycle. *)
-let resolve_type env (tn : Ast.type_name Ast.node) =
+(** [resolve_type ~tu_env env tn] is [tn] with the type aliases followed,
+    stopping at a cycle: those of [env] for a name, those of the translation
+    unit [tu_env] for a qualified name. *)
+let resolve_type ~tu_env env (tn : Ast.type_name Ast.node) =
   let rec go visited (tn : Ast.type_name Ast.node) =
     match tn.data with
-    | Ast.Qual qi -> (
-        let name =
-          match qi.data with
-          | Ast.Unqualified id -> id.data
-          | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
-        in
-        match SMap.find_opt name env.type_aliases with
-        | Some target when not (List.mem name visited) ->
-            go (name :: visited) target
+    | Ast.Qual { data = Ast.Unqualified id; _ } -> (
+        match SMap.find_opt id.data env.type_aliases with
+        | Some target when not (List.mem id.data visited) ->
+            go (id.data :: visited) target
         | _ -> tn)
+    | Ast.Qual { data = Ast.Qualified _; _ } ->
+        { tn with data = Check_tu_env.resolve_alias tu_env tn.data }
     | _ -> tn
   in
   go [] tn
 
-let is_numeric_resolved env tn =
-  let resolved = resolve_type env tn in
+let is_numeric_resolved ~tu_env env tn =
+  let resolved = resolve_type ~tu_env env tn in
   match resolved.data with
   | Ast.Int _ | Ast.Float _ -> true
   | Ast.Bool -> true
   | _ -> false
 
-let validate_formats ~sm_name env members =
+let validate_formats ~sm_name ~tu_env env members =
   List.concat_map
     (fun (ann : Ast.state_machine_member Ast.node Ast.annotated) ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Def_array a -> (
           match a.format with
           | Some fmt ->
-              if not (is_numeric_resolved env a.elt_type) then
+              if not (is_numeric_resolved ~tu_env env a.elt_type) then
                 [
                   error ~sm_name fmt.loc
                     (Fmt.str
@@ -654,7 +646,7 @@ let validate_formats ~sm_name env members =
               in
               match m.format with
               | Some fmt ->
-                  if not (is_numeric_resolved env m.type_) then
+                  if not (is_numeric_resolved ~tu_env env m.type_) then
                     [
                       error ~sm_name fmt.loc
                         (Fmt.str
@@ -818,14 +810,14 @@ let numeric (tn : Ast.type_name) =
   | Float F64 -> Some (`Float, 64)
   | _ -> None
 
-let resolve env (tn : Ast.type_name) =
-  (resolve_type env (Ast.node Ast.dummy_loc tn)).data
+let resolve ~tu_env env (tn : Ast.type_name) =
+  (resolve_type ~tu_env env (Ast.node Ast.dummy_loc tn)).data
 
 (** Whether a value of type [a] can be passed where [b] is expected. *)
-let converts env a b =
+let converts ~tu_env env a b =
   equal_type_name a b
   ||
-  let a = resolve env a and b = resolve env b in
+  let a = resolve ~tu_env env a and b = resolve ~tu_env env b in
   equal_type_name a b
   ||
   match (numeric a, numeric b) with
@@ -835,17 +827,17 @@ let converts env a b =
 (** The type of the data that reaches a choice. *)
 type incoming = Untyped | Typed of Ast.type_name
 
-(** [join_incoming env ~clash previous incoming] is the type of a choice that
-    [incoming] reaches, and that [previous] reached before. [clash a b] is
+(** [join_incoming ~tu_env env ~clash previous incoming] is the type of a choice
+    that [incoming] reaches, and that [previous] reached before. [clash a b] is
     called when the types [a] and [b] cannot be joined, and the result is then
     [a]. *)
-let join_incoming env ~clash previous incoming =
+let join_incoming ~tu_env env ~clash previous incoming =
   match (previous, incoming) with
   | None, t -> t
   | Some Untyped, _ | _, Untyped -> Untyped
   | Some (Typed a), Typed b ->
-      if converts env b a then Typed a
-      else if converts env a b then Typed b
+      if converts ~tu_env env b a then Typed a
+      else if converts ~tu_env env a b then Typed b
       else (
         clash a b;
         Typed a)
@@ -859,7 +851,7 @@ let equal_incoming previous joined =
 (** Type of each choice that is reached, by qualified name, and the pairs of
     types that cannot be joined. One transition without data is enough to make a
     choice untyped. *)
-let choice_types env names members =
+let choice_types ~tu_env env names members =
   let types : (string, incoming) Hashtbl.t = Hashtbl.create 16 in
   let clashes = ref [] in
   let rec reach ~scope incoming (te : Ast.transition_expr Ast.node) =
@@ -870,7 +862,7 @@ let choice_types env names members =
           if not (List.exists (fun (c', _, _) -> c' == c) !clashes) then
             clashes := (c, a, b) :: !clashes
         in
-        let joined = join_incoming env ~clash previous incoming in
+        let joined = join_incoming ~tu_env env ~clash previous incoming in
         let same = equal_incoming previous joined in
         if not same then (
           Hashtbl.replace types name joined;
@@ -904,7 +896,7 @@ let choice_types env names members =
   (types, List.rev !clashes)
 
 (** Check typed actions in an untyped or typed context. *)
-let verify_action_type ~sm_name env ~context_type loc
+let verify_action_type ~sm_name ~tu_env env ~context_type loc
     (actions : Ast.ident Ast.node list) =
   List.concat_map
     (fun (id : Ast.ident Ast.node) ->
@@ -919,7 +911,7 @@ let verify_action_type ~sm_name env ~context_type loc
                      (string_of_type_name atype.data));
               ]
           | Some ctx ->
-              if converts env ctx atype.data then []
+              if converts ~tu_env env ctx atype.data then []
               else
                 [
                   error ~sm_name loc
@@ -933,7 +925,7 @@ let verify_action_type ~sm_name env ~context_type loc
     actions
 
 (** Check typed guard in a context. *)
-let verify_guard_type ~sm_name env ~context_type loc
+let verify_guard_type ~sm_name ~tu_env env ~context_type loc
     (guard_opt : Ast.ident Ast.node option) =
   match guard_opt with
   | None -> []
@@ -949,7 +941,7 @@ let verify_guard_type ~sm_name env ~context_type loc
                      (string_of_type_name gtype.data));
               ]
           | Some ctx ->
-              if converts env ctx gtype.data then []
+              if converts ~tu_env env ctx gtype.data then []
               else
                 [
                   error ~sm_name loc
@@ -970,46 +962,50 @@ let choice_type names types ~scope (c : Ast.def_choice) =
       | Some Untyped | None -> None)
   | None -> None
 
-let check_choice_typed ~sm_name env ~context_type (c : Ast.def_choice) =
+let check_choice_typed ~sm_name ~tu_env env ~context_type (c : Ast.def_choice) =
   List.concat_map
     (fun cm ->
       match cm with
       | Ast.If (guard_opt, te) ->
-          verify_guard_type ~sm_name env ~context_type te.loc guard_opt
-          @ verify_action_type ~sm_name env ~context_type te.loc te.data.actions
+          verify_guard_type ~sm_name ~tu_env env ~context_type te.loc guard_opt
+          @ verify_action_type ~sm_name ~tu_env env ~context_type te.loc
+              te.data.actions
       | Ast.Else te ->
-          verify_action_type ~sm_name env ~context_type te.loc te.data.actions)
+          verify_action_type ~sm_name ~tu_env env ~context_type te.loc
+            te.data.actions)
     c.members
 
 (* The guard and actions of a transition take the type of its signal. *)
-let check_transition_typed ~sm_name env (tr : Ast.spec_state_transition) =
+let check_transition_typed ~sm_name ~tu_env env (tr : Ast.spec_state_transition)
+    =
   let sig_type =
     match SMap.find_opt tr.signal.data env.signal_types with
     | Some opt -> Option.map (fun n -> n.Ast.data) opt
     | None -> None
   in
   let guard_diags =
-    verify_guard_type ~sm_name env ~context_type:sig_type tr.signal.loc tr.guard
+    verify_guard_type ~sm_name ~tu_env env ~context_type:sig_type tr.signal.loc
+      tr.guard
   in
   let action_diags =
     match tr.action with
     | Ast.Transition te ->
-        verify_action_type ~sm_name env ~context_type:sig_type tr.signal.loc
-          te.data.actions
+        verify_action_type ~sm_name ~tu_env env ~context_type:sig_type
+          tr.signal.loc te.data.actions
     | Ast.Do actions ->
-        verify_action_type ~sm_name env ~context_type:sig_type tr.signal.loc
-          actions
+        verify_action_type ~sm_name ~tu_env env ~context_type:sig_type
+          tr.signal.loc actions
   in
   guard_diags @ action_diags
 
 (* Entry and exit actions run without data. *)
-let check_entry_exit_typed ~sm_name env (st : Ast.def_state) actions =
+let check_entry_exit_typed ~sm_name ~tu_env env (st : Ast.def_state) actions =
   let loc = match actions with a :: _ -> a.Ast.loc | [] -> st.name.loc in
-  verify_action_type ~sm_name env ~context_type:None loc actions
+  verify_action_type ~sm_name ~tu_env env ~context_type:None loc actions
 
-let typed_element_checks ~sm_name env members =
+let typed_element_checks ~sm_name ~tu_env env members =
   let names = sm_names members in
-  let types, clashes = choice_types env names members in
+  let types, clashes = choice_types ~tu_env env names members in
   let choice_diags =
     List.map
       (fun ((c : Ast.def_choice), a, b) ->
@@ -1019,10 +1015,11 @@ let typed_element_checks ~sm_name env members =
   in
   let choice ~scope c =
     let context_type = choice_type names types ~scope c in
-    check_choice_typed ~sm_name env ~context_type c
+    check_choice_typed ~sm_name ~tu_env env ~context_type c
   in
   let initial (te : Ast.transition_expr Ast.node) =
-    verify_action_type ~sm_name env ~context_type:None te.loc te.data.actions
+    verify_action_type ~sm_name ~tu_env env ~context_type:None te.loc
+      te.data.actions
   in
   let rec from_state ~scope (st : Ast.def_state) =
     let scope = state_scope ~scope st in
@@ -1031,8 +1028,8 @@ let typed_element_checks ~sm_name env members =
         match (Ast.unannotate ann).Ast.data with
         | Ast.Initial te -> initial te
         | Ast.Entry actions | Ast.Exit actions ->
-            check_entry_exit_typed ~sm_name env st actions
-        | Ast.Transition tr -> check_transition_typed ~sm_name env tr
+            check_entry_exit_typed ~sm_name ~tu_env env st actions
+        | Ast.Transition tr -> check_transition_typed ~sm_name ~tu_env env tr
         | Ast.Def_choice c -> choice ~scope c
         | Ast.Def_state sub -> from_state ~scope sub
         | _ -> [])
@@ -1052,7 +1049,7 @@ let typed_element_checks ~sm_name env members =
 
 (* ── Public entry point ─────────────────────────────────────────────── *)
 
-let run ~sm_name ~sm_loc env members =
+let run ~sm_name ~sm_loc ~tu_env env members =
   let dup_names = duplicate_names ~sm_name members in
   let state_dup_names =
     List.concat_map
@@ -1075,10 +1072,10 @@ let run ~sm_name ~sm_loc env members =
   let dup_signals = collect_dup_signals ~sm_name members in
   let reachability = unreachable ~sm_name members in
   let cycles = choice_cycles ~sm_name members in
-  let undef_types = undef_type_refs ~sm_name env members in
+  let undef_types = undef_type_refs ~sm_name ~tu_env env members in
   let undef_consts = undef_constant_refs ~sm_name env members in
   let defaults = validate_defaults ~sm_name members in
-  let formats = validate_formats ~sm_name env members in
+  let formats = validate_formats ~sm_name ~tu_env env members in
   let names = sm_names members in
   let scope =
     validate_sm_initial_scope ~sm_name members
@@ -1090,7 +1087,7 @@ let run ~sm_name ~sm_loc env members =
           | _ -> [])
         members
   in
-  let typed = typed_element_checks ~sm_name env members in
+  let typed = typed_element_checks ~sm_name ~tu_env env members in
   dup_names @ state_dup_names @ initial @ state_initial @ undef @ dup_signals
   @ reachability @ cycles @ undef_types @ undef_consts @ defaults @ formats
   @ scope @ typed
