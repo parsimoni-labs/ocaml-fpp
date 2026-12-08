@@ -113,6 +113,21 @@ let test_event_format_types () =
         Alcotest.failf "undefined type checked against a format: %s" d.msg)
     errs
 
+(* A throttle count is in [1, 2^31), and a throttle period converts to
+   [{ seconds: U32, useconds: U32 }] with fewer than 10^6 microseconds. *)
+let test_event_throttle_ranges () =
+  let event throttle =
+    Fmt.str
+      {| passive component C { event E severity activity low format "" %s } |}
+      throttle
+  in
+  expect_error ~substr:"throttle count" (event "throttle 0x80000000");
+  expect_error ~substr:"cannot convert"
+    (event "throttle 10 every { seconds = 1, minutes = 10 }");
+  expect_error ~substr:"useconds"
+    (event "throttle 10 every { useconds = 1000000 }");
+  expect_error ~substr:"seconds" (event "throttle 10 every { seconds = -1 }")
+
 (* ── Undefined type in component ─────────────────────────────────────── *)
 
 let test_undefined_type () =
@@ -342,6 +357,8 @@ let suite =
       Alcotest.test_case "event_format_mismatch" `Quick
         test_event_format_mismatch;
       Alcotest.test_case "event_format_types" `Quick test_event_format_types;
+      Alcotest.test_case "event_throttle_ranges" `Quick
+        test_event_throttle_ranges;
       Alcotest.test_case "undefined_type" `Quick test_undefined_type;
       Alcotest.test_case "duplicate_command_opcode" `Quick
         test_duplicate_command_opcode;

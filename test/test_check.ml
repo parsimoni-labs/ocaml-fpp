@@ -39,7 +39,6 @@ let run_sh =
 
 let queue_size = "active instance with no queue size only warned about"
 let ref_params = "ref parameters of commands and events not rejected"
-let throttle = "event throttle values not range-checked"
 let displayable = "event and param types not checked for displayability"
 let elsewhere = "error reported at another line"
 
@@ -54,11 +53,6 @@ let expected_failures =
     (* ofpp only reports errors that fpp-check does not point at *)
     ("command/ref_params", ref_params);
     ("event/ref_params", ref_params);
-    ("event/bad_throttle_interval_extra_member", throttle);
-    ("event/bad_throttle_interval_seconds", throttle);
-    ("event/bad_throttle_interval_useconds", throttle);
-    ("event/bad_throttle_seconds", throttle);
-    ("event/throttle_too_large", throttle);
     ("event/not_displayable", displayable);
     ("param/not_displayable", displayable);
     ("tlm_channel/bad_limit_type", "limit not converted to the channel type");
