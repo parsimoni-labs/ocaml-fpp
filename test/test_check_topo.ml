@@ -458,6 +458,46 @@ let undefined_once members () =
     [ "undefined component instance 'u'" ]
     (List.map (fun (d : Fpp.Check.diagnostic) -> d.msg) about_u)
 
+(* An undefined instance in a telemetry packet set is reported once, as
+   undefined. *)
+let undefined_in_packets ~channel ~omit () =
+  let src =
+    Fmt.str
+      {|
+    module Fw {
+      port Tlm
+      port Time
+    }
+    passive component C {
+      telemetry port tlmOut
+      time get port timeGetOut
+      telemetry T: U32
+    }
+    instance a: C base id 0x100
+    deployment topology T {
+      instance a
+      telemetry packets P {
+        packet K group 0 {
+          a.T
+          %s
+        }
+      } omit {
+        %s
+      }
+    }
+  |}
+      channel omit
+  in
+  let about_u =
+    List.filter
+      (fun (d : Fpp.Check.diagnostic) -> msg_contains ~substr:"'u'" d.msg)
+      (errors src)
+  in
+  Alcotest.(check (list string))
+    "errors about u"
+    [ "undefined component instance 'u'" ]
+    (List.map (fun (d : Fpp.Check.diagnostic) -> d.msg) about_u)
+
 (* ── Port numbering (expected numbers from fpp-to-layout) ─────────────── *)
 
 let numbered src =
@@ -771,6 +811,10 @@ let suite =
         (undefined_once "time connections instance u");
       Alcotest.test_case "undefined_pattern_target" `Quick
         (undefined_once "command connections instance a { u }");
+      Alcotest.test_case "undefined_packet_instance" `Quick
+        (undefined_in_packets ~channel:"u.T" ~omit:"");
+      Alcotest.test_case "undefined_omitted_instance" `Quick
+        (undefined_in_packets ~channel:"" ~omit:"u.T");
       Alcotest.test_case "flatten_topology_instance" `Quick
         test_flatten_topology_instance;
       Alcotest.test_case "numbering_general" `Quick test_numbering_general;
