@@ -315,93 +315,54 @@ let collect_dup_signals ~sm_name members =
 
 (* ── Reachability analysis ──────────────────────────────────────────── *)
 
-let collect_all_targets members =
-  let states = Hashtbl.create 16 in
-  let choices = Hashtbl.create 16 in
-  let rec from_state_members (st : Ast.def_state) =
-    List.iter
-      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Def_state s ->
-            Hashtbl.replace states s.name.data s.name.loc;
-            from_state_members s
-        | Ast.Def_choice c -> Hashtbl.replace choices c.name.data c.name.loc
-        | _ -> ())
-      st.members
-  in
-  let from_sm_members ms =
-    List.iter
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Def_state s ->
-            Hashtbl.replace states s.name.data s.name.loc;
-            from_state_members s
-        | Ast.Def_choice c -> Hashtbl.replace choices c.name.data c.name.loc
-        | _ -> ())
-      ms
-  in
-  from_sm_members members;
-  (states, choices)
-
-let collect_reachable_targets members =
-  let visited = Hashtbl.create 16 in
-  let add_target (qi : Ast.qual_ident Ast.node) =
-    let name =
-      match qi.data with
-      | Ast.Unqualified id | Ast.Absolute id -> id.data
-      | Ast.Qualified _ -> Ast.string_of_qual_ident qi.data
-    in
-    Hashtbl.replace visited name true
-  in
-  let visit_trans_expr (te : Ast.transition_expr) = add_target te.target in
-  let visit_choice (c : Ast.def_choice) =
-    visit_trans_expr c.if_.data;
-    visit_trans_expr c.else_.data
-  in
-  let rec visit_state (st : Ast.def_state) =
-    List.iter
-      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Initial te -> visit_trans_expr te.data
-        | Ast.Transition tr -> (
-            match tr.action with
-            | Ast.Transition te -> visit_trans_expr te.data
-            | Ast.Do _ -> ())
-        | Ast.Def_choice c -> visit_choice c
-        | Ast.Def_state sub -> visit_state sub
-        | _ -> ())
-      st.members
-  in
-  let visit_sm_members ms =
-    List.iter
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Initial te -> visit_trans_expr te.data
-        | Ast.Def_choice c -> visit_choice c
-        | Ast.Def_state st -> visit_state st
-        | _ -> ())
-      ms
-  in
-  visit_sm_members members;
-  visited
-
+(* The states and choices that no transition targets, by qualified name. *)
 let unreachable ~sm_name members =
-  let all_states, all_choices = collect_all_targets members in
-  let reachable = collect_reachable_targets members in
-  let diags = ref [] in
-  Hashtbl.iter
-    (fun name loc ->
-      if not (Hashtbl.mem reachable name) then
-        diags :=
-          error ~sm_name loc (Fmt.str "unreachable state '%s'" name) :: !diags)
-    all_states;
-  Hashtbl.iter
-    (fun name loc ->
-      if not (Hashtbl.mem reachable name) then
-        diags :=
-          error ~sm_name loc (Fmt.str "unreachable choice '%s'" name) :: !diags)
-    all_choices;
-  !diags
+  let names = sm_names members in
+  let reached = Hashtbl.create 16 in
+  let reach ~scope (te : Ast.transition_expr Ast.node) =
+    match target_node names ~scope te.data.target with
+    | Some (q, _) -> Hashtbl.replace reached q ()
+    | None -> ()
+  in
+  let choice ~scope (c : Ast.def_choice) =
+    List.iter (reach ~scope) (choice_transitions c)
+  in
+  let rec state ~scope (st : Ast.def_state) =
+    let scope =
+      if scope = "" then st.name.data else scope ^ "." ^ st.name.data
+    in
+    List.iter
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
+        match (Ast.unannotate ann).Ast.data with
+        | Ast.Initial te | Ast.Transition { action = Ast.Transition te; _ } ->
+            reach ~scope te
+        | Ast.Def_choice c -> choice ~scope c
+        | Ast.Def_state sub -> state ~scope sub
+        | _ -> ())
+      st.members
+  in
+  List.iter
+    (fun ann ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Initial te -> reach ~scope:"" te
+      | Ast.Def_choice c -> choice ~scope:"" c
+      | Ast.Def_state st -> state ~scope:"" st
+      | _ -> ())
+    members;
+  Hashtbl.fold
+    (fun q node diags ->
+      if Hashtbl.mem reached q then diags
+      else
+        match node with
+        | Check_env.State st ->
+            error ~sm_name st.name.loc
+              (Fmt.str "unreachable state '%s'" st.name.data)
+            :: diags
+        | Check_env.Choice (_, c) ->
+            error ~sm_name c.name.loc
+              (Fmt.str "unreachable choice '%s'" c.name.data)
+            :: diags)
+    names []
 
 (* ── Choice cycle detection ─────────────────────────────────────────── *)
 
