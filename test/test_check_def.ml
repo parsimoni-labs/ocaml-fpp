@@ -267,6 +267,19 @@ let test_enum_explicit_values () =
 
 (* ── Enum fail cases ─────────────────────────────────────────────────── *)
 
+(* The constants of an enum all have a value or none does, whichever comes
+   first, and fpp-check reports the enum once. *)
+let test_enum_mixed_values () =
+  let check src =
+    Alcotest.(check (list string))
+      src
+      [ "enum constants must be all explicit or all implied" ]
+      (List.map (fun (d : Fpp.Check.diagnostic) -> d.msg) (errors src))
+  in
+  check {| enum E { A, B = 1 } |};
+  check {| enum E { A = 0, B } |};
+  check {| enum E { A, B = 1, C } |}
+
 let test_enum_string_constant () =
   expect_error ~substr:"must be numeric" {| enum E { X = "abc" } |}
 
@@ -508,6 +521,7 @@ let suite =
       Alcotest.test_case "enum_valid" `Quick test_enum_valid;
       Alcotest.test_case "enum_with_default" `Quick test_enum_with_default;
       Alcotest.test_case "enum_explicit_values" `Quick test_enum_explicit_values;
+      Alcotest.test_case "enum_mixed_values" `Quick test_enum_mixed_values;
       Alcotest.test_case "enum_string_constant" `Quick test_enum_string_constant;
       Alcotest.test_case "enum_duplicate_value" `Quick test_enum_duplicate_value;
       Alcotest.test_case "enum_constant_scope" `Quick test_enum_constant_scope;
