@@ -183,6 +183,25 @@ States and choices of one name in two states are named by their path
   $ compile && run && echo "path_choices_ok: OK"
   path_choices_ok: OK
 
+A leaf state named after an OCaml keyword has a phantom type that is not one
+  $ cat > t.fpp <<EOF
+  > state machine M {
+  >   signal stop
+  >   initial enter Run
+  >   state Run { on stop enter End }
+  >   state End
+  > }
+  > EOF
+  $ ofpp to-ml t.fpp > sm.ml
+  $ cat >> sm.ml <<'IMPL'
+  > let () =
+  >   let m = Make.create () in
+  >   let m = Make.step m Stop in
+  >   assert (Make.state m = State End)
+  > IMPL
+  $ compile && run && echo "keyword_ok: OK"
+  keyword_ok: OK
+
 A leaf inherits the transition of its innermost ancestor on a signal
   $ cat > t.fpp <<EOF
   > state machine M {
