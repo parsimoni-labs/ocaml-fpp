@@ -175,8 +175,40 @@ let test_expected_failures tests () =
         Alcotest.failf "expected_failures: %s is not an upstream test" name)
     expected_failures
 
+(* fpp-check prints its error at the location before [error:], then notes. *)
+let test_ref_lines () =
+  let loc = "[ local path prefix ]/compiler/tools/fpp-check/test/d/t.fpp" in
+  let check name expected ref_txt =
+    Alcotest.(check (list (pair string int))) name expected (ref_lines ref_txt)
+  in
+  check "error with notes"
+    [ ("t.fpp", 3) ]
+    (String.concat "\n"
+       [
+         "fpp-check";
+         loc ^ ":3.5";
+         "    constant c = 1";
+         "    ^";
+         "  expanded at " ^ loc ^ ":6.1";
+         "error: redefinition of symbol c";
+         "previous definition is here:";
+         loc ^ ":8.1";
+       ]);
+  check "error without location"
+    [ ("t.fpp", 2); ("t.fpp", 1) ]
+    (String.concat "\n"
+       [
+         "fpp-check";
+         "error: base ID 256 for instance a lies inside the ID range of b";
+         "a is defined here";
+         loc ^ ":2.1";
+         "b is defined here";
+         loc ^ ":1.1";
+       ])
+
 let suite =
   let tests = tests () in
   ( "check",
     Alcotest.test_case "expected_failures" `Quick (test_expected_failures tests)
+    :: Alcotest.test_case "ref_lines" `Quick test_ref_lines
     :: List.map test_case tests )
