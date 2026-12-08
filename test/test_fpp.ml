@@ -163,6 +163,21 @@ let test_do_braces () =
   test_string
     "state machine M { initial do { } enter S; state S { on s do { a } } }" ()
 
+(* A choice has one guarded branch and an else branch. *)
+let test_choice_branches () =
+  List.iter
+    (fun s -> test_rejected s ())
+    [
+      "state machine M { choice C { if g enter S if h enter S else enter S } }";
+      "state machine M { choice C { if g enter S } }";
+      "state machine M { choice C { if enter S else enter S } }";
+      "state machine M { choice C { else enter S } }";
+      "state machine M { choice C { else enter S if g enter S } }";
+      "state machine M { choice C { if g enter S else enter S else enter S } }";
+    ];
+  test_string
+    "state machine M { choice C { if g enter S else do { a } enter S } }" ()
+
 let test_limits () =
   test_string
     {|
@@ -350,6 +365,7 @@ let suite =
       Alcotest.test_case "deployment" `Quick test_deployment;
       Alcotest.test_case "action_list" `Quick test_action_list;
       Alcotest.test_case "do_braces" `Quick test_do_braces;
+      Alcotest.test_case "choice_branches" `Quick test_choice_branches;
       Alcotest.test_case "action_list_spaces" `Quick
         (test_rejected "state machine M { state S { entry do { a b } } }");
       Alcotest.test_case "limits" `Quick test_limits;
