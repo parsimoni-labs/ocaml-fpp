@@ -14,10 +14,11 @@ type loc = {
   included_at : loc option;
   expanded_at : loc option;
 }
-(** The type for source locations. A node of an included file is at its place in
-    that file, [included_at] the location of the include specifier. A node
-    copied from a module template into an expansion is at its place in the
-    template, [expanded_at] the location of the expansion. *)
+(** The type for source locations, with lines and columns counted from 1, as
+    fpp-check counts them. A node of an included file is at its place in that
+    file, [included_at] the location of the include specifier. A node copied
+    from a module template into an expansion is at its place in the template,
+    [expanded_at] the location of the expansion. *)
 
 val dummy_loc : loc
 (** [dummy_loc] is the location of synthesised nodes. *)

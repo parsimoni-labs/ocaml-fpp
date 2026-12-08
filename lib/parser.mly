@@ -10,7 +10,7 @@ let mk_loc startpos =
   let open Lexing in
   { Ast.file = startpos.pos_fname;
     line = startpos.pos_lnum;
-    col = startpos.pos_cnum - startpos.pos_bol;
+    col = startpos.pos_cnum - startpos.pos_bol + 1;
     included_at = None;
     expanded_at = None }
 

@@ -79,11 +79,11 @@ $ ofpp check Thermostat.fpp
 ╭───┬─────────────────────┬────────────┬─────────────────────────────────────╮
 │   │ Location            │ SM         │ Warning                             │
 ├───┼─────────────────────┼────────────┼─────────────────────────────────────┤
-│ ! │ Thermostat.fpp:41:8 │ Thermostat │ signal 'shutdown' not handled in    │
+│ ! │ Thermostat.fpp:41:9 │ Thermostat │ signal 'shutdown' not handled in    │
 │   │                     │            │ state 'Off'                         │
-│ ! │ Thermostat.fpp:41:8 │ Thermostat │ signal 'tempReading' not handled in │
+│ ! │ Thermostat.fpp:41:9 │ Thermostat │ signal 'tempReading' not handled in │
 │   │                     │            │ state 'Off'                         │
-│ ! │ Thermostat.fpp:41:8 │ Thermostat │ state 'Off' has no outgoing         │
+│ ! │ Thermostat.fpp:41:9 │ Thermostat │ state 'Off' has no outgoing         │
 │   │                     │            │ transitions (potential deadlock)    │
 ╰───┴─────────────────────┴────────────┴─────────────────────────────────────╯
 ✓ Thermostat.fpp

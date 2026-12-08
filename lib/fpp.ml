@@ -75,7 +75,7 @@ let error_of_pos msg pos =
     msg;
     file = pos.Lexing.pos_fname;
     line = pos.Lexing.pos_lnum;
-    col = pos.Lexing.pos_cnum - pos.Lexing.pos_bol;
+    col = pos.Lexing.pos_cnum - pos.Lexing.pos_bol + 1;
   }
 
 let parse_error pos msg = raise (Parse_error (error_of_pos msg pos))
@@ -104,7 +104,7 @@ let site sites pos =
   {
     Ast.file = pos.Lexing.pos_fname;
     line = pos.pos_lnum;
-    col = pos.pos_cnum - pos.pos_bol;
+    col = pos.pos_cnum - pos.pos_bol + 1;
     included_at = List.assq_opt pos.pos_fname sites;
     expanded_at = None;
   }
