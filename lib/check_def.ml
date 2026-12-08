@@ -264,20 +264,47 @@ let check_path ~scope ~seen def (sl : Ast.spec_loc) =
             ]
           else [])
 
-let check_spec_loc ~scope ~seen ~root tu_env members (sl : Ast.spec_loc) =
+(* The absolute name of [qi], named in the module [path]. *)
+let in_module path (qi : Ast.qual_ident Ast.node) =
+  if Ast.is_absolute qi.data then qi.data
+  else
+    match List.map (Ast.node qi.loc) path @ Ast.list_of_qual_ident qi.data with
+    | [] -> qi.data
+    | first :: rest ->
+        List.fold_left
+          (fun q id -> Ast.Qualified (Ast.node qi.loc q, id))
+          (Ast.Absolute first) rest
+
+(* The kinds of the definitions that a location specifier of [kind] names. *)
+let located_kinds : Ast.loc_spec_kind -> symbol_kind list = function
+  | Type | Dictionary_type -> [ Type ]
+  | Constant | Dictionary_constant -> [ Constant ]
+  | Component -> [ Component ]
+  | Component_instance | Topology -> [ Instance; Topology ]
+  | Interface -> [ Interface ]
+  | Port -> [ Port ]
+  | State_machine -> [ State_machine ]
+  | System | Template -> []
+
+(* As in the spec, a location specifier in the module [path] names a
+   definition of that module, of its kind: its name is not resolved in the
+   enclosing modules. *)
+let check_spec_loc ~scope ~seen ~path ~root tu_env members (sl : Ast.spec_loc) =
   let name = Ast.string_of_qual_ident sl.name.data in
-  let from = if Ast.is_absolute sl.name.data then root else members in
+  let qi = in_module path sl.name in
   let def =
     match sl.kind with
     | Ast.Template ->
         def_loc
           (function Ast.Def_module_template t -> Some t.name | _ -> None)
-          from sl.name.data
+          root qi
     | Ast.System ->
-        def_loc
-          (function Ast.Def_system s -> Some s.name | _ -> None)
-          from sl.name.data
-    | _ -> Option.map snd (resolve_symbol tu_env sl.name.data)
+        def_loc (function Ast.Def_system s -> Some s.name | _ -> None) root qi
+    | kind -> (
+        let want = located_kinds kind in
+        match symbol ~want tu_env qi with
+        | Some s when List.mem s.kind want -> Some s.loc
+        | _ -> None)
   in
   let path () = check_path ~scope ~seen def sl in
   let dictionary = def_is_dictionary name members in
@@ -302,21 +329,23 @@ let check_spec_loc ~scope ~seen ~root tu_env members (sl : Ast.spec_loc) =
    defined. *)
 let check_spec_locs ~scope tu_env root =
   let seen = Hashtbl.create 16 in
-  let rec go ~scope tu_env members =
+  let rec go ~scope ~path tu_env members =
     List.concat_map
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
-        | Ast.Spec_loc sl -> check_spec_loc ~scope ~seen ~root tu_env members sl
+        | Ast.Spec_loc sl ->
+            check_spec_loc ~scope ~seen ~path ~root tu_env members sl
         | Ast.Def_module m ->
             go
               ~scope:(scope ^ "." ^ m.name.data)
+              ~path:(path @ [ m.name.data ])
               (enter_module tu_env m.name.data)
               m.members
-        | Ast.Def_module_template t -> go ~scope tu_env t.members
+        | Ast.Def_module_template t -> go ~scope ~path tu_env t.members
         | _ -> [])
       members
   in
-  go ~scope tu_env root
+  go ~scope ~path:[] tu_env root
 
 (* ── Shared validation helpers ────────────────────────────────────── *)
 
