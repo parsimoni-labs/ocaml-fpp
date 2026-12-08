@@ -45,8 +45,6 @@ let packet_set = "packet set error not reported at the packet set"
 let expected_failures =
   [
     (* ofpp reports the error at a line fpp-check does not point at *)
-    ( "interface/async_port_in_passive",
-      "async port of an imported interface not reported at the port" );
     ( "template/duplicate_def",
       "definition of an expansion not taken as the redefinition" );
     ("tlm_packets/channel_neither_used_nor_omitted", packet_set);
