@@ -234,6 +234,32 @@ let test_all_ports () =
   |}
     )
 
+(* ── Interface imports ─────────────────────────────────────────────── *)
+
+let test_import_undefined_interface () =
+  expect_error ~substr:"undefined interface 'Fw.Nope'"
+    {| passive component C { import Fw.Nope } |}
+
+let test_interface_import_undefined () =
+  expect_error ~substr:"undefined interface 'Nope'"
+    {| interface I { import Nope } |}
+
+let test_import_port_as_interface () =
+  expect_error ~substr:"'P' is a port, not an interface"
+    {|
+    port P
+    passive component C { import P }
+  |}
+
+let test_import_interface_ok () =
+  expect_no_errors
+    {|
+    port P
+    module Fw { interface I { sync input port p: P } }
+    interface J { import Fw.I }
+    passive component C { import J }
+  |}
+
 let suite =
   ( "check_comp",
     [
@@ -267,4 +293,11 @@ let suite =
       Alcotest.test_case "telemetry_ports" `Quick test_telemetry_ports;
       Alcotest.test_case "product_time_port" `Quick test_product_time_port;
       Alcotest.test_case "all_ports" `Quick test_all_ports;
+      Alcotest.test_case "import_undefined_interface" `Quick
+        test_import_undefined_interface;
+      Alcotest.test_case "interface_import_undefined" `Quick
+        test_interface_import_undefined;
+      Alcotest.test_case "import_port_as_interface" `Quick
+        test_import_port_as_interface;
+      Alcotest.test_case "import_interface_ok" `Quick test_import_interface_ok;
     ] )
