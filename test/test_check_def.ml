@@ -63,6 +63,31 @@ let test_enum_duplicate_value () =
 let test_enum_bad_default () =
   expect_error ~substr:"not a valid enumerator" {| enum E { A, B } default C |}
 
+(* An enum default is an expression of the enum type: one of its constants, or
+   a constant whose value is one, resolved from the scope of the enum. *)
+let test_enum_default_constant () =
+  expect_no_errors
+    {|
+    module M {
+      constant a = E.A
+      constant b = a
+      enum E { A, B } default b
+    }
+    enum F { X, Y } default (Y)
+    enum G { X, Y } default G.X
+  |};
+  expect_error ~substr:"cannot convert enum E to enum F"
+    {|
+    enum E { A, B }
+    enum F { X } default E.A
+  |};
+  expect_error ~substr:"cannot convert enum E to enum G"
+    {|
+    enum E { A, B }
+    constant c = E.B
+    enum G { X } default c
+  |}
+
 let test_enum_no_constants () =
   expect_error ~substr:"has no constants" {| enum E { } |}
 
@@ -129,6 +154,8 @@ let suite =
       Alcotest.test_case "enum_string_constant" `Quick test_enum_string_constant;
       Alcotest.test_case "enum_duplicate_value" `Quick test_enum_duplicate_value;
       Alcotest.test_case "enum_bad_default" `Quick test_enum_bad_default;
+      Alcotest.test_case "enum_default_constant" `Quick
+        test_enum_default_constant;
       Alcotest.test_case "enum_no_constants" `Quick test_enum_no_constants;
       Alcotest.test_case "struct_valid" `Quick test_struct_valid;
       Alcotest.test_case "struct_with_default" `Quick test_struct_with_default;
