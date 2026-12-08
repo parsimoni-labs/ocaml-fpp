@@ -34,36 +34,15 @@ let run_sh =
 
 let expected_failures : (string * string) list =
   [
-    ( "component/shadowed_constant_error",
-      "ofpp locates a common type error at the element" );
     ( "component/struct_default_error",
       "ofpp locates a struct conversion error at the member" );
-    ( "component_instance_def/passive_stack_size",
-      "ofpp locates a binary expression at its left operand" );
-    ( "component_instance_def/queued_stack_size",
-      "ofpp locates a binary expression at its left operand" );
     ( "connection_direct/invalid_port_instance",
       "ofpp reports the instance, not the missing port" );
-    ( "constant/shadowed_error",
-      "ofpp locates a common type error at the element" );
-    ("constant/undef_3", "ofpp locates an undefined member at its qualifier");
     ("cycle/enum_constant", "ofpp reports an undefined symbol, not the cycle");
-    ( "enum/undef_constant_2",
-      "ofpp locates an undefined member at its qualifier" );
-    ("expr/add_error", "ofpp locates a binary expression at its left operand");
-    ("expr/array_error", "ofpp locates a common type error at the element");
-    ("expr/div_by_zero", "ofpp locates a division by zero at the division");
-    ("expr/dot_bad_expr", "ofpp locates a member selection at its stem");
-    ( "expr/string_concat_error",
-      "ofpp locates a binary expression at its left operand" );
-    ( "invalid_symbols/constant_integer_as_qualifier",
-      "ofpp locates a member selection at its stem" );
     ( "port_matching/template_mismatched_port_numbers",
       "ofpp locates a port number mismatch at the connection" );
     ( "port_numbering/mismatched_port_numbers",
       "ofpp locates a port number mismatch at the connection" );
-    ( "state_machine/constants/shadowed_error",
-      "ofpp locates a common type error at the element" );
     ( "state_machine/types/struct_default_error",
       "ofpp locates a struct conversion error at the member" );
     ( "struct/default_error",
@@ -76,8 +55,6 @@ let expected_failures : (string * string) list =
       "ofpp locates an undefined member at its qualifier" );
     ( "template/param_conflict_same_name_group",
       "ofpp locates a parameter conflict at the argument kind" );
-    ( "template/struct_parameter_bad_concat",
-      "ofpp locates a common type error at the element" );
     ("top_ports/out_to_out", "ofpp locates a direction error at the target port");
   ]
 
