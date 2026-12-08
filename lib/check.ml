@@ -232,9 +232,9 @@ let state_machine_in ~tu_env ~scope ~loc config (sm : Ast.def_state_machine) =
       in
       core @ coverage @ live @ unused @ shadow @ dead
 
-let state_machine config (sm : Ast.def_state_machine) =
+let state_machine config (sm : Ast.def_state_machine Ast.node) =
   state_machine_in ~tu_env:Check_tu_env.empty_tu_env ~scope:Check_env.empty_env
-    ~loc:sm.name.loc config sm
+    ~loc:sm.loc config sm.data
 
 (** The type defined by a module or component member, if any, and the type it
     aliases. *)

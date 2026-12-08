@@ -105,11 +105,11 @@ val pp_diagnostic : diagnostic Fmt.t
 
 (** {1:running Running checks} *)
 
-val state_machine : config -> Ast.def_state_machine -> diagnostic list
+val state_machine : config -> Ast.def_state_machine Ast.node -> diagnostic list
 (** [state_machine config sm] is the diagnostics of [sm]: its errors, then those
     of each enabled state machine analysis. It is [[]] if [sm] has no body. The
-    errors about the whole of [sm] are at its name, since [sm] does not carry
-    the location of its definition. *)
+    errors about the whole of [sm] are at [sm.loc], the location of its
+    definition. *)
 
 val unconnected : Ast.translation_unit -> (string * string list) list
 (** [unconnected tu] is, for each topology of [tu] once its templates are

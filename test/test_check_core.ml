@@ -765,8 +765,9 @@ let test_state_machine_at_definition () =
   let sm =
     match (parse "@ doc\nstate machine M {\n  state S\n}\n").tu_members with
     | [ ann ] -> (
-        match (Fpp.Ast.unannotate ann).data with
-        | Fpp.Ast.Def_state_machine sm -> sm
+        match Fpp.Ast.unannotate ann with
+        | { data = Fpp.Ast.Def_state_machine sm; loc } ->
+            { Fpp.Ast.data = sm; loc }
         | _ -> Alcotest.fail "not a state machine")
     | _ -> Alcotest.fail "not one member"
   in
