@@ -252,63 +252,42 @@ let is_matched_port (comp : Ast.def_component) port_name =
       | _ -> false)
     comp.members
 
+(* A port without a type, [serial], connects to any port without a return
+   type. *)
 let check_connection_types ~scope tu_env loc
     (from_port : Ast.port_instance_general)
     (to_port : Ast.port_instance_general) from_inst to_inst from_port_name
     to_port_name =
-  let is_serial qi = Ast.string_of_qual_ident qi = "serial" in
-  match (from_port.Ast.port, to_port.Ast.port) with
+  let has_return = function
+    | Some (qi : Ast.qual_ident Ast.node) -> port_has_return tu_env qi.data
+    | None -> false
+  in
+  match (from_port.port, to_port.port) with
   | Some ft, Some tt ->
-      let f_serial = is_serial ft.data in
-      let t_serial = is_serial tt.data in
-      if f_serial && t_serial then []
-      else if f_serial then
-        if port_has_return tu_env tt.data then
-          [
-            errorf ~scope loc
-              "serial port '%s.%s' cannot connect to typed port '%s.%s' with \
-               return type"
-              from_inst from_port_name to_inst to_port_name;
-          ]
-        else []
-      else if t_serial then
-        if port_has_return tu_env ft.data then
-          [
-            errorf ~scope loc
-              "typed port '%s.%s' with return type cannot connect to serial \
-               port '%s.%s'"
-              from_inst from_port_name to_inst to_port_name;
-          ]
-        else []
-      else
-        let ftn = Ast.string_of_qual_ident ft.data in
-        let ttn = Ast.string_of_qual_ident tt.data in
-        if ftn <> ttn then
-          [
-            errorf ~scope loc
-              "port type mismatch: '%s.%s' has type %s but '%s.%s' has type %s"
-              from_inst from_port_name ftn to_inst to_port_name ttn;
-          ]
-        else []
-  | Some ft, None ->
-      if port_has_return tu_env ft.data then
+      let ftn = Ast.string_of_qual_ident ft.data in
+      let ttn = Ast.string_of_qual_ident tt.data in
+      if ftn <> ttn then
         [
           errorf ~scope loc
-            "typed port '%s.%s' with return type cannot connect to serial port \
-             '%s.%s'"
-            from_inst from_port_name to_inst to_port_name;
+            "port type mismatch: '%s.%s' has type %s but '%s.%s' has type %s"
+            from_inst from_port_name ftn to_inst to_port_name ttn;
         ]
       else []
-  | None, Some tt ->
-      if port_has_return tu_env tt.data then
-        [
-          errorf ~scope loc
-            "serial port '%s.%s' cannot connect to typed port '%s.%s' with \
-             return type"
-            from_inst from_port_name to_inst to_port_name;
-        ]
-      else []
-  | None, None -> []
+  | None, typed when has_return typed ->
+      [
+        errorf ~scope loc
+          "serial port '%s.%s' cannot connect to typed port '%s.%s' with \
+           return type"
+          from_inst from_port_name to_inst to_port_name;
+      ]
+  | typed, None when has_return typed ->
+      [
+        errorf ~scope loc
+          "typed port '%s.%s' with return type cannot connect to serial port \
+           '%s.%s'"
+          from_inst from_port_name to_inst to_port_name;
+      ]
+  | _ -> []
 
 let check_internal_ports ~scope conn from_comp to_comp from_inst to_inst
     from_port_name to_port_name =

@@ -237,6 +237,30 @@ let pattern_errors defs members =
       Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
     (errors (defs ^ "topology T {\n" ^ String.concat "\n" members ^ "\n}\n"))
 
+(* A port is serial by its specifier, not by the name of its type: a port
+   type may be named [$serial]. fpp-check reports these ports as two types
+   that do not match. *)
+let test_port_type_named_serial () =
+  Alcotest.(check (list string))
+    "errors"
+    [ "10:19: port type mismatch: 'a.o' has type serial but 'b.i' has type Q" ]
+    (List.map
+       (fun (d : Fpp.Check.diagnostic) ->
+         Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
+       (errors
+          {|port $serial(x: U32) -> U32
+port Q(x: U32) -> U32
+passive component A { output port o: $serial }
+passive component B { sync input port i: Q }
+instance a: A base id 0x100
+instance b: B base id 0x200
+topology T {
+  instance a
+  instance b
+  connections C { a.o -> b.i }
+}
+|}))
+
 let ping =
   {|module Svc {
   port Ping
@@ -1212,6 +1236,8 @@ let suite =
   ( "check_topo",
     [
       Alcotest.test_case "passive_instance" `Quick test_passive_instance;
+      Alcotest.test_case "port_type_named_serial" `Quick
+        test_port_type_named_serial;
       Alcotest.test_case "topology_with_instance" `Quick
         test_topology_with_instance;
       Alcotest.test_case "undefined_component" `Quick test_undefined_component;
