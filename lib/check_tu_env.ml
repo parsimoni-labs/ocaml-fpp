@@ -323,6 +323,12 @@ let sub_scope : Ast.module_member -> _ = function
       Some (`State_machine, name, defs state_machine_def ms)
   | _ -> None
 
+let body ~scope env m =
+  Option.map
+    (fun (kind, (id : Ast.ident Ast.node), members) ->
+      (scope @ [ (kind, id.data) ], enter_module env id.data, members))
+    (sub_scope m)
+
 let in_scopes f ~scope env members =
   let rec go ~scope env members =
     List.concat_map
@@ -330,11 +336,8 @@ let in_scopes f ~scope env members =
         let n = Ast.unannotate ann in
         f ~scope env n
         @
-        match sub_scope n.Ast.data with
-        | Some (kind, (id : Ast.ident Ast.node), members) ->
-            go
-              ~scope:(scope @ [ (kind, id.data) ])
-              (enter_module env id.data) members
+        match body ~scope env n.Ast.data with
+        | Some (scope, env, members) -> go ~scope env members
         | None -> [])
       members
   in

@@ -665,22 +665,17 @@ let rec forbidden ~scope context ms =
 
 (* The errors of the parameters of [t], defined in the module [at]. *)
 let check_params full ~scope ~at (t : def_module_template) =
-  let undefined what (q : qual_ident node) =
-    [
-      errorf ~scope q.loc "undefined %s '%s'" what (string_of_qual_ident q.data);
-    ]
-  in
   List.concat_map
     (fun (_, (p : template_param node), _) ->
       match p.data with
-      | Constant_param { type_ = { data = Qual q; _ }; _ } -> (
-          match resolve_qi full at `Type q.data with
-          | Some _ -> []
-          | None -> undefined "type" q)
       | Instance_param { interface = q; _ } -> (
           match resolve_qi full at `Interface q.data with
           | Some (_, { def = Interface_def _; _ }) -> []
-          | _ -> undefined "interface" q)
+          | _ ->
+              [
+                errorf ~scope q.loc "undefined interface '%s'"
+                  (string_of_qual_ident q.data);
+              ])
       | Constant_param _ | Type_param _ -> [])
     t.params
 

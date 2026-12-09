@@ -145,6 +145,16 @@ val enter_path : tu_env -> string list -> tu_env
 (** [enter_path env path] is {!enter_module} of each name of [path] in turn,
     stopping at the first name without a body. *)
 
+val body :
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.module_member ->
+  (Check_env.scope * tu_env * Ast.module_member Ast.node Ast.annotated list)
+  option
+(** [body ~scope env m] is the scope, the environment and the definitions of the
+    body of [m] in the scope [scope] of [env], if [m] opens a module, a
+    component or a state machine. *)
+
 val in_scopes :
   (scope:Check_env.scope -> tu_env -> Ast.module_member Ast.node -> 'a list) ->
   scope:Check_env.scope ->
@@ -233,13 +243,13 @@ val check_names :
 (** [check_names ~scope env e] checks that each name that [e] uses is defined in
     [env], the type names of its [sizeof] expressions included. *)
 
-val check_size_names :
+val check_type_names :
   scope:Check_env.scope ->
   tu_env ->
   Ast.type_name Ast.node ->
   Check_env.diagnostic list
-(** [check_size_names ~scope env tn] is {!check_names} of the size of [tn], if
-    it is a string type with a size. *)
+(** [check_type_names ~scope env tn] is {!check_type_name} of [tn], then
+    {!check_names} of its size, if it is a string type with a size. *)
 
 (** {1:eval Expression evaluation} *)
 
@@ -254,9 +264,6 @@ type eval_result =
   | Array of eval_result list
   | Struct of (string * eval_result) list
   | Unknown  (** A value that cannot be computed. *)
-
-val enum_has_constant : Ast.def_enum -> string -> bool
-(** [enum_has_constant e name] is [true] iff [e] has a constant [name]. *)
 
 val in_enum : Ast.def_enum -> Ast.expr Ast.node -> Ast.expr Ast.node
 (** [in_enum e x] is the expression [x] of the body of [e], where each name of a

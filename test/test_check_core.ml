@@ -914,7 +914,8 @@ let test_state_machine_in_scope () =
   Alcotest.(check (list string)) "no errors" [] errors
 
 (* [Fpp.Check.state_machines] reports the errors of the definitions of a state
-   machine, and none of its enclosing scopes, as [Fpp.Check.run] does. *)
+   machine, in source order, and none of its enclosing scopes, as
+   [Fpp.Check.run] does. *)
 let test_state_machine_definitions () =
   let src =
     {|
@@ -937,7 +938,7 @@ let test_state_machine_definitions () =
   in
   Alcotest.(check (list string))
     "its definitions"
-    [ "undefined type 'Missing'"; "undefined constant 'undefined_k'" ]
+    [ "undefined constant 'undefined_k'"; "undefined type 'Missing'" ]
     errors
 
 let suite =

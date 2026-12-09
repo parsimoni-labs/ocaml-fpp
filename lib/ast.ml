@@ -568,3 +568,108 @@ let qual_ident_of_list = function
       List.fold_left
         (fun acc id -> Qualified (node id.loc acc, id))
         (Unqualified id) rest
+
+type operand =
+  | Expr of expr node
+  | Type_name of type_name node
+  | Enum_expr of def_enum * expr node
+
+let opt f = Option.fold ~none:[] ~some:f
+let each f l = List.concat_map (fun (_, n, _) -> f n.data) l
+let expr e = [ Expr e ]
+let type_name t = [ Type_name t ]
+let params ps = each (fun (p : formal_param) -> type_name p.type_) ps
+
+let def_array (a : def_array) =
+  expr a.size @ type_name a.elt_type @ opt expr a.default
+
+let def_enum (e : def_enum) =
+  let in_enum x = [ Enum_expr (e, x) ] in
+  opt type_name e.type_
+  @ each (fun (c : def_enum_constant) -> opt in_enum c.value) e.constants
+  @ opt in_enum e.default
+
+let def_struct (s : def_struct) =
+  each
+    (fun (m : struct_type_member) -> type_name m.type_ @ opt expr m.size)
+    s.members
+  @ opt expr s.default
+
+let port_instance = function
+  | General g -> opt expr g.size @ opt expr g.priority
+  | Special s -> opt expr s.priority
+
+(* The operands of a specifier of a component: those of its definitions are
+   those of module members. *)
+let component_member = function
+  | Spec_command c -> params c.params @ opt expr c.opcode @ opt expr c.priority
+  | Spec_container c -> opt expr c.id @ opt expr c.default_priority
+  | Spec_event e ->
+      params e.params @ opt expr e.id
+      @ opt (fun t -> expr t.count @ opt expr t.every) e.throttle
+  | Spec_internal_port p -> params p.params @ opt expr p.priority
+  | Spec_param p ->
+      type_name p.type_ @ opt expr p.default @ opt expr p.id
+      @ opt expr p.set_opcode @ opt expr p.save_opcode
+  | Spec_port_instance p -> port_instance p
+  | Spec_record r -> type_name r.type_ @ opt expr r.id
+  | Spec_sm_instance s -> opt expr s.priority
+  | Spec_tlm_channel t ->
+      let limits = List.concat_map (fun (_, e) -> expr e) in
+      type_name t.type_ @ opt expr t.id @ limits t.low @ limits t.high
+  | Def_abs_type _ | Def_alias_type _ | Def_array _ | Def_constant _
+  | Def_enum _ | Def_state_machine _ | Def_struct _ | Spec_port_matching _
+  | Spec_include _ | Spec_import_interface _ ->
+      []
+
+let state_machine_member = function
+  | Def_action { type_; _ } | Def_guard { type_; _ } | Def_signal { type_; _ }
+    ->
+      opt type_name type_
+  | Def_abs_type _ | Def_alias_type _ | Def_array _ | Def_choice _
+  | Def_constant _ | Def_enum _ | Def_state _ | Def_struct _ | Initial _
+  | Include _ ->
+      []
+
+(* The parameter overrides of an instance are OCaml values, such as [None]. *)
+let topology_member = function
+  | Connection_graph (Direct d) ->
+      each
+        (fun c -> opt expr c.from_index @ opt expr c.to_index)
+        d.graph_connections
+  | Tlm_packet_set s ->
+      each
+        (function Packet p -> opt expr p.id @ expr p.group | Include _ -> [])
+        s.members
+  | Comp_instance _
+  | Connection_graph (Pattern _)
+  | Include _ | Port _ | Top_import _ ->
+      []
+
+let operands = function
+  | Def_alias_type t -> type_name t.type_
+  | Def_array a -> def_array a
+  | Def_component c -> each component_member c.members
+  | Def_component_instance i ->
+      expr i.base_id @ opt expr i.queue_size @ opt expr i.stack_size
+      @ opt expr i.priority @ opt expr i.cpu
+      @ each (fun (s : spec_init) -> expr s.phase) i.init
+  | Def_constant c -> expr c.value
+  | Def_enum e -> def_enum e
+  | Def_interface i ->
+      each
+        (function Port_instance p -> port_instance p | Import _ -> [])
+        i.members
+  | Def_module_template t ->
+      each
+        (function
+          | Constant_param { type_; _ } -> type_name type_
+          | Instance_param _ | Type_param _ -> [])
+        t.params
+  | Def_port p -> params p.params @ opt type_name p.return
+  | Def_state_machine sm -> opt (each state_machine_member) sm.members
+  | Def_struct s -> def_struct s
+  | Def_topology t -> each topology_member t.members
+  | Def_abs_type _ | Def_module _ | Def_system _ | Spec_include _ | Spec_loc _
+  | Spec_template_expand _ ->
+      []

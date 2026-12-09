@@ -19,27 +19,6 @@ let check_constant_exprs ~scope tu_env (n : Ast.module_member Ast.node) =
   | Ast.Def_struct s -> opt default s.default
   | _ -> []
 
-(* The names that the definition [n] uses, but the default of an enum, which
-   {!check_enum_default} checks. *)
-let check_uses ~scope tu_env (n : Ast.module_member Ast.node) =
-  let names = check_names ~scope tu_env in
-  let sizes = check_size_names ~scope tu_env in
-  match n.data with
-  | Ast.Def_constant c -> names c.value
-  | Ast.Def_enum e ->
-      each
-        (fun (c : Ast.def_enum_constant) ->
-          opt (fun x -> names (in_enum e x)) c.value)
-        e.constants
-  | Ast.Def_array a -> names a.size @ sizes a.elt_type @ opt names a.default
-  | Ast.Def_struct s ->
-      each
-        (fun (m : Ast.struct_type_member) -> sizes m.type_ @ opt names m.size)
-        s.members
-      @ opt names s.default
-  | Ast.Def_alias_type t -> sizes t.type_
-  | _ -> []
-
 (* Whether each type and constant definition of a module, by the location of
    its name, is a dictionary definition: fpp-check matches the location
    specifiers of these definitions only. *)
@@ -337,19 +316,15 @@ let check_enum_mixed_values ~scope ~loc (e : Ast.def_enum) =
 
 (* The default of [e] is one of its constants, named in the scope of [e], or
    else a value that converts to [e]. *)
+(* The default of [e], once its names are defined. *)
 let check_enum_default ~scope tu_env (e : Ast.def_enum) =
-  let rec strip (d : Ast.expr Ast.node) =
-    match d.data with Ast.Paren inner -> strip inner | _ -> d
-  in
   match e.default with
   | None -> []
   | Some d -> (
-      match (strip d).data with
-      | Ast.Ident id when enum_has_constant e id.data -> []
-      | _ -> (
-          match check_names ~scope tu_env d with
-          | [] -> check_default ~scope tu_env (Enum_def e) d
-          | undefined -> undefined))
+      let d = in_enum e d in
+      match check_names ~scope tu_env d with
+      | [] -> check_default ~scope tu_env (Enum_def e) d
+      | _ -> [])
 
 let check_enum_def ~scope ~loc tu_env (e : Ast.def_enum) =
   let empty =
@@ -494,8 +469,7 @@ let check_dictionary_defs ~scope tu_env (n : Ast.module_member Ast.node) =
 
 let run ~scope tu_env members =
   let exprs = in_scopes check_constant_exprs ~scope tu_env members in
-  let names = in_scopes check_uses ~scope tu_env members in
   let spec_locs = check_spec_locs ~scope tu_env members in
   let defs = in_scopes check_definitions ~scope tu_env members in
   let dictionary = in_scopes check_dictionary_defs ~scope tu_env members in
-  exprs @ names @ spec_locs @ defs @ dictionary
+  exprs @ spec_locs @ defs @ dictionary

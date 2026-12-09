@@ -83,8 +83,7 @@ let check_init_phase_validity ~scope tu_env init_specs =
   List.concat_map
     (fun ann ->
       let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
-      check_numeric_expr ~scope tu_env si.phase "init phase"
-      @ check_names ~scope tu_env si.phase)
+      check_numeric_expr ~scope tu_env si.phase "init phase")
     init_specs
 
 let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)

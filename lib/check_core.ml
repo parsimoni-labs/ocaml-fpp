@@ -254,20 +254,6 @@ let choice_cycles ~sm names =
     (nodes names);
   List.rev !diags
 
-(* The types of the actions, guards and signals; the definitions of the state
-   machine are checked as those of any scope. *)
-let undef_type_refs ~sm ~tu_env members =
-  let check = Check_tu_env.(opt (check_type_name ~scope:sm tu_env)) in
-  List.concat_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_action { type_; _ }
-      | Ast.Def_guard { type_; _ }
-      | Ast.Def_signal { type_; _ } ->
-          check type_
-      | _ -> [])
-    members
-
 (* Spec: the initial transition of a state machine or a state, and each choice
    that it reaches, targets a member of that state machine or state. *)
 let initial_scope ~sm names ~scope ~what members =
@@ -509,7 +495,5 @@ let run ~sm ~sm_loc ~tu_env env members =
   @ validate_initials ~sm ~sm_loc names
   @ undef_refs ~sm env
   @ collect_dup_signals ~sm names
-  @ unreachable ~sm names @ choice_cycles ~sm names
-  @ undef_type_refs ~sm ~tu_env members
-  @ initial_scopes ~sm names
+  @ unreachable ~sm names @ choice_cycles ~sm names @ initial_scopes ~sm names
   @ typed_element_checks ~sm ~tu_env env
