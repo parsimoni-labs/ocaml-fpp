@@ -8,15 +8,15 @@ open Test_helpers
 
 let test_string_defined () =
   expect_no_errors
-    {|
-    type FwSizeStoreType = U16
-    constant FW_FIXED_LENGTH_STRING_SIZE = 80
+    (framework
+   ^ {|
     module M {
       type T = string
       port P(s: string size 10)
       passive component C { struct S { x: string } }
     }
   |}
+    )
 
 let test_size_store_missing () =
   expect_error ~substr:"undefined type 'FwSizeStoreType'"
@@ -58,10 +58,10 @@ let test_from_the_top () =
     }
   |};
   expect_no_errors
-    {|
-    module Fw { port Time }
+    (framework
+   ^ {|
     module M { passive component C { time get port timeGetOut } }
-  |}
+  |})
 
 let test_template () =
   expect_error ~substr:"undefined type 'FwSizeStoreType'"
@@ -79,10 +79,9 @@ let test_template () =
 
 let test_cycle () =
   expect_error ~substr:"dependency cycle"
-    {|
-    type FwSizeStoreType = U16
+    (framework ^ {|
     type T = string size sizeof(T)
-  |};
+  |});
   expect_error ~substr:"dependency cycle"
     {|
     type FwSizeStoreType = U16

@@ -84,7 +84,7 @@ let test_id_range_largest_id () =
   let instances base =
     Fmt.str
       {|
-    module Fw { port Cmd; port CmdReg; port CmdResponse }
+    %s
     passive component C {
       command recv port cmdIn
       command reg port cmdRegOut
@@ -94,7 +94,7 @@ let test_id_range_largest_id () =
     instance c1: C base id 0x100
     instance c2: C base id %d
   |}
-      base
+      framework base
   in
   expect_error ~substr:"conflicts with 'c1'" (instances 0x110);
   expect_no_errors (instances 0x111)
@@ -126,10 +126,7 @@ topology B {
         Fmt.str
           "8:3: duplicate instance '%s' in topology (first at <string>:7:3)" dup;
       ]
-      (List.map
-         (fun (d : Fpp.Check.diagnostic) ->
-           Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
-         (errors src))
+      (error_lines src)
   in
   check "instances" ~dup:"a" ("instance M.a", "instance M.a");
   check "topologies" ~dup:"A" ("instance A", "instance A");
@@ -148,12 +145,8 @@ let test_undefined_topology_import () =
 
 let test_special_port_connection () =
   expect_no_errors
-    {|
-    module Fw {
-      port DpGet
-      port DpSend
-      port Time
-    }
+    (framework
+   ^ {|
     passive component Producer {
       product get port productGetOut
       product send port productSendOut
@@ -176,15 +169,12 @@ let test_special_port_connection () =
       }
     }
   |}
+    )
 
 let test_command_source_direction () =
   expect_no_errors
-    {|
-    module Fw {
-      port Cmd
-      port CmdReg
-      port CmdResponse
-    }
+    (framework
+   ^ {|
     passive component Dispatcher {
       output port cmdOut: Fw.Cmd
       sync input port regIn: Fw.CmdReg
@@ -205,15 +195,12 @@ let test_command_source_direction () =
       command connections instance d
     }
   |}
+    )
 
 let test_event_source_needs_input () =
   expect_error ~substr:"instance s has no event input port"
-    {|
-    module Fw {
-      port Log
-      port LogText
-      port Time
-    }
+    (framework
+   ^ {|
     passive component S { output port logOut: Fw.Log }
     passive component C {
       event port eventOut
@@ -229,13 +216,11 @@ let test_event_source_needs_input () =
       event connections instance s
     }
   |}
+    )
 
 (* The errors of the topology [members] over [defs], at their positions. *)
 let pattern_errors defs members =
-  List.map
-    (fun (d : Fpp.Check.diagnostic) ->
-      Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
-    (errors (defs ^ "topology T {\n" ^ String.concat "\n" members ^ "\n}\n"))
+  error_lines (defs ^ "topology T {\n" ^ String.concat "\n" members ^ "\n}\n")
 
 (* A port is serial by its specifier, not by the name of its type: a port
    type may be named [$serial]. fpp-check reports these ports as two types
@@ -244,11 +229,8 @@ let test_port_type_named_serial () =
   Alcotest.(check (list string))
     "errors"
     [ "10:19: port type mismatch: 'a.o' has type serial but 'b.i' has type Q" ]
-    (List.map
-       (fun (d : Fpp.Check.diagnostic) ->
-         Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
-       (errors
-          {|port $serial(x: U32) -> U32
+    (error_lines
+       {|port $serial(x: U32) -> U32
 port Q(x: U32) -> U32
 passive component A { output port o: $serial }
 passive component B { sync input port i: Q }
@@ -259,7 +241,7 @@ topology T {
   instance b
   connections C { a.o -> b.i }
 }
-|}))
+|})
 
 let ping =
   {|module Svc {
@@ -307,11 +289,7 @@ let test_health_pattern_ports () =
 
 let dispatcher ~out =
   Fmt.str
-    {|module Fw {
-  port Cmd
-  port CmdReg
-  port CmdResponse
-}
+    {|%s
 passive component Dispatcher {
   sync input port regIn: Fw.CmdReg
   sync input port respIn: Fw.CmdResponse
@@ -329,7 +307,7 @@ instance d: Dispatcher base id 0x100
 instance r: R base id 0x200
 instance c: C base id 0x300
 |}
-    out
+    framework out
 
 (* As fpp-check, the error of a command pattern is the first port it lacks: of
    the source, then of each target in turn. *)
@@ -340,10 +318,10 @@ let test_command_pattern_ports () =
       (pattern_errors (dispatcher ~out) members)
   in
   check "source" ~out:""
-    [ "25:30: instance d has no command send output port" ]
+    [ "21:30: instance d has no command send output port" ]
     [ "instance d"; "instance c"; "command connections instance d" ];
   check "target" ~out:"output port cmdOut: Fw.Cmd"
-    [ "25:34: instance r has no command reg port" ]
+    [ "21:34: instance r has no command reg port" ]
     [ "instance d"; "instance r"; "command connections instance d { r }" ]
 
 (* As fpp-check, an implicit target of a command pattern has its three ports, or
@@ -386,10 +364,8 @@ let unconnected_warnings src =
 let test_pattern_inputs_connected () =
   Alcotest.(check (list string)) "no unconnected port" []
   @@ unconnected_warnings
-       {|
-    module Fw {
-      port Time
-    }
+       (framework
+      ^ {|
     module Svc {
       port Ping
     }
@@ -416,18 +392,15 @@ let test_pattern_inputs_connected () =
       health connections instance monitor
     }
   |}
+       )
 
 let test_command_source_inputs_connected () =
   Alcotest.(check (list string))
     "only the output port is not connected"
     [ "port 'd.seqRespOut' is not connected" ]
   @@ unconnected_warnings
-       {|
-    module Fw {
-      port Cmd
-      port CmdReg
-      port CmdResponse
-    }
+       (framework
+      ^ {|
     passive component Dispatcher {
       output port cmdOut: Fw.Cmd
       sync input port regIn: Fw.CmdReg
@@ -448,6 +421,7 @@ let test_command_source_inputs_connected () =
       command connections instance d
     }
   |}
+       )
 
 (* {1 Expansion} *)
 
@@ -634,10 +608,7 @@ let undefined_in_packets ~channel ~omit () =
   let src =
     Fmt.str
       {|
-    module Fw {
-      port Tlm
-      port Time
-    }
+    %s
     passive component C {
       telemetry port tlmOut
       time get port timeGetOut
@@ -656,7 +627,7 @@ let undefined_in_packets ~channel ~omit () =
       }
     }
   |}
-      channel omit
+      framework channel omit
   in
   let about_u =
     List.filter
@@ -780,11 +751,8 @@ let test_numbering_import () =
    -u reports b.eventOut unconnected in T. *)
 let test_imported_connections () =
   let events =
-    {|
-    module Fw {
-      port Time
-      port Log
-    }
+    framework
+    ^ {|
     passive component Events {
       sync input port eventIn: Fw.Log
     }
@@ -1031,7 +999,8 @@ instance b: C base id 0x200
     "pattern"
     [ "14:12: synchronous port cycle: timer -> c -> timer" ]
     (sync_cycles
-       {|module Fw { port Time }
+       (framework
+      ^ {|
 port P
 passive component Timer {
   sync input port timeGetIn: Fw.Time
@@ -1049,7 +1018,8 @@ topology T {
   time connections instance timer
   connections G { timer.out -> c.inp }
 }
-|});
+|}
+       ));
   Alcotest.(check (list string))
     "import"
     [ "9:12: synchronous port cycle: a -> b -> a" ]
@@ -1121,10 +1091,7 @@ let test_float_sizes () =
       "6:3: too many connections on output port a.o (3 connections, port size \
        2)";
     ]
-    (List.map
-       (fun (d : Fpp.Check.diagnostic) ->
-         Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
-       (errors float_sizes));
+    (error_lines float_sizes);
   Alcotest.(check (list (option int)))
     "queue sizes"
     [ Some 10; Some 10; Some 10; Some 10 ]

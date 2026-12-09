@@ -47,6 +47,43 @@ let check_output ~msg actual expected =
     (strip_trailing_ws (String.trim expected))
     (strip_trailing_ws (String.trim actual))
 
+(* [def name] in the modules of the qualified name [path] of [name]. *)
+let in_modules def path =
+  match List.rev path with
+  | [] -> invalid_arg "Test_helpers.in_modules: empty name"
+  | name :: modules ->
+      List.fold_left
+        (fun body m -> Fmt.str "module %s { %s }" m body)
+        (def name) modules
+
+let framework =
+  let ports =
+    Fpp.Ast.
+      [
+        Command_recv;
+        Command_reg;
+        Command_resp;
+        Event;
+        Param_get;
+        Param_set;
+        Product_get;
+        Product_recv;
+        Product_request;
+        Product_send;
+        Telemetry;
+        Text_event;
+        Time_get;
+      ]
+    |> List.map Fpp.Check.special_port_type
+    |> List.sort_uniq compare
+  in
+  String.concat "; "
+    (List.map (in_modules (Fmt.str "port %s")) ports
+    @ [
+        in_modules (Fmt.str "type %s = U16") Fpp.Check.string_length_type;
+        in_modules (Fmt.str "constant %s = 80") Fpp.Check.string_size_default;
+      ])
+
 let diags s = Fpp.Check.run Fpp.Check.default (parse s)
 
 let diags_with_config ~warning_spec ~error_spec s =

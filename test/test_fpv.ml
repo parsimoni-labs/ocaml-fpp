@@ -105,12 +105,8 @@ let test_port_numbers () =
 let test_all_connections () =
   let got =
     render
-      {|
-    module Fw {
-      port Cmd
-      port CmdReg
-      port CmdResponse
-    }
+      (Test_helpers.framework
+     ^ {|
     port Data
     passive component Disp {
       output port cmdOut: Fw.Cmd
@@ -136,6 +132,7 @@ let test_all_connections () =
       connections Dataflow { w1.dataOut -> w2.dataIn }
     }
 |}
+      )
   in
   Alcotest.(check bool)
     "w2, reached by Dataflow" true

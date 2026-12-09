@@ -103,12 +103,7 @@ let test_undefined_sm_type () =
   expect_undefined [ "X"; "X" ]
     (Fmt.str "module M { }\npassive component C { %s }" sm)
 
-let fw =
-  {|
-  module Fw {
-    port Cmd; port CmdReg; port CmdResponse; port Log; port LogText
-    port Time; port PrmGet; port PrmSet; port Tlm; port DpGet; port DpSend
-  }
+let fw = framework ^ {|
   module M { }
 |}
 
@@ -216,7 +211,7 @@ let cycle_at line src () =
 let test_specifier_names () =
   let src ?(member = "") ?(instance = "") ?(topology = "") ?(top = "") () =
     Fmt.str
-      "type FwSizeStoreType = U16\n\
+      "%s\n\
        state machine S\n\
        port P\n\
        active component C {\n\
@@ -230,7 +225,7 @@ let test_specifier_names () =
       \  %s\n\
        }\n\
        %s"
-      member instance topology top
+      framework member instance topology top
   in
   let undefined src =
     List.filter_map
