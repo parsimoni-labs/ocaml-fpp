@@ -333,14 +333,33 @@ val check_numeric :
     value is [v], is not a number, if [v] is a Boolean, a string, an array or a
     struct. *)
 
+val eval_numeric :
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.expr Ast.node ->
+  string ->
+  int option * Check_env.diagnostic list
+(** [eval_numeric ~scope env e what] is {!int_of_value} of the value of [e] in
+    [env], the [what], with the diagnostics of its evaluation, then
+    {!check_numeric} of its value. *)
+
+val eval_id :
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.expr Ast.node ->
+  string ->
+  int option * Check_env.diagnostic list
+(** [eval_id ~scope env e what] is {!eval_numeric}, with the error that [e] is
+    negative. *)
+
 val check_numeric_expr :
   scope:Check_env.scope ->
   tu_env ->
   Ast.expr Ast.node ->
   string ->
   Check_env.diagnostic list
-(** [check_numeric_expr ~scope env e what] is the diagnostics of the evaluation
-    of [e] in [env], then {!check_numeric} of its value. *)
+(** [check_numeric_expr ~scope env e what] is the diagnostics of
+    {!eval_numeric}. *)
 
 val check_nonneg_id :
   scope:Check_env.scope ->
@@ -348,8 +367,7 @@ val check_nonneg_id :
   Ast.expr Ast.node ->
   string ->
   Check_env.diagnostic list
-(** [check_nonneg_id ~scope env e what] is {!check_numeric_expr}, or the error
-    that [e] is negative. *)
+(** [check_nonneg_id ~scope env e what] is the diagnostics of {!eval_id}. *)
 
 val check_array_expr :
   scope:Check_env.scope ->

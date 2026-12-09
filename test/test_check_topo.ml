@@ -1300,9 +1300,23 @@ system S2: T
 system S3: T
 |})
 
+(* The phase of an init specifier is evaluated once: an error in it is
+   reported once. *)
+let test_init_phase_once () =
+  Alcotest.(check (list string))
+    "errors"
+    [ "3:11: division by zero in constant" ]
+    (error_lines
+       {|passive component C { }
+instance c: C base id 0 {
+  phase 1/0 "a"
+}
+|})
+
 let suite =
   ( "check_topo",
     [
+      Alcotest.test_case "init_phase_once" `Quick test_init_phase_once;
       Alcotest.test_case "duplicates" `Quick test_duplicates;
       Alcotest.test_case "passive_instance" `Quick test_passive_instance;
       Alcotest.test_case "port_type_named_serial" `Quick
