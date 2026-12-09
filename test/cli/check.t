@@ -39,6 +39,8 @@ Report syntax errors
 Mix of valid and invalid files
   $ ofpp check hello.fpp bad.fpp
   ✗ bad.fpp:2:1: syntax error
+  
+  ✗ 1/2 files failed
   [1]
 
 
@@ -70,6 +72,26 @@ Expand include specifiers, relative to the including file
   ✓ a.fpp
   
   ✓ 2 files ok
+  $ ofpp check -v inc.fpp a.fpp
+  ✓ inc.fpp
+  ✓ a.fpp
+  
+  ✓ 2 files ok (1 component, 0 state machines, 0 topologies)
+
+An error in an included file is one of the file that includes it
+  $ cat > ports/bad.fppi <<EOF
+  > constant k = 1 / 0
+  > EOF
+  $ cat > inc-bad.fpp <<EOF
+  > include "ports/bad.fppi"
+  > constant j = 1 / 0
+  > EOF
+  $ ofpp check inc-bad.fpp a.fpp
+  ✗ ./ports/bad.fppi:1:18, included at inc-bad.fpp:1:9: error: division by zero in constant
+  ✗ inc-bad.fpp:2:18: error: division by zero in constant
+  
+  ✗ 1/2 files failed
+  [1]
 
 
 Report an include specifier whose file is missing
