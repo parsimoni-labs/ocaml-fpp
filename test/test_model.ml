@@ -604,6 +604,44 @@ module M {
     "top T" true
     (Model.typedef m "T" = Some (Alias (Int U8)))
 
+(* A type name resolves as fpp-check resolves it: an absolute name at the top,
+   and each qualifier in the definition that it names, with no fallback to an
+   outer scope. *)
+let test_type_resolution () =
+  let m =
+    model
+      {|
+type T = U8
+module M {
+  array T = [2] U8
+  port P(x: .T)
+  passive component C { sync input port p: P }
+  instance c: C base id 0
+  topology Top { instance c }
+}
+|}
+      "M.Top"
+  in
+  (match Model.port_def m "M.P" with
+  | Some { params = [ p ]; _ } ->
+      Alcotest.check ty "absolute param" (Named "T") p.type_
+  | _ -> Alcotest.fail "M.P has one param");
+  check_error ~substr:"type A.B not found"
+    {|
+module M {
+  module A { type B = U8 }
+  port P
+  passive component C {
+    enum A { X }
+    sync input port p: P
+    sync command X(a: A.B)
+  }
+  instance c: C base id 0
+  topology Top { instance c }
+}
+|}
+    "M.Top"
+
 (* {1 State machines} *)
 
 let test_state_machines () =
@@ -687,6 +725,11 @@ module M {
     state S3
   }
   state machine Ext
+  state machine Z {
+    initial enter Z
+    state Z
+    state A
+  }
   passive component C {
     sync input port p: P
     telemetry State: S.State
@@ -708,6 +751,12 @@ module M {
         [ ("__FPRIME_UNINITIALIZED", 0); ("S1_S2", 1); ("S3", 2) ]
         constants
   | _ -> Alcotest.fail "M.S.State is an enum");
+  (match Model.typedef m "M.Z.State" with
+  | Some (Enum { constants; _ }) ->
+      Alcotest.check ids "constants in the order of their names"
+        [ ("__FPRIME_UNINITIALIZED", 0); ("A", 1); ("Z", 2) ]
+        constants
+  | _ -> Alcotest.fail "M.Z.State is an enum");
   Alcotest.(check bool)
     "no state enum without a body" true
     (Model.typedef m "M.Ext.State" = None)
@@ -805,6 +854,7 @@ let suite =
       Alcotest.test_case "types" `Quick test_types;
       Alcotest.test_case "float_exponents" `Quick test_float_exponents;
       Alcotest.test_case "type_scopes" `Quick test_type_scopes;
+      Alcotest.test_case "type_resolution" `Quick test_type_resolution;
       Alcotest.test_case "state_machines" `Quick test_state_machines;
       Alcotest.test_case "state_enum" `Quick test_state_enum;
       Alcotest.test_case "errors" `Quick test_errors;
