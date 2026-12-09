@@ -176,44 +176,10 @@ let check_format_against_type ~scope tu_env fmt_opt type_node =
   | None -> []
   | Some fmt -> check_format ~scope tu_env fmt [ type_node ]
 
-let check_array_default ~scope tu_env (a : Ast.def_array) size_val =
-  match a.default with
-  | None -> []
-  | Some def -> (
-      let dv, _ = eval_expr ~scope tu_env def in
-      let elt_is_string =
-        match a.elt_type.data with Ast.String _ -> true | _ -> false
-      in
-      let type_diags =
-        match dv with
-        | String _ when not elt_is_string ->
-            [
-              error ~scope def.loc
-                (Fmt.str
-                   "array '%s' default must be an array expression, got string"
-                   a.name.data);
-            ]
-        | _ -> []
-      in
-      let size_diags =
-        match (int_of_value size_val, def.data) with
-        | Some expected_size, Ast.Array elts ->
-            let actual = List.length elts in
-            if actual <> expected_size then
-              [
-                error ~scope def.loc
-                  (Fmt.str
-                     "array default has %d element%s but declared size is %d"
-                     actual
-                     (if actual <> 1 then "s" else "")
-                     expected_size);
-              ]
-            else []
-        | _ -> []
-      in
-      match type_diags @ size_diags with
-      | [] -> check_default ~scope tu_env (Array_def a) def
-      | diags -> diags)
+(* The default [e] of the type [name] converts to it. *)
+let check_own_default ~scope tu_env (name : Ast.ident Ast.node) e =
+  check_converts ~scope tu_env e
+    (Ast.Qual { name with data = Unqualified name })
 
 let check_array_def ~scope tu_env (a : Ast.def_array) =
   let diags = ref [] in
@@ -232,7 +198,7 @@ let check_array_def ~scope tu_env (a : Ast.def_array) =
   | _ -> add (check_numeric ~scope a.size.loc "array size" v));
   add (check_type_string_size ~scope tu_env a.elt_type);
   add (check_format_against_type ~scope tu_env a.format a.elt_type);
-  add (check_array_default ~scope tu_env a v);
+  add (opt (check_own_default ~scope tu_env a.name) a.default);
   List.rev !diags
 
 let check_enum_constant_types ~scope tu_env (e : Ast.def_enum) =
@@ -283,7 +249,7 @@ let check_enum_default ~scope tu_env (e : Ast.def_enum) =
   | Some d -> (
       let d = in_enum e d in
       match check_names ~scope tu_env d with
-      | [] -> check_default ~scope tu_env (Enum_def e) d
+      | [] -> check_own_default ~scope tu_env e.name d
       | _ -> [])
 
 let check_enum_def ~scope ~loc tu_env (e : Ast.def_enum) =
@@ -333,39 +299,7 @@ let check_struct_def ~scope tu_env (s : Ast.def_struct) =
         check_struct_member ~scope tu_env (Ast.unannotate ann).Ast.data)
       s.members
   in
-  let default_diags =
-    match s.default with
-    | Some e -> (
-        match e.data with
-        | Ast.Struct ms ->
-            let known =
-              List.map
-                (fun ann ->
-                  let m : Ast.struct_type_member =
-                    (Ast.unannotate ann).Ast.data
-                  in
-                  m.name.data)
-                s.members
-            in
-            List.concat_map
-              (fun (m : Ast.struct_member Ast.node) ->
-                if not (List.mem m.data.name.data known) then
-                  [
-                    error ~scope e.loc
-                      (Fmt.str "unknown member '%s' in struct '%s' default"
-                         m.data.name.data s.name.data);
-                  ]
-                else [])
-              ms
-        | _ -> [])
-    | None -> []
-  in
-  let conversion_diags =
-    match (s.default, default_diags) with
-    | Some e, [] -> check_default ~scope tu_env (Struct_def s) e
-    | _ -> []
-  in
-  member_diags @ default_diags @ conversion_diags
+  member_diags @ opt (check_own_default ~scope tu_env s.name) s.default
 
 let check_definitions ~scope tu_env (n : Ast.module_member Ast.node) =
   match n.data with

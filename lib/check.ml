@@ -181,15 +181,7 @@ let argument_errors ctx arguments =
   List.concat_map
     (function
       | Expand.Constant { scope; name; type_; value } ->
-          let env, def =
-            match type_.data with
-            | Qual q -> (
-                match Check_tu_env.type_definition tu_env q.data with
-                | Some found -> found
-                | None -> (tu_env, Alias_def type_))
-            | _ -> (tu_env, Alias_def type_)
-          in
-          Check_tu_env.check_default ~scope env def value
+          Check_tu_env.check_converts ~scope tu_env value type_.data
           |> List.map (fun (d : diagnostic) ->
               {
                 d with
