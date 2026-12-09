@@ -471,6 +471,17 @@ Struct types used by signals and actions
   $ compile && run && echo "sensor: OK"
   sensor: OK
 
+Topologies: the generated code is a module, Main for a unikernel, that takes
+the modules of its components, defined before it, and Lwt, here a stand-in
+that runs each promise at once
+  $ cat > lwt.ml <<'IMPL'
+  > module Lwt = struct
+  >   type 'a t = 'a
+  >   let return x = x
+  >   module Syntax = struct let ( let* ) x f = f x end
+  > end
+  > IMPL
+
 Topology: simple 2-component wiring
   $ cat > t.fpp <<EOF
   > port P
@@ -490,32 +501,31 @@ Topology: simple 2-component wiring
   >   }
   > }
   > EOF
-  $ ofpp to-ml t.fpp > sm.ml
+  $ cat lwt.ml > sm.ml
   $ cat >> sm.ml <<'IMPL'
-  > module MyLogger = struct
+  > module Logger = struct
   >   type t = { mutable received : int }
-  >   let data_in t = t.received <- t.received + 1
-  >   let connect () = { received = 0 }
+  >   let data_in () = { received = 0 }
+  >   let receive t = t.received <- t.received + 1
   > end
-  > module MySensor = struct
-  >   type t = MyLogger.t
-  >   let connect logger =
-  >     MyLogger.data_in logger;
-  >     logger
+  > module Sensor = struct
+  >   module Make (L : sig type t val receive : t -> unit end) = struct
+  >     let connect logger = L.receive logger; logger
+  >   end
   > end
-  > module App = Make (MyLogger) (MySensor)
+  > IMPL
+  $ echo 'module Main = struct' >> sm.ml
+  $ ofpp to-ml t.fpp >> sm.ml
+  $ echo 'end' >> sm.ml
+  $ cat >> sm.ml <<'IMPL'
   > let () =
-  >   let logger = MyLogger.connect () in
-  >   let app = App.data logger in
-  >   assert (app.logger.received = 1);
+  >   let logger = Lazy.force Main.data in
+  >   assert (logger.Logger.received = 1);
   >   print_endline "topo: OK"
   > IMPL
   $ compile && run && echo "topo_compile: OK"
-  File "sm.ml", line 4, characters 28-34:
-  4 | module Sensor = Sensor.Make(Logger)
-                                  ^^^^^^
-  Error: Unbound module Logger
-  [2]
+  topo: OK
+  topo_compile: OK
 
 Topology: typed port wiring compiles and field access works
   $ cat > t.fpp <<EOF
@@ -536,32 +546,31 @@ Topology: typed port wiring compiles and field access works
   >   }
   > }
   > EOF
-  $ ofpp to-ml t.fpp > sm.ml
+  $ cat lwt.ml > sm.ml
   $ cat >> sm.ml <<'IMPL'
-  > module MyConsumer = struct
+  > module Consumer = struct
   >   type t = { mutable last : int }
-  >   let in_ t v = t.last <- v; true
-  >   let connect () = { last = 0 }
+  >   let in_ () = { last = 0 }
+  >   let put t v = t.last <- v; true
   > end
-  > module MyProducer = struct
-  >   type t = MyConsumer.t
-  >   let connect consumer =
-  >     ignore (MyConsumer.in_ consumer 42 : bool);
-  >     consumer
+  > module Producer = struct
+  >   module Make (C : sig type t val put : t -> int -> bool end) = struct
+  >     let connect consumer = ignore (C.put consumer 42 : bool); consumer
+  >   end
   > end
-  > module A = Make (MyConsumer) (MyProducer)
+  > IMPL
+  $ echo 'module Main = struct' >> sm.ml
+  $ ofpp to-ml t.fpp >> sm.ml
+  $ echo 'end' >> sm.ml
+  $ cat >> sm.ml <<'IMPL'
   > let () =
-  >   let consumer = MyConsumer.connect () in
-  >   let app = A.main consumer in
-  >   assert (app.consumer.last = 42);
+  >   let consumer = Lazy.force Main.main in
+  >   assert (consumer.Consumer.last = 42);
   >   print_endline "typed_topo: OK"
   > IMPL
   $ compile && run && echo "typed_topo_compile: OK"
-  File "sm.ml", line 4, characters 32-40:
-  4 | module Producer = Producer.Make(Consumer)
-                                      ^^^^^^^^
-  Error: Unbound module Consumer
-  [2]
+  typed_topo: OK
+  typed_topo_compile: OK
 
 Topology + SM merged in one file compiles
   $ cat > t.fpp <<EOF
@@ -582,33 +591,31 @@ Topology + SM merged in one file compiles
   >   connections Data { sensor.dataOut -> logger.dataIn }
   > }
   > EOF
-  $ ofpp to-ml t.fpp > sm.ml
+  $ cat lwt.ml > sm.ml
   $ cat >> sm.ml <<'IMPL'
-  > module MyLogger = struct
+  > module Logger = struct
   >   type t = unit
   >   let data_in () = ()
-  >   let connect () = ()
   > end
-  > module MySensor = struct
-  >   type t = MyLogger.t
-  >   let connect logger = MyLogger.data_in logger; logger
+  > module Sensor = struct
+  >   module Make (L : sig type t end) = struct
+  >     let connect (logger : L.t) = logger
+  >   end
   > end
-  > module App = System.Make (MyLogger) (MySensor)
+  > IMPL
+  $ ofpp to-ml t.fpp >> sm.ml
+  $ cat >> sm.ml <<'IMPL'
   > let () =
   >   let m = Counter.Make.create () in
   >   assert (Counter.Make.state m = Counter.State Counter.Idle);
   >   let m = Counter.Make.step m Counter.Tick in
   >   assert (Counter.Make.state m = Counter.State Counter.Active);
-  >   let logger = MyLogger.connect () in
-  >   let _app = App.data logger in
+  >   let () = Lazy.force System.data in
   >   print_endline "merged: OK"
   > IMPL
   $ compile && run && echo "merged_compile: OK"
-  File "sm.ml", line 39, characters 28-34:
-  39 | module Sensor = Sensor.Make(Logger)
-                                   ^^^^^^
-  Error: Unbound module Logger
-  [2]
+  merged: OK
+  merged_compile: OK
 
 Full pipeline: SM + topology wiring
   $ cat > t.fpp <<EOF
@@ -649,32 +656,35 @@ Full pipeline: SM + topology wiring
   >   }
   > }
   > EOF
-  $ ofpp to-ml t.fpp > sm.ml
+  $ cat lwt.ml > sm.ml
   $ cat >> sm.ml <<'IMPL'
   > let send_data = ref (fun (_ : int) (_ : int) -> ())
-  > module MyLogger = struct
+  > module Logger = struct
   >   type t = { mutable count : int }
-  >   let alert t msg =
+  >   let alert () = { count = 0 }
+  >   let report t msg =
   >     t.count <- t.count + 1;
   >     Printf.printf "  ALERT #%d: %s\n" t.count msg
-  >   let connect () = { count = 0 }
   > end
-  > module MyFilter = struct
-  >   type t = { logger : MyLogger.t }
-  >   let data t temp pressure =
-  >     if temp > 100 then
-  >       MyLogger.alert t.logger (Printf.sprintf "Temp %d exceeds limit" temp);
-  >     if pressure < 900 then
-  >       MyLogger.alert t.logger (Printf.sprintf "Pressure %d below min" pressure)
-  >   let connect logger = { logger }
+  > module Filter = struct
+  >   module Make (L : sig type t val report : t -> string -> unit end) = struct
+  >     type t = { logger : L.t }
+  >     let data logger = { logger }
+  >     let put t temp pressure =
+  >       if temp > 100 then
+  >         L.report t.logger (Printf.sprintf "Temp %d exceeds limit" temp);
+  >       if pressure < 900 then
+  >         L.report t.logger (Printf.sprintf "Pressure %d below min" pressure)
+  >   end
   > end
-  > module MySensor = struct
-  >   type t = MyFilter.t
-  >   let connect filter =
-  >     send_data := MyFilter.data filter;
-  >     filter
+  > module Sensor = struct
+  >   module Make (F : sig type t val put : t -> int -> int -> unit end) = struct
+  >     let connect filter = send_data := F.put filter; filter
+  >   end
   > end
-  > module App = Pipeline.Make (MyLogger) (MyFilter) (MySensor)
+  > IMPL
+  $ ofpp to-ml t.fpp >> sm.ml
+  $ cat >> sm.ml <<'IMPL'
   > module SensorActions = struct
   >   type ctx = {
   >     mutable idx : int;
@@ -687,8 +697,7 @@ Full pipeline: SM + topology wiring
   > end
   > module Fsm = SensorFsm.Make (SensorActions)
   > let () =
-  >   let logger = MyLogger.connect () in
-  >   let app = App.data logger in
+  >   let filter = Lazy.force Pipeline.data in
   >   let ctx : SensorActions.ctx =
   >     { idx = 0;
   >       readings = [|
@@ -705,12 +714,13 @@ Full pipeline: SM + topology wiring
   >   let fsm = Fsm.step fsm SensorFsm.Tick in
   >   let fsm = Fsm.step fsm SensorFsm.Shutdown in
   >   assert (Fsm.state fsm = SensorFsm.State SensorFsm.Off);
-  >   assert (app.logger.count = 4);
+  >   assert (filter.Pipeline.Filter.logger.Logger.count = 4);
   >   print_endline "pipeline: OK"
   > IMPL
   $ compile && run && echo "pipeline_compile: OK"
-  File "sm.ml", line 54, characters 28-34:
-  54 | module Filter = Filter.Make(Logger)
-                                   ^^^^^^
-  Error: Unbound module Logger
-  [2]
+    ALERT #1: Temp 150 exceeds limit
+    ALERT #2: Pressure 850 below min
+    ALERT #3: Temp 200 exceeds limit
+    ALERT #4: Pressure 800 below min
+  pipeline: OK
+  pipeline_compile: OK
