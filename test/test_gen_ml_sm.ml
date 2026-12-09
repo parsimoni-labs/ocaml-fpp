@@ -3,14 +3,7 @@
 
 open Test_helpers
 
-let render s =
-  let tu = parse s in
-  let sms = Fpp.state_machines tu in
-  let buf = Buffer.create 256 in
-  let ppf = Format.formatter_of_buffer buf in
-  List.iter (Fpp.Gen_ml.pp ppf) sms;
-  Format.pp_print_flush ppf ();
-  Buffer.contents buf
+let render = render (fun _ -> Fpp.Gen_ml.pp) Fpp.state_machines
 
 (* {1 State machines: basic} *)
 

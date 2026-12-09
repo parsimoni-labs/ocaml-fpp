@@ -2,7 +2,12 @@
 
 val parse : ?filename:string -> string -> Fpp.Ast.translation_unit
 (** [parse ~filename s] is the translation unit [s] parses to, with locations in
-    [filename] (defaults to ["<string>"]). Fails the test on a parse error. *)
+    [filename] (defaults to ["<string>"]). Fails the test on a parse error,
+    printing [s]. *)
+
+val parse_file : ?includes:bool -> string -> Fpp.Ast.translation_unit
+(** [parse_file ~includes file] is {!Fpp.parse_file} of [file]. Fails the test
+    on a parse error. *)
 
 val render :
   (Fpp.Ast.translation_unit -> 'a Fmt.t) ->

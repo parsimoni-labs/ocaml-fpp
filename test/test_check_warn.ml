@@ -477,10 +477,8 @@ let test_error_promotion () =
 let test_disabled_not_promoted () =
   let config =
     Fpp.Check.config
-      ~warning_spec:
-        (match Fpp.Check.parse_spec "-cov" with Ok ds -> ds | _ -> [])
-      ~error_spec:
-        (match Fpp.Check.parse_spec "all" with Ok ds -> ds | _ -> [])
+      ~warning_spec:(parse_spec_or_fail "-cov")
+      ~error_spec:(parse_spec_or_fail "all")
   in
   let level = Fpp.Check.level_of config Fpp.Check.Coverage in
   if level <> Fpp.Check.Off then
@@ -489,10 +487,7 @@ let test_disabled_not_promoted () =
 let test_config_only_deadlock () =
   let config =
     Fpp.Check.config
-      ~warning_spec:
-        (match Fpp.Check.parse_spec "-all,+deadlock" with
-        | Ok ds -> ds
-        | _ -> [])
+      ~warning_spec:(parse_spec_or_fail "-all,+deadlock")
       ~error_spec:[]
   in
   List.iter

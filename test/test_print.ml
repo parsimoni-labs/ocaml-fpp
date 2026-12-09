@@ -7,13 +7,6 @@
 open Fpp
 
 let print tu = Fmt.str "%a" Print.pp_translation_unit tu
-
-let reparse s =
-  match parse_string s with
-  | tu -> tu
-  | exception Parse_error e ->
-      Alcotest.failf "printed text does not parse: %a\n%s" pp_error e s
-
 let same_tree a b = Noloc.translation_unit a = Noloc.translation_unit b
 
 (* [roundtrip src] is the printed form of [src], after checking that it parses
@@ -21,7 +14,7 @@ let same_tree a b = Noloc.translation_unit a = Noloc.translation_unit b
 let roundtrip src =
   let tu = Test_helpers.parse src in
   let s = print tu in
-  if not (same_tree tu (reparse s)) then
+  if not (same_tree tu (Test_helpers.parse s)) then
     Alcotest.failf "round trip changes the tree:\n%s" s;
   s
 
@@ -48,7 +41,7 @@ let test_triple_quoted () =
     \  phase Fpp.ToCpp.Phases.configComponents \"\"\"" ^ code ^ "\"\"\"\n}\n"
   in
   Alcotest.(check string) "verbatim" expected s;
-  match (reparse s).tu_members with
+  match (Test_helpers.parse s).tu_members with
   | [ (_, { data = Ast.Def_component_instance i; _ }, _) ] -> (
       match i.init with
       | [ (_, init, _) ] ->

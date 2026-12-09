@@ -4,6 +4,12 @@ let parse ?filename s =
   match Fpp.parse_string ?filename s with
   | tu -> tu
   | exception Fpp.Parse_error e ->
+      Alcotest.failf "parse error: %a in:\n%s" Fpp.pp_error e s
+
+let parse_file ?includes file =
+  match Fpp.parse_file ?includes file with
+  | tu -> tu
+  | exception Fpp.Parse_error e ->
       Alcotest.failf "parse error: %a" Fpp.pp_error e
 
 let render pp items s =

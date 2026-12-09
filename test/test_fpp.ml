@@ -537,7 +537,7 @@ let test_includes () =
       ("b.fppi", "\nconstant y = 1\n");
     ]
     (fun path ->
-      let tu = Fpp.parse_file ~includes:true (path "m.fpp") in
+      let tu = Test_helpers.parse_file ~includes:true (path "m.fpp") in
       let pos (n : _ Fpp.Ast.node) =
         (Filename.basename n.loc.file, n.loc.line)
       in
@@ -662,11 +662,7 @@ let syntax_disagreement t =
 
 (* The other upstream files, of the code generators, only have to parse. The
    fpp-check tests are run by Test_check. *)
-let test_upstream_file abs_path () =
-  match Fpp.parse_file abs_path with
-  | _tu -> ()
-  | exception Fpp.Parse_error e -> Alcotest.failf "%a" Fpp.pp_error e
-
+let test_upstream_file abs_path () = ignore (Test_helpers.parse_file abs_path)
 let codegen_files = Test_helpers.Upstream.fpp_files "codegen"
 
 let suite =
