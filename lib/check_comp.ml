@@ -192,10 +192,7 @@ let check_port_requirements ~scope ~loc tu_env (comp : Ast.def_component) =
           [
             error ~scope loc
               (Fmt.str "%s component '%s' must have at least one async input"
-                 (match comp.kind with
-                 | Active -> "active"
-                 | Queued -> "queued"
-                 | Passive -> "passive")
+                 (Ast.string_of_component_kind comp.kind)
                  comp.name.data);
           ]
         else []
@@ -409,11 +406,6 @@ let check_sm_instance ~scope ~loc tu_env (comp : Ast.def_component)
     ]
   else []
 
-let string_of_limit_kind = function
-  | Ast.Red -> "red"
-  | Orange -> "orange"
-  | Yellow -> "yellow"
-
 (* Each level appears once in [limits]. *)
 let check_duplicate_limits ~scope (limits : Ast.tlm_limit list) =
   let seen = Hashtbl.create 3 in
@@ -423,7 +415,7 @@ let check_duplicate_limits ~scope (limits : Ast.tlm_limit list) =
       | Some (prev : Ast.loc) ->
           Some
             (errorf ~scope kind.loc "duplicate %s limit (first at %a)"
-               (string_of_limit_kind kind.data)
+               (Ast.string_of_limit_kind kind.data)
                Ast.pp_loc prev)
       | None ->
           Hashtbl.replace seen kind.data kind.loc;

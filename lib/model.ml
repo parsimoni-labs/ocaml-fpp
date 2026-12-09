@@ -16,21 +16,10 @@ type typedef =
   | Array of { size : int; elt : ty }
   | Abstract
 
-let string_of_int_type : Ast.type_int -> string = function
-  | I8 -> "I8"
-  | I16 -> "I16"
-  | I32 -> "I32"
-  | I64 -> "I64"
-  | U8 -> "U8"
-  | U16 -> "U16"
-  | U32 -> "U32"
-  | U64 -> "U64"
-
 let pp_ty ppf = function
   | Bool -> Fmt.string ppf "bool"
-  | Int i -> Fmt.string ppf (string_of_int_type i)
-  | Float F32 -> Fmt.string ppf "F32"
-  | Float F64 -> Fmt.string ppf "F64"
+  | Int i -> Fmt.string ppf (Ast.string_of_type_int i)
+  | Float f -> Fmt.string ppf (Ast.string_of_type_float f)
   | String None -> Fmt.string ppf "string"
   | String (Some n) -> Fmt.pf ppf "string size %d" n
   | Named n -> Fmt.string ppf n
