@@ -183,8 +183,14 @@ let dedup_instances members =
       | _ -> member :: acc)
     [] (List.rev members)
 
-let rec part_names t =
-  List.concat_map (fun p -> p.full_name :: part_names p) t.parts
+(* The topologies that [parts] are and contain, at any depth, each once and
+   after those that it contains. *)
+let transitive_parts parts =
+  let rec add acc t =
+    if List.exists (fun p -> p.full_name = t.full_name) acc then acc
+    else t :: List.fold_left add acc t.parts
+  in
+  List.rev (List.fold_left add [] parts)
 
 (** [errorf error loc fmt] reports the message [fmt] at [loc] to [error]. *)
 let errorf error loc fmt = Fmt.kstr (error loc) fmt
@@ -401,12 +407,13 @@ and expand_members ctx full env topo =
   let error loc msg = errors := (loc, msg) :: !errors in
   let unique = unique_members env error topo.Ast.members in
   let parts = expand_parts ctx env unique in
-  let inner = List.concat_map (fun p -> p.full_name :: part_names p) parts in
+  let transitive = transitive_parts parts in
+  let inner = List.map (fun p -> p.full_name) transitive in
   let port = resolve_port_id ctx env error ~inner in
   let seen_ports = Hashtbl.create 8 in
   let own = List.filter_map (own_member env error ~port seen_ports) unique in
   let members =
-    dedup_instances (List.concat_map (fun p -> p.members) parts @ own)
+    dedup_instances (List.concat_map (fun p -> p.own) transitive @ own)
   in
   let components = instance_components ctx members own in
   let errors = List.rev !errors in
@@ -730,26 +737,43 @@ let pattern_items t members loc kind (source : Ast.qual_ident Ast.node) targets
                 graphs)
             targets)
 
-(* FPP spec 5.16.2, step 9: a pattern adds only the connections not already
-   there. *)
-let items t members =
-  let direct = direct_items members in
+(* The connections that the patterns of [t] make among its instances and add
+   to [before], the connections that [t] has without them, and the errors on
+   them. FPP spec 5.16.2, step 9: a pattern adds only the connections not
+   already there. *)
+let own_patterns t before =
   let same a b = a.from_ = b.from_ && a.to_ = b.to_ in
   List.fold_left
-    (fun (acc, errors) ann ->
+    (fun (made, errors) ann ->
       let n = Ast.unannotate ann in
       match n.Ast.data with
       | Ast.Connection_graph (Pattern p) -> (
           match
-            pattern_items t members n.loc p.pattern_kind p.pattern_source
+            pattern_items t t.members n.loc p.pattern_kind p.pattern_source
               p.pattern_targets
           with
-          | Ok made ->
-              ( acc @ List.filter (fun i -> not (List.exists (same i) acc)) made,
-                errors )
-          | Error e -> (acc, e :: errors))
-      | _ -> (acc, errors))
-    (direct, []) members
+          | Ok items ->
+              let there i = List.exists (same i) (before @ made) in
+              (made @ List.filter (fun i -> not (there i)) items, errors)
+          | Error e -> (made, e :: errors))
+      | _ -> (made, errors))
+    ([], []) t.own
+
+(* FPP spec 5.16.2, steps 7 to 9, as fpp-check resolves them: the connections
+   of [t] before its own patterns are its direct connections, those of the
+   topologies that it contains, and those that the patterns of each of these
+   make in its own resolution, among its own instances. *)
+let rec before_patterns t =
+  direct_items t.members
+  @ List.concat_map
+      (fun p -> fst (own_patterns p (before_patterns p)))
+      (transitive_parts t.parts)
+
+(* The connections of [t] and the errors of its own patterns. *)
+let items t =
+  let before = before_patterns t in
+  let made, errors = own_patterns t before in
+  (before @ made, errors)
 
 (* Automatic port numbering, FPP spec 5.16.2. *)
 
@@ -928,7 +952,7 @@ let general_numbering t items =
 
 let numbered t =
   let members = t.members in
-  let items, pattern_errors = items t members in
+  let items, pattern_errors = items t in
   let errors = ref pattern_errors in
   let error loc msg = errors := (loc, msg) :: !errors in
   matched_numbering t members items error;
