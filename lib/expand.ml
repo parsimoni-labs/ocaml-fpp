@@ -404,14 +404,10 @@ let check_params full ~scope ~at (t : def_module_template) =
   List.concat_map
     (fun (_, (p : template_param node), _) ->
       match p.data with
-      | Instance_param { interface = q; _ } -> (
-          match resolve_qi full at `Interface q.data with
-          | Some (_, { def = Interface_def _; _ }) -> []
-          | _ ->
-              [
-                errorf ~scope q.loc "undefined interface '%s'"
-                  (string_of_qual_ident q.data);
-              ])
+      | Instance_param { interface; _ } ->
+          Check_tu_env.check_symbol_as Interface ~scope
+            (Check_tu_env.enter_path full at)
+            interface
       | Constant_param _ | Type_param _ -> [])
     t.params
 
