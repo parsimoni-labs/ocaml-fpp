@@ -132,6 +132,10 @@ val enter_module : tu_env -> string -> tu_env
     [name] of the innermost scope of [env]. It is [env] if there is no such
     body. *)
 
+val enter_path : tu_env -> string list -> tu_env
+(** [enter_path env path] is {!enter_module} of each name of [path] in turn,
+    stopping at the first name without a body. *)
+
 val in_scopes :
   (scope:Check_env.scope -> tu_env -> Ast.module_member Ast.node -> 'a list) ->
   scope:Check_env.scope ->

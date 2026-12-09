@@ -300,11 +300,17 @@ let build_tu_env members = [ scope_of ~path:[] (merge_modules members) ]
 let body_of scope name =
   Option.bind (SMap.find_opt name scope) (List.find_map (fun s -> s.members))
 
-let enter_module env name =
-  match env with
-  | scope :: _ -> (
-      match body_of scope name with Some body -> body :: env | None -> env)
+let rec enter_path env = function
   | [] -> env
+  | name :: rest -> (
+      match env with
+      | scope :: _ -> (
+          match body_of scope name with
+          | Some body -> enter_path (body :: env) rest
+          | None -> env)
+      | [] -> env)
+
+let enter_module env name = enter_path env [ name ]
 
 (* The scope that [member] opens, its kind, its name and its definitions: a
    module, a component or a state machine. *)
