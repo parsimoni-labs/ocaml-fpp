@@ -101,36 +101,35 @@ let instance_param_annotations inst_annots inst_name =
    application, and no lazy binding. *)
 let is_runtime_component (comp : Ast.def_component) = comp.name.data = "Runtime"
 
-(* The ports of [comp], each with its pre-annotations, as the general ports
-   that they stand for: a special port is a port like the others. *)
-let ports (comp : Ast.def_component) =
+(* The ports of the component of [d] itself, without those of the interfaces
+   that it imports, each with its pre-annotations, as the general ports that
+   they stand for: a special port is a port like the others. *)
+let ports (d : Topology.instance_def) =
   List.filter_map
-    (fun ((pre, node, _) : Ast.component_member Ast.node Ast.annotated) ->
-      match node.Ast.data with
-      | Ast.Spec_port_instance p -> Some (pre, Topology.general p)
-      | _ -> None)
-    comp.members
+    (fun (p : Topology.port) ->
+      if p.import = None then Some (p.pre, Topology.general p.spec) else None)
+    (Topology.ports d.comp_env d.comp)
 
-(* The constructor port of [comp]: its first sync or async input port. *)
-let constructor_port (comp : Ast.def_component) =
+(* The constructor port of the component of [d]: its first sync or async
+   input port. *)
+let constructor_port d =
   List.find_map
     (fun (_, (p : Ast.port_instance_general)) ->
       if p.kind = Sync_input || p.kind = Async_input then Some p else None)
-    (ports comp)
+    (ports d)
 
-(* The name of the constructor of [comp]: its constructor port, or
-   [connect]. *)
-let method_name (comp : Ast.def_component) =
-  match constructor_port comp with
+(* The name of the constructor of the component of [d]: its constructor port,
+   or [connect]. *)
+let method_name d =
+  match constructor_port d with
   | Some p -> value [ p.name.data ]
   | None -> "connect"
 
-(* Whether the constructor of [comp] returns a value that is not a promise: a
-   sync input port is bound with [let], an async one, or none, with [let*]. *)
-let is_sync_return_method (comp : Ast.def_component) =
-  match constructor_port comp with
-  | Some p -> p.kind = Sync_input
-  | None -> false
+(* Whether the constructor of the component of [d] returns a value that is not
+   a promise: a sync input port is bound with [let], an async one, or none,
+   with [let*]. *)
+let is_sync_return_method d =
+  match constructor_port d with Some p -> p.kind = Sync_input | None -> false
 
 (* The [param] specifiers of [comp], each with whether it is annotated
    [@ ocaml.positional] and whether it is annotated [@ ocaml.optional]. *)
@@ -172,7 +171,7 @@ let runtime_labelled_args inst_name sorted connections =
                 if p.name.data = c.from.port then
                   Some (i, p.name, has_annotation "optional" pre)
                 else None)
-              (ports i.def.comp)
+              (ports i.def)
         | _ -> None)
     connections
 
@@ -227,9 +226,8 @@ let conns_from inst_name port_name connections =
    When [~runtime_only:true], output ports whose name starts with [_] are
    skipped. By convention a leading underscore marks a functor-only dependency
    whose value is not passed as a runtime argument to the constructor. *)
-let target_instances ?(runtime_only = false) inst_name
-    (comp : Ast.def_component) connections sorted =
-  let ports = List.map snd (ports comp) in
+let target_instances ?(runtime_only = false) inst_name d connections sorted =
+  let ports = List.map snd (ports d) in
   let is_underscore_port (p : Ast.port_instance_general) =
     let n = p.name.data in
     String.length n > 0 && n.[0] = '_'
@@ -280,7 +278,7 @@ let assign_instances_to_groups non_rt groups =
       in
       match earliest with
       | Some g -> Hashtbl.replace assigned i.name g
-      | None -> Hashtbl.replace assigned i.name (method_name i.def.comp))
+      | None -> Hashtbl.replace assigned i.name (method_name i.def))
     non_rt;
   assigned
 
@@ -427,28 +425,18 @@ let interface_port env method_name pre (p : Ast.port_instance_general) =
 (* The interface sync input ports of an instance, excluding [connect] and
    [start] (which are structural, not interface ports): those of the interfaces
    that its component imports, then its own. A port is an interface port if it
-   has a typed port reference OR an [@ ocaml.type] annotation. [env] resolves
-   the full names of the imported port types. *)
-let interface_ports env (d : Topology.instance_def) =
-  let method_name = method_name d.comp in
-  let direct =
-    List.filter_map
-      (fun (pre, p) -> interface_port d.comp_env method_name pre p)
-      (ports d.comp)
+   has a typed port reference OR an [@ ocaml.type] annotation. *)
+let interface_ports (d : Topology.instance_def) =
+  let method_name = method_name d in
+  let imported, own =
+    List.partition
+      (fun (p : Topology.port) -> p.import <> None)
+      (Topology.ports d.comp_env d.comp)
   in
-  let imported =
-    List.concat_map
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Spec_import_interface qi ->
-            List.filter_map
-              (fun (pre, (n : _ Ast.node), _) ->
-                interface_port env method_name pre (Topology.general n.data))
-              (Topology.interface_members d.comp_env qi)
-        | _ -> [])
-      d.comp.members
-  in
-  imported @ direct
+  List.filter_map
+    (fun (p : Topology.port) ->
+      interface_port p.env method_name p.pre (Topology.general p.spec))
+    (imported @ own)
 
 (* Whether [p] is an interface port: its port type has a return type or
    parameters, or it is annotated [@ ocaml.type]. An interface port models an
@@ -507,7 +495,7 @@ let connect_port_params (d : Topology.instance_def) =
   let port (p : Ast.port_instance_general) =
     Option.bind p.port (port_def d.comp_env)
   in
-  match Option.bind (constructor_port d.comp) port with
+  match Option.bind (constructor_port d) port with
   | Some (env, pd) when pd.params <> [] -> (env, pd.params)
   | _ -> (d.comp_env, [])
 
@@ -531,7 +519,7 @@ let unconnected_input_ports i connections =
           && not (is_interface_port i.def.comp_env pre p)
         then Some p
         else None)
-      (ports i.def.comp)
+      (ports i.def)
   in
   List.filter
     (fun (p : Ast.port_instance_general) ->
@@ -688,11 +676,11 @@ let pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params =
 (* Emit the connect expression [Mod.method args] of an instance, without the
    [let*] and the [in] that its caller adds. *)
 let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
-  let inst_name = i.name and comp = i.def.comp in
+  let inst_name = i.name in
   let mod_name = i.module_ in
-  let method_name = method_name comp in
+  let method_name = method_name i.def in
   let targets =
-    target_instances ~runtime_only:true inst_name comp connections sorted
+    target_instances ~runtime_only:true inst_name i.def connections sorted
   in
   let rt_args = runtime_labelled_args inst_name sorted connections in
   let port_params = connect_port_params i.def in
@@ -731,7 +719,7 @@ let group_used_vars exports insts all_conns sorted =
   List.iter
     (fun i ->
       let targets =
-        target_instances ~runtime_only:true i.name i.def.comp all_conns sorted
+        target_instances ~runtime_only:true i.name i.def all_conns sorted
       in
       List.iter (fun t -> Hashtbl.replace tbl t.name ()) targets)
     insts;
@@ -743,7 +731,7 @@ let pp_group_let_chain ppf ~type_env ~names n need_tuple_return used_vars insts
   List.iteri
     (fun k i ->
       let is_last = k = n - 1 in
-      let sync = is_sync_return_method i.def.comp in
+      let sync = is_sync_return_method i.def in
       let var = if Hashtbl.mem used_vars i.name then i.var else unused i.var in
       if is_last && not need_tuple_return then (
         pf ppf "@,  ";
@@ -784,7 +772,7 @@ let pp_group_function ppf ~type_env ~names ~prev_group group_name insts
   if not needs_lwt_syntax then
     match insts with
     | [ i ] ->
-        let sync = is_sync_return_method i.def.comp in
+        let sync = is_sync_return_method i.def in
         pf ppf "@,@,let %s = lazy (" group_name;
         if sync then pf ppf "Lwt.return (";
         pp_instance_expr ppf ~type_env ~names i all_conns sorted inst_annots;
@@ -852,7 +840,7 @@ let pp_term ppf ~names inst (p : Ast.spec_param) =
 let pp_module_aliases ppf all_conns module_break non_rt =
   List.iter
     (fun i ->
-      let targets = target_instances i.name i.def.comp all_conns non_rt in
+      let targets = target_instances i.name i.def all_conns non_rt in
       if targets = [] then
         let mod_name = i.module_ in
         let comp_name = i.def.comp_name in
@@ -870,7 +858,7 @@ let functor_path i =
 let pp_functor_applications ppf all_conns module_break non_rt =
   List.iter
     (fun i ->
-      let targets = target_instances i.name i.def.comp all_conns non_rt in
+      let targets = target_instances i.name i.def all_conns non_rt in
       if targets <> [] then (
         module_break ();
         pf ppf "module %s = %s" i.module_ (functor_path i);
@@ -880,10 +868,10 @@ let pp_functor_applications ppf all_conns module_break non_rt =
 (* Emit [module type X = Sig.Path] for components with interface ports and an
    [import] declaration. The import path is used directly as the OCaml module
    type path. *)
-let pp_derived_module_types ppf env module_break non_rt =
+let pp_derived_module_types ppf module_break non_rt =
   List.iter
     (fun i ->
-      let ports = interface_ports env i.def in
+      let ports = interface_ports i.def in
       match import_sig_path i.def with
       | None -> ()
       | Some sig_path ->
@@ -897,7 +885,6 @@ let pp_derived_module_types ppf env module_break non_rt =
 
 type topology = {
   topo : Ast.def_topology;
-  env : Check_tu_env.tu_env;
   type_env : (string * string) list;
   inst_annots : (string * (Ast.ident Ast.node * Ast.expr Ast.node) list) list;
   groups : (string * Topology.connection list) list;
@@ -940,9 +927,8 @@ let full_names (t : Topology.t) conns =
    with the OCaml names [names] of these values: its construction connections,
    its instances in dependency order, and those whose component is not
    [Runtime]. *)
-let topology ~type_env ~parts ((t : Topology.t), conns) =
+let topology ~ctx ~type_env ~parts ((t : Topology.t), conns) =
   let ocaml full = String.concat "_" (parts full) in
-  let ctx = Topology.ctx t.env in
   let instances =
     List.filter_map
       (fun (full, _) ->
@@ -981,7 +967,6 @@ let topology ~type_env ~parts ((t : Topology.t), conns) =
           fun ~names ->
             {
               topo = t.topo;
-              env = t.env;
               type_env;
               inst_annots;
               groups;
@@ -1011,12 +996,12 @@ let first_of ~key xs =
 
 let v tu defs =
   let type_env = build_type_env tu in
+  let ctx = Topology.of_translation_unit tu in
+  let all = Topology.expand_all tu in
   let expanded =
     List.filter_map
       (fun d ->
-        Option.map
-          (fun t -> (t, Topology.connections t))
-          (Topology.of_definition tu d))
+        Option.map (fun t -> (t, Topology.connections t)) (Topology.find all d))
       defs
   in
   let parts =
@@ -1024,7 +1009,7 @@ let v tu defs =
       (first_of ~key:Fun.id
          (List.concat_map (fun (t, conns) -> full_names t conns) expanded))
   in
-  let topologies = List.filter_map (topology ~type_env ~parts) expanded in
+  let topologies = List.filter_map (topology ~ctx ~type_env ~parts) expanded in
   let bound =
     first_of
       ~key:(fun b -> (b.inst.full, b.id.data))
@@ -1131,7 +1116,7 @@ let pp_topology_body ppf r =
 let pp_topology_module_types ppf r =
   let module_break () = pf ppf "@," in
   pf ppf "@[<v>";
-  pp_derived_module_types ppf r.env module_break r.non_rt;
+  pp_derived_module_types ppf module_break r.non_rt;
   pf ppf "@]@."
 
 let pp_topology ppf r =
@@ -1162,8 +1147,8 @@ let port_val_type ~type_env = function
    component has typed input ports beyond [connect]/[start], emit
    [sig type t val x : t -> T ... end]; otherwise emit [sig end]. *)
 let pp_mli_derived_sig r ppf (d : Topology.instance_def) =
-  let ports = interface_ports r.env d in
-  let method_name = method_name d.comp in
+  let ports = interface_ports d in
+  let method_name = method_name d in
   let has_type_t = method_name <> "start" in
   match ports with
   | [] -> pf ppf "sig end"
@@ -1184,7 +1169,7 @@ let pp_mli_derived_sig r ppf (d : Topology.instance_def) =
 (* The return type of a connect/start call. [start] returns [unit]; [connect]
    returns the module's [t]. *)
 let mli_return_type i =
-  let method_name = method_name i.def.comp in
+  let method_name = method_name i.def in
   if method_name = "start" then "unit" else i.module_ ^ ".t"
 
 (* Emit module declarations for non-runtime instances. *)
@@ -1194,9 +1179,9 @@ let pp_mli_module_decls ppf r module_break =
       let mod_name = i.module_ in
       let sig_path = import_sig_path i.def in
       let has_sig_module_type =
-        sig_path <> None && interface_ports r.env i.def <> []
+        sig_path <> None && interface_ports i.def <> []
       in
-      let targets = target_instances i.name i.def.comp r.connections r.sorted in
+      let targets = target_instances i.name i.def r.connections r.sorted in
       let comp_path = i.def.comp_name in
       let has_qualified_leaf =
         targets = [] && String.contains comp_path '.' && comp_path <> mod_name
@@ -1250,7 +1235,7 @@ let pp_mli_val_decls ppf non_rt groups all_conns =
 let pp_topology_mli ppf r =
   pf ppf "@[<v>(** Generated by ofpp to-ml from topology %s. *)" (name r);
   let module_break = module_breaker ppf in
-  pp_derived_module_types ppf r.env module_break r.non_rt;
+  pp_derived_module_types ppf module_break r.non_rt;
   pp_mli_module_decls ppf r module_break;
   pp_mli_val_decls ppf r.non_rt r.groups r.connections;
   pf ppf "@]@."

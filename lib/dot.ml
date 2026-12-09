@@ -292,7 +292,7 @@ let emit_topology_edges ppf =
     (List.rev !edges)
 
 let pp_topology tu ppf (topo : Ast.def_topology) =
-  match Topology.of_definition tu topo with
+  match Topology.find (Topology.expand_all tu) topo with
   | None -> ()
   | Some t ->
       let conns = Topology.connections t in

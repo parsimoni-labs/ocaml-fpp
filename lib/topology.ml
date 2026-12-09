@@ -478,8 +478,7 @@ let expand_all (tu : Ast.translation_unit) =
     (fun (full, env, t) -> expand ctx full env t)
     (topologies ctx.root tu)
 
-let of_definition tu (topo : Ast.def_topology) =
-  let all = expand_all tu in
+let find all (topo : Ast.def_topology) =
   match List.find_opt (fun t -> t.topo == topo) all with
   | Some _ as t -> t
   | None -> List.find_opt (fun t -> t.topo.name.loc = topo.name.loc) all
@@ -493,7 +492,8 @@ let instances t =
 type endpoint = { instance : string; port : string; index : int option }
 type connection = { graph : string; from : endpoint; to_ : endpoint }
 
-let ports (comp : Ast.def_component) =
+(* The port instances written in [comp]. *)
+let own_ports (comp : Ast.def_component) =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
@@ -515,7 +515,7 @@ let special_port comp kind =
   List.find_map
     (function
       | Ast.Special s when s.kind = kind -> Some s.name.data | _ -> None)
-    (ports comp)
+    (own_ports comp)
 
 (* A port as the general port it stands for. *)
 let general : Ast.spec_port_instance -> Ast.port_instance_general = function
@@ -653,7 +653,7 @@ let needed_port inst comp need =
                    && kind <> Output = input ->
                 Some name.data
             | _ -> None)
-          (ports comp)
+          (own_ports comp)
       in
       match names with
       | [ name ] -> Ok name
@@ -1070,3 +1070,23 @@ let queues (tu : Ast.translation_unit) =
           (fun (name, _) -> queue ctx name)
           (instance_names t.members) ))
     (expand_all tu)
+
+type port = {
+  pre : string list;
+  spec : Ast.spec_port_instance;
+  env : tu_env;
+  import : Ast.qual_ident Ast.node option;
+}
+
+let ports env (comp : Ast.def_component) =
+  List.concat_map
+    (fun ((pre, n, _) : Ast.component_member Ast.node Ast.annotated) ->
+      match n.Ast.data with
+      | Ast.Spec_port_instance spec -> [ { pre; spec; env; import = None } ]
+      | Ast.Spec_import_interface qi ->
+          List.map
+            (fun (env, ((pre, n, _) : _ Ast.node Ast.annotated)) ->
+              { pre; spec = n.Ast.data; env; import = Some qi })
+            (interface_ports env qi.data)
+      | _ -> [])
+    comp.members

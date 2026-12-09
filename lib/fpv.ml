@@ -183,4 +183,4 @@ let pp_json ppf (t : Topology.t) =
   Fmt.pf ppf "@."
 
 let pp_topology tu ppf (topo : Ast.def_topology) =
-  Option.iter (pp_json ppf) (Topology.of_definition tu topo)
+  Option.iter (pp_json ppf) (Topology.find (Topology.expand_all tu) topo)
