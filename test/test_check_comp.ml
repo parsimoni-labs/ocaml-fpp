@@ -389,7 +389,7 @@ let test_all_ports () =
 (* {1 Interface imports} *)
 
 let test_import_undefined_interface () =
-  expect_error ~substr:"undefined interface 'Fw.Nope'"
+  expect_error ~substr:"undefined interface 'Fw'"
     {| passive component C { import Fw.Nope } |}
 
 let test_interface_import_undefined () =

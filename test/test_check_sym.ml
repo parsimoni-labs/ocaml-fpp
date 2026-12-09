@@ -71,8 +71,9 @@ let test_scoped_no_cycle () =
 
 (* {1 Undefined type names} *)
 
-(* [expect_undefined names s] checks that the errors of [s] report each type
-   of [names] as undefined, once. *)
+(* [expect_undefined names s] checks that the errors of [s] report each name of
+   [names] as undefined, once: the first name of a type that names nothing, as
+   fpp-check reports it. *)
 let expect_undefined names s =
   let msgs = List.map (fun (d : Fpp.Check.diagnostic) -> d.msg) (errors s) in
   let expected = List.map (Fmt.str "undefined type '%s'") names in
@@ -80,13 +81,12 @@ let expect_undefined names s =
 
 let test_undefined_type () =
   expect_undefined [ "X" ] {| struct S { x: X } |};
-  expect_undefined [ "M.X" ] {| struct S { x: M.X } |};
-  expect_undefined [ "M.X" ] {| module M { }; struct S { x: M.X } |};
-  expect_undefined [ "M.X" ] {| module M { }; array A = [2] M.X |};
-  expect_undefined [ "M.X" ] {| module M { }; type T = M.X |};
-  expect_undefined [ "M.X" ]
-    {| module M { }; module N { struct S { x: M.X } } |};
-  expect_undefined [ "M.X"; "M.Y" ] {| module M { }; port P(a: M.X) -> M.Y |}
+  expect_undefined [ "M" ] {| struct S { x: M.X } |};
+  expect_undefined [ "X" ] {| module M { }; struct S { x: M.X } |};
+  expect_undefined [ "X" ] {| module M { }; array A = [2] M.X |};
+  expect_undefined [ "X" ] {| module M { }; type T = M.X |};
+  expect_undefined [ "X" ] {| module M { }; module N { struct S { x: M.X } } |};
+  expect_undefined [ "X"; "Y" ] {| module M { }; port P(a: M.X) -> M.Y |}
 
 let test_undefined_sm_type () =
   let sm =
@@ -99,8 +99,8 @@ let test_undefined_sm_type () =
     }
   |}
   in
-  expect_undefined [ "M.X"; "M.X" ] ("module M { }\n" ^ sm);
-  expect_undefined [ "M.X"; "M.X" ]
+  expect_undefined [ "X"; "X" ] ("module M { }\n" ^ sm);
+  expect_undefined [ "X"; "X" ]
     (Fmt.str "module M { }\npassive component C { %s }" sm)
 
 let fw =
@@ -132,12 +132,12 @@ let test_sm_state_type () =
   expect_undefined [] (sm ^ "struct S { x: Sm.State }");
   expect_undefined [] (Fmt.str "module M { %s }\narray A = [2] M.Sm.State" sm);
   expect_undefined [] (component (sm ^ "telemetry T: Sm.State"));
-  expect_undefined [ "Sm.Signal" ] (sm ^ "struct S { x: Sm.Signal }");
-  expect_undefined [ "E.State" ] "state machine E\nstruct S { x: E.State }"
+  expect_undefined [ "Signal" ] (sm ^ "struct S { x: Sm.Signal }");
+  expect_undefined [ "State" ] "state machine E\nstruct S { x: E.State }"
 
 let test_undefined_component_type () =
   List.iter
-    (fun member -> expect_undefined [ "M.X" ] (component member))
+    (fun member -> expect_undefined [ "X" ] (component member))
     [
       "sync command K(a: M.X)";
       {|event E(a: M.X) severity diagnostic format "{}"|};
@@ -152,7 +152,7 @@ let test_undefined_component_type () =
 (* A name is looked up in the name group of its use, wherever the use is, as
    fpp-check does: a symbol of that group but of another kind is misused, at
    the name, and a symbol of another group is not found, at the first name that
-   is not defined. *)
+   is not defined, which the error names. *)
 let test_symbol_kinds () =
   let at src =
     List.map
@@ -172,9 +172,15 @@ let test_symbol_kinds () =
     \  phase C \"\"\"code\"\"\"\n\
      }";
   check "type as a constant"
-    [ (2, 16, "undefined constant 'M.T'") ]
+    [ (2, 16, "undefined constant 'T'") ]
     "module M { struct T { x: U8 } }\nconstant z = M.T";
-  check "absolute name" [ (1, 14, "undefined constant '.a'") ] "constant z = .a";
+  check "absolute name" [ (1, 14, "undefined constant 'a'") ] "constant z = .a";
+  check "absolute qualifier"
+    [ (1, 14, "undefined constant 'e5'") ]
+    "constant z = .e5.x";
+  check "member of a module"
+    [ (2, 17, "undefined constant 'y'") ]
+    "module M { constant x = 1 }\nconstant z = .M.y";
   check "escaped keyword"
     [ (1, 38, "undefined port 'serial'") ]
     "passive component C { output port p: $serial }";
