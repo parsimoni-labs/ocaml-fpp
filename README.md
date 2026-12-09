@@ -151,15 +151,17 @@ choice cycles, and the types of signals, actions and guards.
 
 The warnings come from these analyses:
 
-| Analysis | Name | Abbrev. | Warns when |
-|---|---|---|---|
-| Signal coverage | `coverage` | `cov` | a leaf state handles a declared signal neither itself nor through an ancestor |
-| Liveness | `liveness` | `liv` | states form a cycle with no exit (Tarjan's strongly connected components) |
-| Unused declarations | `unused` | `unu` | an action, a guard or a signal is never used |
-| Transition shadowing | `shadowing` | `sha` | a state handles a signal that an ancestor also handles |
-| Deadlock | `deadlock` | `dea` | a leaf state has no outgoing transition, and no ancestor handles a signal for it |
-| Unconnected ports | `unconnected` | `unc` | a port with a direction of an instance of a topology has no connection, direct or from a pattern, as `fpp-check -u` reports it |
-| Synchronous cycles | `sync_cycle` | `syn` | a cycle of connections goes only to synchronous input ports, which would recurse without bound |
+<!-- analyses -->
+| Name | Abbrev. | Warns when |
+|---|---|---|
+| `coverage` | `cov` | a leaf state handles a declared signal neither itself nor through an ancestor |
+| `liveness` | `liv` | states form a cycle with no exit (Tarjan's strongly connected components) |
+| `unused` | `unu` | an action, a guard or a signal is never used |
+| `shadowing` | `sha` | a state handles a signal that an ancestor also handles |
+| `deadlock` | `dea` | a leaf state has no outgoing transition, and no ancestor handles a signal for it |
+| `unconnected` | `unc` | a port with a direction of an instance of a topology has no connection, direct or from a pattern, as fpp-check -u reports it |
+| `sync_cycle` | `syn` | a cycle of connections goes only to synchronous input ports, which would recurse without bound |
+<!-- /analyses -->
 
 All of them run by default. `--warning` enables or disables them and
 `--error` promotes enabled ones to errors; an analysis disabled by

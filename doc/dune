@@ -15,3 +15,19 @@
  (deps DeploySequence.fpp)
  (action
   (run %{bin:ofpp} dot -o %{target} %{deps})))
+
+; The table of analyses of the README, from Fpp.Check.
+
+(executable
+ (name gen_readme)
+ (libraries fpp fmt))
+
+(rule
+ (with-stdout-to
+  README.md.gen
+  (run ./gen_readme.exe %{dep:../README.md})))
+
+(rule
+ (alias runtest)
+ (action
+  (diff ../README.md README.md.gen)))

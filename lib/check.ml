@@ -21,6 +21,25 @@ let string_of_analysis = function
 
 let abbreviation a = String.sub (string_of_analysis a) 0 3
 
+let doc = function
+  | Coverage ->
+      "a leaf state handles a declared signal neither itself nor through an \
+       ancestor"
+  | Liveness ->
+      "states form a cycle with no exit (Tarjan's strongly connected \
+       components)"
+  | Unused -> "an action, a guard or a signal is never used"
+  | Shadowing -> "a state handles a signal that an ancestor also handles"
+  | Deadlock ->
+      "a leaf state has no outgoing transition, and no ancestor handles a \
+       signal for it"
+  | Unconnected ->
+      "a port with a direction of an instance of a topology has no connection, \
+       direct or from a pattern, as fpp-check -u reports it"
+  | Sync_cycle ->
+      "a cycle of connections goes only to synchronous input ports, which \
+       would recurse without bound"
+
 let analysis_of_string s =
   List.find_opt
     (fun a -> s = string_of_analysis a || s = abbreviation a)
