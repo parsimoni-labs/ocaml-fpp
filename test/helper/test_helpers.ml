@@ -57,6 +57,14 @@ let with_severity severity ds =
   List.filter (fun (d : Fpp.Check.diagnostic) -> d.severity = severity) ds
 
 let errors s = with_severity `Error (diags s)
+
+let error_lines s =
+  List.map
+    (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col, d.msg))
+    (errors s)
+  |> List.sort compare
+  |> List.map (fun (line, col, msg) -> Fmt.str "%d:%d: %s" line col msg)
+
 let warnings s = with_severity `Warning (diags s)
 
 let msg_contains ~substr msg =

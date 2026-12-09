@@ -1145,20 +1145,14 @@ let check_array_expr ~scope tu_env (e : Ast.expr Ast.node) =
 let check_struct_expr_dupes ~scope (e : Ast.expr Ast.node) =
   match e.data with
   | Ast.Struct ms ->
-      let seen = Hashtbl.create 8 in
-      let diags = ref [] in
-      List.iter
-        (fun (m : Ast.struct_member Ast.node) ->
-          let name = m.data.name.data in
-          match Hashtbl.find_opt seen name with
-          | Some _ ->
-              diags :=
-                error ~scope m.data.name.loc
-                  (Fmt.str "duplicate member '%s' in struct expression" name)
-                :: !diags
-          | None -> Hashtbl.replace seen name true)
-        ms;
-      List.rev !diags
+      duplicates ~scope ~previous:"member"
+        (List.map
+           (fun (m : Ast.struct_member Ast.node) ->
+             let name = m.data.name in
+             ( name.data,
+               name.loc,
+               Fmt.str "duplicate member '%s' in struct expression" name.data ))
+           ms)
   | _ -> []
 
 let is_integer_type_resolved env (tn : Ast.type_name Ast.node) =

@@ -2,8 +2,10 @@
 
     [Check_comp] checks component, port and interface definitions. For a
     component it checks the ports it requires, its member identifiers and
-    duplicates, its type references and its special ports. This module is
-    internal to the [fpp] library. *)
+    duplicates, its type references and its special ports. A component or an
+    interface has one port instance of each name and one special port of each
+    kind, its own and those it imports. This module is internal to the [fpp]
+    library. *)
 
 val run :
   scope:Check_env.scope ->

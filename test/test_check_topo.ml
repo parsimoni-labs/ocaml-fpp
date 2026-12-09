@@ -1232,9 +1232,78 @@ let test_unmatched_either_end () =
     (src "unmatched cm.pOut[1] -> c.pIn\n unmatched c.pOut -> cm.pIn[1]");
   expect_error ~substr:"'unmatched'" (src "unmatched c.pOut -> c.pIn")
 
+(* A repeat is an error at each later one, which names the first with the word
+   of fpp-check. *)
+let test_duplicates () =
+  Alcotest.(check (list string))
+    "errors"
+    [
+      "3:3: too many connections on output port a.out (3 connections, port \
+       size 2)";
+      "8:3: duplicate init phase 1 (previous occurrence at <string>:7:3)";
+      "9:3: duplicate init phase 1 (previous occurrence at <string>:7:3)";
+      "17:5: duplicate output connection on a.out[1] (previous occurrence at \
+       <string>:16:5)";
+      "18:5: duplicate output connection on a.out[1] (previous occurrence at \
+       <string>:16:5)";
+      "21:3: duplicate telemetry packet set 'S' (previous set at <string>:20:3)";
+      "22:3: duplicate telemetry packet set 'S' (previous set at <string>:20:3)";
+      "25:5: duplicate packet name 'K' (previous occurrence at <string>:24:5)";
+      "26:5: duplicate packet name 'K' (previous occurrence at <string>:24:5)";
+      "27:5: duplicate packet ID 1 (previous occurrence at <string>:25:5)";
+      "28:5: duplicate packet ID 1 (previous occurrence at <string>:25:5)";
+      "29:5: duplicate implicit packet ID 2 (previous occurrence at \
+       <string>:26:5)";
+      "30:5: duplicate packet ID 2 (previous occurrence at <string>:26:5)";
+      "31:5: duplicate packet ID 2 (previous occurrence at <string>:26:5)";
+      "35:1: duplicate system definition 'S2': a model has at most one \
+       (previous definition at <string>:34:1)";
+      "36:1: duplicate system definition 'S3': a model has at most one \
+       (previous definition at <string>:34:1)";
+    ]
+    (error_lines
+       {|port P
+passive component C {
+  output port out: [2] P
+  sync input port in: [2] P
+}
+instance a: C base id 0x100 {
+  phase 1 "x"
+  phase 1 "y"
+  phase 1 "z"
+}
+instance b: C base id 0x200
+deployment topology T {
+  instance a
+  instance b
+  connections G {
+    a.out[1] -> b.in[0]
+    a.out[1] -> b.in[1]
+    a.out[1] -> b.in[0]
+  }
+  telemetry packets S { }
+  telemetry packets S { }
+  telemetry packets S { }
+  telemetry packets U {
+    packet K group 0 { }
+    packet K group 0 { }
+    packet K group 0 { }
+    packet L id 1 group 0 { }
+    packet L1 id 1 group 0 { }
+    packet L2 group 0 { }
+    packet L3 id 2 group 0 { }
+    packet L4 id 2 group 0 { }
+  }
+}
+system S1: T
+system S2: T
+system S3: T
+|})
+
 let suite =
   ( "check_topo",
     [
+      Alcotest.test_case "duplicates" `Quick test_duplicates;
       Alcotest.test_case "passive_instance" `Quick test_passive_instance;
       Alcotest.test_case "port_type_named_serial" `Quick
         test_port_type_named_serial;

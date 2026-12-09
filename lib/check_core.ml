@@ -16,22 +16,15 @@ let string_of_name_kind = function
 let name_group = function Choice -> State | k -> k
 let unannotated members = List.map Ast.unannotate members
 
-(* The redefinitions among [defs], each a location, a kind and a name, after
-   those of [seen]. *)
-let redefinitions ~sm seen defs =
-  List.filter_map
-    (fun (loc, kind, (id : Ast.ident Ast.node)) ->
-      let key = (name_group kind, id.data) in
-      match Hashtbl.find_opt seen key with
-      | Some (prev_loc : Ast.loc) ->
-          Some
-            (errorf ~scope:sm loc
-               "redefinition of symbol '%s' (previous definition at %a)" id.data
-               Ast.pp_loc prev_loc)
-      | None ->
-          Hashtbl.replace seen key loc;
-          None)
-    defs
+(* The redefinitions among [defs], each a location, a kind and a name. *)
+let redefinitions ~sm defs =
+  List.map
+    (fun ((loc, _, (id : Ast.ident Ast.node)), _, (first, _, _)) ->
+      redefinition ~scope:sm loc id.data first)
+    (repeats
+       (fun (_, kind, (id : Ast.ident Ast.node)) ->
+         [ (name_group kind, id.data) ])
+       defs)
 
 let state_def (n : Ast.state_member Ast.node) =
   match n.data with
@@ -43,7 +36,7 @@ let state_def (n : Ast.state_member Ast.node) =
    machine. Its types and constants are in the name groups of
    {!Check_redef}. *)
 let duplicate_names ~sm members =
-  redefinitions ~sm (Hashtbl.create 16)
+  redefinitions ~sm
     (List.filter_map
        (fun (n : Ast.state_machine_member Ast.node) ->
          let def kind name = Some (n.loc, kind, name) in
@@ -60,7 +53,7 @@ let state_duplicate_names ~sm names =
   List.concat_map
     (function
       | _, Check_env.State st ->
-          redefinitions ~sm (Hashtbl.create 8)
+          redefinitions ~sm
             (List.filter_map state_def (unannotated st.data.members))
       | _, Check_env.Choice _ -> [])
     (nodes names)
@@ -149,26 +142,18 @@ let undef_refs ~sm env =
     (uses env.names)
 
 let dup_signal_trans ~sm (st : Ast.def_state) =
-  let seen = Hashtbl.create 8 in
-  let diags = ref [] in
-  List.iter
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Transition tr -> (
-          let sig_name = tr.signal.data in
-          match Hashtbl.find_opt seen sig_name with
-          | Some (prev_loc : Ast.loc) ->
-              diags :=
-                error ~scope:sm tr.signal.loc
-                  (Fmt.str
-                     "duplicate transition on signal '%s' in state '%s' (first \
-                      at %a)"
-                     sig_name st.name.data Ast.pp_loc prev_loc)
-                :: !diags
-          | None -> Hashtbl.replace seen sig_name tr.signal.loc)
-      | _ -> ())
-    st.members;
-  List.rev !diags
+  duplicates ~scope:sm ~previous:"use"
+    (List.filter_map
+       (fun ann ->
+         match (Ast.unannotate ann).Ast.data with
+         | Ast.Transition tr ->
+             Some
+               ( tr.signal.data,
+                 tr.signal.loc,
+                 Fmt.str "duplicate transition on signal '%s' in state '%s'"
+                   tr.signal.data st.name.data )
+         | _ -> None)
+       st.members)
 
 let collect_dup_signals ~sm names =
   List.concat_map

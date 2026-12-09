@@ -586,9 +586,30 @@ let test_default_conversions () =
        array A = [1] S default [ s ] }";
     ]
 
+(* A repeated value of an enum, or member of a struct expression, is an error
+   at each later one, which names the first with the word of fpp-check. *)
+let test_duplicates () =
+  Alcotest.(check (list string))
+    "errors"
+    [
+      "1:17: enum constant 'B' has same value 1 as 'A' (previous occurrence at \
+       <string>:1:10)";
+      "1:24: enum constant 'C' has same value 1 as 'A' (previous occurrence at \
+       <string>:1:10)";
+      "2:23: duplicate member 'x' in struct expression (previous member at \
+       <string>:2:16)";
+      "2:30: duplicate member 'x' in struct expression (previous member at \
+       <string>:2:16)";
+    ]
+    (error_lines
+       {|enum F { A = 1, B = 1, C = 1 }
+constant d = { x = 1, x = 2, x = 3 }
+|})
+
 let suite =
   ( "check_def",
     [
+      Alcotest.test_case "duplicates" `Quick test_duplicates;
       Alcotest.test_case "locate_once" `Quick test_locate_once;
       Alcotest.test_case "locate_file" `Quick test_locate_file;
       Alcotest.test_case "locate_included" `Quick test_locate_included;

@@ -463,35 +463,27 @@ let arg_loc : template_arg -> loc = function
 (* The errors of parameters that share a name in a name group, at the value of
    the argument, or with a definition of the members of the expansion. *)
 let check_param_names ~scope local pairs =
-  let rec go seen = function
-    | [] -> []
-    | ((p : template_param node), (a : template_arg node)) :: rest ->
-        let g = param_group p.data and _, name = param_kind p.data in
-        let duplicate =
-          match List.assoc_opt (g, name.data) seen with
-          | Some (first : loc) ->
-              [
-                errorf ~scope (arg_loc a.data)
-                  "redefinition of symbol '%s' (previous definition at %a)"
-                  name.data Ast.pp_loc first;
-              ]
-          | None -> []
-        in
-        let conflict =
-          match resolve local [] g name.data with
-          | Some (_, e) ->
-              [
-                errorf ~scope p.loc
-                  "template parameter '%s' conflicts with a definition in the \
-                   template body (at %a)"
-                  name.data Ast.pp_loc e.loc;
-              ]
-          | None -> []
-        in
-        duplicate @ conflict
-        @ go (((g, name.data), arg_loc a.data) :: seen) rest
+  let key ((p : template_param node), _) =
+    [ (param_group p.data, (snd (param_kind p.data)).data) ]
   in
-  go [] pairs
+  List.map
+    (fun ((p, (a : template_arg node)), _, (_, (first : template_arg node))) ->
+      Check_env.redefinition ~scope (arg_loc a.data)
+        (snd (param_kind p.data)).data (arg_loc first.data))
+    (Check_env.repeats key pairs)
+  @ List.concat_map
+      (fun ((p : template_param node), _) ->
+        let g = param_group p.data and _, name = param_kind p.data in
+        match resolve local [] g name.data with
+        | Some (_, e) ->
+            [
+              errorf ~scope p.loc
+                "template parameter '%s' conflicts with a definition in the \
+                 template body (at %a)"
+                name.data Ast.pp_loc e.loc;
+            ]
+        | None -> [])
+      pairs
 
 (* [members] with each expansion at the path [path] replaced by [f path node
    expansion]. Template definitions are kept as they are. *)

@@ -34,20 +34,13 @@ let check_async_port_type ~scope ~loc tu_env (qi : Ast.qual_ident Ast.node)
 
 (* The parameters of [params] that repeat a name, at the parameter. *)
 let check_duplicate_params ~scope (params : Ast.formal_param_list) =
-  let seen = Hashtbl.create 4 in
-  List.filter_map
-    (fun ann ->
-      let fp : Ast.formal_param Ast.node = Ast.unannotate ann in
-      let name = fp.data.name.data in
-      match Hashtbl.find_opt seen name with
-      | Some (prev_loc : Ast.loc) ->
-          Some
-            (errorf ~scope fp.loc "duplicate parameter '%s' (first at %a)" name
-               Ast.pp_loc prev_loc)
-      | None ->
-          Hashtbl.replace seen name fp.loc;
-          None)
-    params
+  duplicates ~scope ~previous:"parameter"
+    (List.map
+       (fun ann ->
+         let fp : Ast.formal_param Ast.node = Ast.unannotate ann in
+         let name = fp.data.name.data in
+         (name, fp.loc, Fmt.str "duplicate parameter '%s'" name))
+       params)
 
 (* Commands, events and internal ports have no ref parameter: the error is at
    the specifier at [loc]. *)
@@ -356,19 +349,13 @@ let check_sm_instance ~scope tu_env (comp : Ast.def_component)
 
 (* Each level appears once in [limits]. *)
 let check_duplicate_limits ~scope (limits : Ast.tlm_limit list) =
-  let seen = Hashtbl.create 3 in
-  List.filter_map
-    (fun ((kind : Ast.limit_kind Ast.node), _) ->
-      match Hashtbl.find_opt seen kind.data with
-      | Some (prev : Ast.loc) ->
-          Some
-            (errorf ~scope kind.loc "duplicate %s limit (first at %a)"
-               (Ast.string_of_limit_kind kind.data)
-               Ast.pp_loc prev)
-      | None ->
-          Hashtbl.replace seen kind.data kind.loc;
-          None)
-    limits
+  duplicates ~scope ~previous:"occurrence"
+    (List.map
+       (fun ((kind : Ast.limit_kind Ast.node), _) ->
+         ( kind.data,
+           kind.loc,
+           Fmt.str "duplicate %s limit" (Ast.string_of_limit_kind kind.data) ))
+       limits)
 
 (* A limit is numeric and converts to the type of its channel. *)
 let check_limits ~scope tu_env (t : Ast.spec_tlm_channel) =
@@ -519,106 +506,76 @@ let string_of_sequence = function
   | Records -> "record ID"
 
 let check_all_duplicate_ids ~scope tu_env members =
-  let eval = eval_int tu_env in
-  let seen = Hashtbl.create 16 in
-  List.filter_map
-    (fun (seq, loc, id) ->
-      match id with
-      | None -> None
-      | Some id -> (
-          match Hashtbl.find_opt seen (seq, id) with
-          | Some (prev : Ast.loc) ->
-              Some
-                (errorf ~scope loc "duplicate %s 0x%X (first at %a)"
-                   (string_of_sequence seq) id Ast.pp_loc prev)
-          | None ->
-              Hashtbl.replace seen (seq, id) loc;
-              None))
-    (numbered eval members)
+  duplicates ~scope ~previous:"occurrence"
+    (List.filter_map
+       (fun (seq, loc, id) ->
+         Option.map
+           (fun id ->
+             ( (seq, id),
+               loc,
+               Fmt.str "duplicate %s 0x%X" (string_of_sequence seq) id ))
+           id)
+       (numbered (eval_int tu_env) members))
 
-let check_duplicate_special_ports ~scope members =
-  let seen = Hashtbl.create 8 in
+(* A port instance of a component or an interface, brought by the member at
+   [loc]: its name, its kind if it is special, and the interface that it is
+   imported from, if it is. *)
+type port_member = {
+  loc : Ast.loc;
+  name : string;
+  special : Ast.special_port_kind option;
+  imported : string option;
+}
+
+(* The port instances of the members [members] of a component or an
+   interface, in their order, each at its member: a port instance or an
+   internal port that [classify] finds, and at an import, those of the
+   interface it imports. *)
+let port_members tu_env classify members =
+  let port ~loc ?imported (p : Ast.spec_port_instance) =
+    let special = match p with Special s -> Some s.kind | General _ -> None in
+    { loc; name = (Ast.port_instance_name p).data; special; imported }
+  in
   List.concat_map
     (fun ann ->
       let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Spec_port_instance (Special s) ->
-          let kind_str = Ast.string_of_special_port_kind s.kind in
-          let diags =
-            match Hashtbl.find_opt seen kind_str with
-            | Some (prev_loc : Ast.loc) ->
-                [
-                  error ~scope n.loc
-                    (Fmt.str "duplicate %s port (first at %a)" kind_str
-                       Ast.pp_loc prev_loc);
-                ]
-            | None -> []
-          in
-          Hashtbl.replace seen kind_str n.loc;
-          diags
-      | _ -> [])
+      let loc = n.Ast.loc in
+      match classify n.Ast.data with
+      | Some (`Port p) -> [ port ~loc p ]
+      | Some (`Internal (id : Ast.ident Ast.node)) ->
+          [ { loc; name = id.data; special = None; imported = None } ]
+      | Some (`Import (qi : Ast.qual_ident Ast.node)) ->
+          let imported = Ast.string_of_qual_ident qi.data in
+          List.map
+            (fun (_, (_, (p : _ Ast.node), _)) -> port ~loc ~imported p.data)
+            (interface_ports tu_env qi.data)
+      | None -> [])
     members
 
-let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
-  let comp_ports = Hashtbl.create 8 in
-  List.iter
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Spec_port_instance p ->
-          Hashtbl.replace comp_ports (Ast.port_instance_name p).data n.loc
-      | _ -> ())
-    comp.members;
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Spec_import_interface qi ->
-          let name = Ast.string_of_qual_ident qi.data in
-          List.filter_map
-            (fun (_, (p : Ast.spec_port_instance Ast.node), _) ->
-              let port = Ast.port_instance_name p.data in
-              match Hashtbl.find_opt comp_ports port.data with
-              | Some (prev_loc : Ast.loc) ->
-                  Some
-                    (errorf ~scope n.loc
-                       "import '%s' introduces port '%s' which conflicts with \
-                        existing port at %a"
-                       name port.data Ast.pp_loc prev_loc)
-              | None ->
-                  Hashtbl.replace comp_ports port.data n.loc;
-                  None)
-            (Topology.interface_members tu_env qi)
-      | _ -> [])
-    comp.members
+(* As fpp-check, a port interface has one port instance of each name, and one
+   special port of each kind. *)
+let check_port_members ~scope ports =
+  let check key what =
+    List.map
+      (fun (p, k, first) ->
+        let from =
+          Option.fold ~none:"" ~some:(Fmt.str ", imported from '%s'") p.imported
+        in
+        duplicate ~scope ~previous:"instance" p.loc (what k ^ from) first.loc)
+      (repeats key ports)
+  in
+  check (fun p -> [ p.name ]) (Fmt.str "duplicate port instance '%s'")
+  @ check
+      (fun p -> Option.to_list p.special)
+      (fun k -> Fmt.str "duplicate %s port" (Ast.string_of_special_port_kind k))
 
-(* The imports of [imports], each the interface that it names at the
-   location of its specifier, that repeat an interface. *)
-let check_duplicate_imports ~scope imports =
-  let seen = Hashtbl.create 4 in
-  List.concat_map
-    (fun ((loc : Ast.loc), (qi : Ast.qual_ident Ast.node)) ->
-      let name = Ast.string_of_qual_ident qi.data in
-      let diags =
-        match Hashtbl.find_opt seen name with
-        | Some (prev_loc : Ast.loc) ->
-            [
-              errorf ~scope loc "duplicate interface import '%s' (first at %a)"
-                name Ast.pp_loc prev_loc;
-            ]
-        | None -> []
-      in
-      Hashtbl.replace seen name loc;
-      diags)
-    imports
-
-let check_duplicate_interface_imports ~scope (comp : Ast.def_component) =
-  check_duplicate_imports ~scope
-    (List.filter_map
-       (fun ann ->
-         let n = Ast.unannotate ann in
-         match n.Ast.data with
-         | Ast.Spec_import_interface qi -> Some (n.loc, qi)
+let check_component_ports ~scope tu_env (comp : Ast.def_component) =
+  check_port_members ~scope
+    (port_members tu_env
+       (function
+         | Ast.Spec_port_instance p -> Some (`Port p)
+         | Spec_internal_port ip -> Some (`Internal ip.name)
+         | Spec_import_interface qi -> Some (`Import qi)
          | _ -> None)
        comp.members)
 
@@ -633,8 +590,7 @@ let check_interface_imports ~scope tu_env (comp : Ast.def_component) =
 
 let check_import_constraints ~scope tu_env (comp : Ast.def_component) =
   check_interface_imports ~scope tu_env comp
-  @ check_import_port_conflicts ~scope tu_env comp
-  @ check_duplicate_interface_imports ~scope comp
+  @ check_component_ports ~scope tu_env comp
 
 let check_single_port_match ~scope ~loc ~general ~size
     (pm : Ast.spec_port_matching) =
@@ -728,7 +684,6 @@ let check_component ~scope ~loc tu_env (comp : Ast.def_component) =
         check_member ~scope ~loc:n.Ast.loc inside comp n.Ast.data)
       comp.members
   @ check_all_duplicate_ids ~scope inside comp.members
-  @ check_duplicate_special_ports ~scope comp.members
   @ check_import_constraints ~scope tu_env comp
   @ check_port_matching ~scope tu_env resolved
   @ check_displayable_members ~scope inside comp
@@ -736,48 +691,53 @@ let check_component ~scope ~loc tu_env (comp : Ast.def_component) =
 let check_port_def ~scope (p : Ast.def_port) =
   check_duplicate_params ~scope p.params
 
-let check_intf_duplicate_ports ~scope (intf : Ast.def_interface) =
-  let seen = Hashtbl.create 8 in
+(* As fpp-check, an interface imports another one once: a repeated import
+   brings no port. *)
+let check_interface ~scope tu_env (intf : Ast.def_interface) =
+  let imports =
+    List.filter_map
+      (fun ann ->
+        let n = Ast.unannotate ann in
+        match n.Ast.data with
+        | Ast.Import qi -> Some (ann, n.loc, qi)
+        | Ast.Port_instance _ -> None)
+      intf.members
+  in
+  let repeated =
+    repeats
+      (fun (_, _, (qi : Ast.qual_ident Ast.node)) ->
+        [ Ast.string_of_qual_ident qi.data ])
+      imports
+  in
+  let once =
+    List.filter
+      (fun ann ->
+        not (List.exists (fun ((a, _, _), _, _) -> a == ann) repeated))
+      intf.members
+  in
   List.concat_map
     (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Port_instance (General { name; _ } | Special { name; _ }) ->
-          let diags =
-            match Hashtbl.find_opt seen name.data with
-            | Some (prev_loc : Ast.loc) ->
-                [
-                  error ~scope n.loc
-                    (Fmt.str "duplicate port '%s' (first at %a)" name.data
-                       Ast.pp_loc prev_loc);
-                ]
-            | None -> []
-          in
-          Hashtbl.replace seen name.data n.loc;
-          diags
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Port_instance (General g) -> (
+          match g.port with
+          | Some qi -> check_symbol_as Port ~scope tu_env qi
+          | None -> [])
+      | Ast.Import qi -> check_symbol_as Interface ~scope tu_env qi
       | _ -> [])
     intf.members
-
-let check_interface ~scope tu_env (intf : Ast.def_interface) =
-  check_intf_duplicate_ports ~scope intf
-  @ List.concat_map
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Port_instance (General g) -> (
-            match g.port with
-            | Some qi -> check_symbol_as Port ~scope tu_env qi
-            | None -> [])
-        | Ast.Import qi -> check_symbol_as Interface ~scope tu_env qi
-        | _ -> [])
-      intf.members
-  @ check_duplicate_imports ~scope
-      (List.filter_map
-         (fun ann ->
-           let n = Ast.unannotate ann in
-           match n.Ast.data with
-           | Ast.Import qi -> Some (n.loc, qi)
-           | Ast.Port_instance _ -> None)
-         intf.members)
+  @ List.map
+      (fun ((_, loc, (qi : Ast.qual_ident Ast.node)), _, (_, first, _)) ->
+        duplicate ~scope ~previous:"occurrence" loc
+          (Fmt.str "duplicate interface import '%s'"
+             (Ast.string_of_qual_ident qi.data))
+          first)
+      repeated
+  @ check_port_members ~scope
+      (port_members tu_env
+         (function
+           | Ast.Port_instance p -> Some (`Port p)
+           | Import qi -> Some (`Import qi))
+         once)
 
 let check_definition ~scope env (n : Ast.module_member Ast.node) =
   match n.data with

@@ -150,9 +150,40 @@ let test_redefinition_in_expansion () =
   in
   Alcotest.(check (list int)) "lines of redefinitions" [ 2 ] lines
 
+(* A repeat is an error at each later one, which names the first with the word
+   of fpp-check. *)
+let test_duplicates () =
+  Alcotest.(check (list string))
+    "errors"
+    [
+      "2:1: redefinition of symbol 'c' (previous definition at <string>:1:1)";
+      "3:1: redefinition of symbol 'c' (previous definition at <string>:1:1)";
+      "4:20: duplicate struct member 'x' (previous member at <string>:4:12)";
+      "4:28: duplicate struct member 'x' (previous member at <string>:4:12)";
+      "5:13: redefinition of symbol 'X' (previous definition at <string>:5:10)";
+      "5:16: redefinition of symbol 'X' (previous definition at <string>:5:10)";
+      "9:3: duplicate port instance 'p' (previous instance at <string>:8:3)";
+      "10:3: duplicate port instance 'p' (previous instance at <string>:8:3)";
+      "10:3: passive component 'C' may not have internal port 'p'";
+    ]
+    (error_lines
+       {|constant c = 1
+constant c = 2
+constant c = 3
+struct S { x: U32, x: U32, x: U32 }
+enum E { X, X, X }
+port Q
+passive component C {
+  sync input port p: Q
+  sync input port p: Q
+  internal port p
+}
+|})
+
 let suite =
   ( "check_redef",
     [
+      Alcotest.test_case "duplicates" `Quick test_duplicates;
       Alcotest.test_case "distinct_constants" `Quick test_distinct_constants;
       Alcotest.test_case "redefinition_in_expansion" `Quick
         test_redefinition_in_expansion;
