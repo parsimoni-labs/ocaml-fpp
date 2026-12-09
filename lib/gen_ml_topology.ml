@@ -153,12 +153,9 @@ let init_spec_overrides (ci : Ast.def_component_instance) =
   List.iter
     (fun ann ->
       let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
-      match si.phase.data with
-      | Ast.Literal (Int s) -> (
-          match int_of_string_opt s with
-          | Some n -> Hashtbl.replace tbl n si.code.data
-          | None -> ())
-      | _ -> ())
+      match Ast.int_literal si.phase with
+      | Some n -> Hashtbl.replace tbl n si.code.data
+      | None -> ())
     ci.init;
   tbl
 
