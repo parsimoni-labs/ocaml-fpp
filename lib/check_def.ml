@@ -261,38 +261,20 @@ let check_enum_constant_types ~scope tu_env (e : Ast.def_enum) =
 
 let check_enum_duplicate_values ~scope tu_env (e : Ast.def_enum) =
   let values = Hashtbl.create 8 in
-  let next_implicit = ref 0 in
-  let diags = ref [] in
-  List.iter
-    (fun ann ->
-      let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-      let value =
-        match c.value with
-        | Some expr -> (
-            let v, _ = eval_expr ~scope tu_env (in_enum e expr) in
-            match int_of_value v with
-            | Some n ->
-                next_implicit := n + 1;
-                Some n
-            | None -> None)
-        | None ->
-            let n = !next_implicit in
-            incr next_implicit;
-            Some n
-      in
-      match value with
-      | Some n -> (
+  Seq.filter_map
+    (fun ((c : Ast.def_enum_constant), value) ->
+      Option.bind value (fun n ->
           match Hashtbl.find_opt values n with
           | Some prev_name ->
-              diags :=
-                error ~scope c.name.loc
-                  (Fmt.str "enum constant '%s' has same value %d as '%s'"
-                     c.name.data n prev_name)
-                :: !diags
-          | None -> Hashtbl.replace values n c.name.data)
-      | None -> ())
-    e.constants;
-  (values, List.rev !diags)
+              Some
+                (errorf ~scope c.name.loc
+                   "enum constant '%s' has same value %d as '%s'" c.name.data n
+                   prev_name)
+          | None ->
+              Hashtbl.replace values n c.name.data;
+              None))
+    (enum_values ~scope tu_env e)
+  |> List.of_seq
 
 let check_enum_mixed_values ~scope ~loc (e : Ast.def_enum) =
   let explicit ann =
@@ -335,7 +317,7 @@ let check_enum_def ~scope ~loc tu_env (e : Ast.def_enum) =
     | None -> []
   in
   let const_types = check_enum_constant_types ~scope tu_env e in
-  let _, dup_diags = check_enum_duplicate_values ~scope tu_env e in
+  let dup_diags = check_enum_duplicate_values ~scope tu_env e in
   let mixed = check_enum_mixed_values ~scope ~loc e in
   let default = check_enum_default ~scope tu_env e in
   empty @ rep_type @ const_types @ dup_diags @ mixed @ default

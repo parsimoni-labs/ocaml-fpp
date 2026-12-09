@@ -151,22 +151,19 @@ let resolve_def env : type_def -> typedef = function
   | Abstract_def -> Abstract
   | Alias_def tn -> Alias (ty env tn.data)
   | Enum_def e ->
-      let rep =
-        match e.type_ with Some tn -> ty env tn.data | None -> Int I32
+      let constant ((c : Ast.def_enum_constant), v) =
+        match v with
+        | Some v -> (c.name.data, v)
+        | None ->
+            fail_invalid "%a: enumerated constant is not an integer constant"
+              Ast.pp_loc c.name.loc
       in
-      let _, constants =
-        List.fold_left
-          (fun (next, acc) ann ->
-            let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-            let v =
-              match c.value with
-              | Some x -> int_exn ~what:"enumerated constant" env (in_enum e x)
-              | None -> next
-            in
-            (v + 1, (c.name.data, v) :: acc))
-          (0, []) e.constants
-      in
-      Enum { rep; constants = List.rev constants }
+      Enum
+        {
+          rep = ty env (enum_rep e);
+          constants =
+            List.of_seq (Seq.map constant (enum_values ~scope:[] env e));
+        }
   | Struct_def s ->
       Struct
         (List.map
