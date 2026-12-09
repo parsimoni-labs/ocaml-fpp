@@ -328,7 +328,8 @@ let converts ~tu_env a b =
   same_type ~tu_env a b
   ||
   match
-    (Check_tu_env.resolve_alias tu_env a, Check_tu_env.resolve_alias tu_env b)
+    ( snd (Check_tu_env.resolve_alias tu_env a),
+      snd (Check_tu_env.resolve_alias tu_env b) )
   with
   | Ast.String _, Ast.String _ -> true
   | a, b -> (

@@ -36,6 +36,82 @@ Section 5.2 Alias with string size
   $ ofpp check t.fpp
   ✓ t.fpp
 
+Section 5.2 A type that contains itself, through aliases, a struct or an
+array, is a dependency cycle, also where a template parameter, the size of
+a type or a displayable parameter makes ofpp walk its contents
+
+  $ cat > t.fpp <<EOF
+  > type A = B
+  > type B = A
+  > module template T(constant c: A) {
+  >   constant d = c
+  > }
+  > expand T(constant 1)
+  > EOF
+  $ timeout 10 ofpp check t.fpp
+  ✗ t.fpp:1:1: error: definition 'A' is part of a dependency cycle
+  
+  ✗ 1/1 file failed
+  [1]
+  $ cat > t.fpp <<EOF
+  > struct S { x: S }
+  > module template T(constant c: S) {
+  >   constant d = c
+  > }
+  > expand T(constant {})
+  > EOF
+  $ timeout 10 ofpp check t.fpp
+  ✗ t.fpp:1:1: error: definition 'S' is part of a dependency cycle
+  
+  ✗ 1/1 file failed
+  [1]
+  $ cat > t.fpp <<EOF
+  > array A = [2] A
+  > module template T(constant c: A) {
+  >   constant d = c
+  > }
+  > expand T(constant 1)
+  > EOF
+  $ timeout 10 ofpp check t.fpp
+  ✗ t.fpp:1:1: error: definition 'A' is part of a dependency cycle
+  
+  ✗ 1/1 file failed
+  [1]
+  $ cat > t.fpp <<EOF
+  > array A = [2] A
+  > constant c = sizeof(A)
+  > EOF
+  $ timeout 10 ofpp check t.fpp
+  ✗ t.fpp:1:1: error: definition 'A' is part of a dependency cycle
+  
+  ✗ 1/1 file failed
+  [1]
+  $ cat > t.fpp <<EOF
+  > array A = [2] A
+  > array B = [2] A default 1
+  > EOF
+  $ timeout 10 ofpp check t.fpp
+  ✗ t.fpp:1:1: error: definition 'A' is part of a dependency cycle
+  
+  ✗ 1/1 file failed
+  [1]
+  $ cat > t.fpp <<EOF
+  > array A = [2] A
+  > passive component C {
+  >   sync input port p: P
+  >   event E(a: A) severity activity low format "{}"
+  > }
+  > port P
+  > EOF
+  $ timeout 10 ofpp check t.fpp
+  ✗ t.fpp:1:1: error: definition 'A' is part of a dependency cycle
+  ✗ t.fpp:2:1: error: component 'C' has events but no event port
+  ✗ t.fpp:2:1: error: component 'C' has events but no text event port
+  ✗ t.fpp:2:1: error: component 'C' has events but no time get port
+  
+  ✗ 1/1 file failed
+  [1]
+
 Section 5.3 Array definitions: from spec examples
 
   $ cat > t.fpp <<EOF

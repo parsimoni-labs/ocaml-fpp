@@ -477,6 +477,35 @@ let type_definition env qi =
   | Some (env, { def = Type_def d; _ }) -> Some (env, d)
   | _ -> None
 
+let resolve_alias env (tn : Ast.type_name) =
+  let rec go visited env (tn : Ast.type_name) =
+    match tn with
+    | Ast.Qual qi -> (
+        match type_definition env qi.data with
+        | Some (env', Alias_def target) when not (List.memq target visited) ->
+            go (target :: visited) env' target.data
+        | _ -> (env, tn))
+    | Ast.Bool | Ast.Int _ | Ast.Float _ | Ast.String _ -> (env, tn)
+  in
+  go [] env tn
+
+type underlying =
+  | Primitive of Ast.type_name
+  | Defined of { env : tu_env; name : string list; def : type_def }
+  | Unknown_type
+
+let underlying_type ~visited env tn =
+  match resolve_alias env tn with
+  | _, ((Ast.Bool | Ast.Int _ | Ast.Float _ | Ast.String _) as tn) ->
+      Primitive tn
+  | env, Ast.Qual qi -> (
+      match find `Type env qi.data with
+      | Some (_, { def = Type_def (Alias_def _); _ }) -> Unknown_type
+      | Some (env, { def = Type_def def; name; _ })
+        when not (List.mem name visited) ->
+          Defined { env; name; def }
+      | Some _ | None -> Unknown_type)
+
 type eval_result =
   | Int of int
   | Float of float
@@ -672,29 +701,22 @@ let numeric : Ast.type_name -> _ = function
 
 (* Whether the type [tn] names in [env] is displayable, so that it has a
    known size: an abstract type, and a type that contains one, is not. A
-   type that names nothing is reported elsewhere. *)
+   type that names nothing or contains itself is reported elsewhere. *)
 let rec displayable ~visited env (tn : Ast.type_name) =
-  match tn with
-  | Ast.Bool | Ast.Int _ | Ast.Float _ | Ast.String _ -> true
-  | Ast.Qual qi -> (
-      match type_definition env qi.data with
-      | None -> true
-      | Some (env, def) -> (
-          match def with
-          | Abstract_def -> false
-          | Alias_def t ->
-              List.memq t visited
-              || displayable ~visited:(t :: visited) env t.data
-          | Array_def a -> displayable ~visited env a.elt_type.data
-          | Struct_def s ->
-              List.for_all
-                (fun ann ->
-                  let m : Ast.struct_type_member =
-                    (Ast.unannotate ann).Ast.data
-                  in
-                  displayable ~visited env m.type_.data)
-                s.members
-          | Enum_def _ -> true))
+  match underlying_type ~visited env tn with
+  | Primitive _ | Unknown_type -> true
+  | Defined { env; name; def } -> (
+      let visited = name :: visited in
+      match def with
+      | Abstract_def -> false
+      | Array_def a -> displayable ~visited env a.elt_type.data
+      | Struct_def s ->
+          List.for_all
+            (fun ann ->
+              let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
+              displayable ~visited env m.type_.data)
+            s.members
+      | Alias_def _ | Enum_def _ -> true)
 
 (* [v] promoted to the shape of the array value [shape], as an element of an
    array expression is promoted to the common type of the elements: a scalar
@@ -1038,23 +1060,19 @@ let check_nonneg_id ~scope tu_env (e : Ast.expr Ast.node) what =
    or a type that does not tell, such as an abstract type, converts. An enum
    value converts to a numeric type, and only its own enum accepts it. *)
 let rec converts ~visited env t (tn : Ast.type_name) =
-  match (t, tn) with
-  | Any, _ -> true
-  | (Integer | F64 | Enum_type _), (Ast.Int _ | Ast.Float _) -> true
-  | Bool_type, Ast.Bool -> true
-  | String_type, Ast.String _ -> true
-  | _, Ast.Qual qi -> (
-      match type_definition env qi.data with
-      | Some (env, def) -> converts_def ~visited env t def
-      | None -> true)
-  | _ -> false
+  match (t, underlying_type ~visited env tn) with
+  | Any, _ | _, Unknown_type -> true
+  | (Integer | F64 | Enum_type _), Primitive (Ast.Int _ | Ast.Float _) -> true
+  | Bool_type, Primitive Ast.Bool -> true
+  | String_type, Primitive (Ast.String _) -> true
+  | _, Primitive _ -> false
+  | _, Defined { env; name; def } ->
+      converts_def ~visited:(name :: visited) env t def
 
 (* Whether a value of type [t] converts to the type that [def] defines in
    [env]. A member of a struct converts to its type, whatever its size. *)
 and converts_def ~visited env t = function
-  | Alias_def target ->
-      List.memq target visited
-      || converts ~visited:(target :: visited) env t target.data
+  | Alias_def target -> converts ~visited env t target.data
   | Array_def a -> (
       let size = eval_int env a.size in
       match t with
@@ -1152,23 +1170,8 @@ let check_struct_expr_dupes ~scope (e : Ast.expr Ast.node) =
       List.rev !diags
   | _ -> []
 
-let resolve_alias env (tn : Ast.type_name) =
-  let rec go visited env (tn : Ast.type_name) =
-    match tn with
-    | Ast.Qual qi -> (
-        match type_definition env qi.data with
-        | Some (_, Alias_def target) when List.memq target visited -> tn
-        | Some (env, Alias_def target) -> go (target :: visited) env target.data
-        | _ -> tn)
-    | _ -> tn
-  in
-  go [] env tn
-
-let is_integer_type (tn : Ast.type_name) =
-  match tn with Ast.Int _ -> true | _ -> false
-
 let is_integer_type_resolved env (tn : Ast.type_name Ast.node) =
-  match resolve_alias env tn.data with Ast.Int _ -> true | _ -> false
+  match resolve_alias env tn.data with _, Ast.Int _ -> true | _ -> false
 
 type format_field = Default | Integer | Rational of int option
 
@@ -1227,13 +1230,14 @@ let check_format ~scope env (fmt : string Ast.node) args =
         (fun (field, (t : Ast.type_name Ast.node)) ->
           let name () = Fmt.str "%a" pp_type_name t.data in
           match (field, resolve_alias env t.data) with
-          | _, Ast.Qual qi when Option.is_none (type_definition env qi.data) ->
+          | _, (env, Ast.Qual qi)
+            when Option.is_none (type_definition env qi.data) ->
               []
-          | Default, _ | Integer, Ast.Int _ -> []
+          | Default, _ | Integer, (_, Ast.Int _) -> []
           | Integer, _ -> [ err "%s is not an integer type" (name ()) ]
           | Rational (Some n), _ when n > max_precision ->
               [ err "precision value %d is out of range" n ]
-          | Rational _, Ast.Float _ -> []
+          | Rational _, (_, Ast.Float _) -> []
           | Rational _, _ -> [ err "%s is not a floating-point type" (name ()) ])
         (List.combine fields args)
 

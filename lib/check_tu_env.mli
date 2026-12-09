@@ -378,8 +378,11 @@ val check_struct_expr_dupes :
 
 (** {1:types Types} *)
 
-val resolve_alias : tu_env -> Ast.type_name -> Ast.type_name
-(** [resolve_alias env tn] is [tn] with type aliases followed. *)
+val resolve_alias : tu_env -> Ast.type_name -> tu_env * Ast.type_name
+(** [resolve_alias env tn] is [tn], used in [env], with its type aliases
+    followed, and the scope where the result is used. It stops at a name that
+    names no type, and at an alias whose target it has already followed, in a
+    cycle. *)
 
 val int_type : Ast.type_int -> [ `Signed | `Unsigned ] * int
 (** [int_type k] is the signedness and the width in bits of the integer type
@@ -389,8 +392,23 @@ val numeric : Ast.type_name -> ([ `Signed | `Unsigned | `Float ] * int) option
 (** [numeric tn] is the kind and the width in bits of [tn], if it is a numeric
     type. *)
 
-val is_integer_type : Ast.type_name -> bool
-(** [is_integer_type tn] is [true] if [tn] is an integer type. *)
+(** The type for what a type name stands for once its aliases are followed. *)
+type underlying =
+  | Primitive of Ast.type_name
+      (** A Boolean, integer, floating-point or string type. *)
+  | Defined of { env : tu_env; name : string list; def : type_def }
+      (** The definition [def] of an abstract, array, enum or struct type, by
+          its full name, and the scopes around it. *)
+  | Unknown_type
+      (** A name that names no type, an alias in a cycle of aliases, or a
+          definition being visited. *)
+
+val underlying_type :
+  visited:string list list -> tu_env -> Ast.type_name -> underlying
+(** [underlying_type ~visited env tn] is what [tn], used in [env], stands for
+    once {!resolve_alias} follows its aliases. A definition whose full name is
+    in [visited] is {!Unknown_type}, so that a walk of the types that a type
+    contains stops on a type that contains itself. *)
 
 val is_integer_type_resolved : tu_env -> Ast.type_name Ast.node -> bool
 (** [is_integer_type_resolved env tn] is [true] if [tn] resolves to an integer

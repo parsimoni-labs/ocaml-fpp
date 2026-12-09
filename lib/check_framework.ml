@@ -60,17 +60,12 @@ let constant_rules =
 
 (* The primitive integer type that [tn] stands for in [env] once aliases are
    followed, [`Other] if it stands for another type, [`Unknown] if it names
-   nothing. *)
-let rec underlying ~visited env (tn : Ast.type_name) =
-  match tn with
-  | Ast.Int k -> `Int k
-  | Ast.Qual qi -> (
-      match type_definition env qi.data with
-      | Some (env, Alias_def t) when not (List.memq t visited) ->
-          underlying ~visited:(t :: visited) env t.data
-      | Some (_, Alias_def _) | None -> `Unknown
-      | Some _ -> `Other)
-  | Ast.Bool | Ast.Float _ | Ast.String _ -> `Other
+   nothing or an alias in a cycle. *)
+let underlying env (tn : Ast.type_name) =
+  match underlying_type ~visited:[] env tn with
+  | Primitive (Ast.Int k) -> `Int k
+  | Primitive _ | Defined _ -> `Other
+  | Unknown_type -> `Unknown
 
 let signed k = fst (int_type k) = `Signed
 
@@ -81,7 +76,7 @@ let check_type ~scope ~loc env name def rule =
   let alias what ok =
     match def with
     | Alias_def t -> (
-        match underlying ~visited:[ t ] env t.data with
+        match underlying env t.data with
         | `Int k when ok k -> []
         | `Unknown -> []
         | `Int _ | `Other -> fail what)
