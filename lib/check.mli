@@ -7,31 +7,16 @@
 
 (** {1:analyses Analyses} *)
 
-(** The type for analyses. *)
+(** The type for analyses, each of which {!doc} describes. The unconnected ports
+    are those that {!unconnected} reports. *)
 type analysis =
   | Coverage
-      (** Signal coverage: warns when a leaf state has no handler for a declared
-          signal, directly or from an ancestor. *)
   | Liveness
-      (** Liveness: warns when a group of states forms a cycle with no exit path
-          to a terminal state. *)
   | Unused
-      (** Unused declarations: warns when an action, guard or signal is declared
-          but never referenced. *)
   | Shadowing
-      (** Transition shadowing: warns when a child state handles a signal that
-          an ancestor already handles. *)
   | Deadlock
-      (** Deadlock detection: warns when a leaf state has no outgoing transition
-          and no ancestor provides a handler. *)
   | Unconnected
-      (** Unconnected ports: warns when a port with a direction of an instance
-          of a topology has no connection, direct or from a pattern, as
-          {!unconnected} reports it. *)
   | Sync_cycle
-      (** Synchronous cycles: warns when the connections of a topology form a
-          cycle in which every connection targets a synchronous input port,
-          which can recurse without bound. *)
 
 val all_analyses : analysis list
 (** [all_analyses] is every analysis, in declaration order. *)
@@ -42,6 +27,10 @@ val string_of_analysis : analysis -> string
 val abbreviation : analysis -> string
 (** [abbreviation a] is the first three letters of the full name of [a], which
     name it too. *)
+
+val doc : analysis -> string
+(** [doc a] is when [a] warns, such as
+    ["an action, a guard or a signal is never used"]. *)
 
 (** {1:levels Levels} *)
 
