@@ -287,6 +287,36 @@ let test_sizeof_displayable () =
     constant c = sizeof(S)
   |}
 
+(* FPP spec "Serialized Sizes": [sizeof] of a type that is not numeric is the
+   serialized size of its storage, which fpp-check computes, so an enum constant
+   given by one can have the same value as another. *)
+let test_sizeof_values () =
+  let framework =
+    {|
+    type FwSizeStoreType = U16
+    constant FW_FIXED_LENGTH_STRING_SIZE = 6
+    |}
+  in
+  let same_value body = expect_error ~substr:"same value" (framework ^ body) in
+  same_value "enum E { A = sizeof(string size 3), B = 5 }";
+  same_value "enum E { A = sizeof(string), B = 8 }";
+  same_value "type T = U32\nenum E { A = sizeof(T), B = 4 }";
+  same_value "array A = [3] U16\nenum E { A = sizeof(A), B = 6 }";
+  same_value "enum R: U8 { X, Y }\nenum E { A = sizeof(R), B = 1 }";
+  same_value "enum R { X, Y }\nenum E { A = sizeof(R), B = 4 }";
+  same_value "struct S { x: U32, y: [2] bool }\nenum E { A = sizeof(S), B = 6 }";
+  same_value
+    {|
+    array A = [3] U16
+    enum R: U8 { X, Y }
+    type T = U32
+    struct S { a: A, b: R, c: T, d: string size 2 }
+    enum E { A = sizeof(S), B = 15 }
+    |};
+  expect_no_errors
+    (framework
+   ^ "struct S { x: U32, y: [2] bool }\nenum E { A = sizeof(S), B = 5 }")
+
 (* {1 Array promotion} *)
 
 (* A scalar element of an array expression is promoted to the array type of
@@ -434,6 +464,7 @@ let suite =
       Alcotest.test_case "string_concat" `Quick test_string_concat;
       Alcotest.test_case "binop_not_numeric" `Quick test_binop_not_numeric;
       Alcotest.test_case "sizeof_displayable" `Quick test_sizeof_displayable;
+      Alcotest.test_case "sizeof_values" `Quick test_sizeof_values;
       Alcotest.test_case "array_promotion" `Quick test_array_promotion;
       Alcotest.test_case "enum_conversion" `Quick test_enum_conversion;
       Alcotest.test_case "enum_as_number" `Quick test_enum_as_number;
