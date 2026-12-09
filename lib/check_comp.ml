@@ -1,53 +1,18 @@
 open Check_env
 open Check_tu_env
 
-let has_commands (comp : Ast.def_component) =
-  List.exists
+(* The location of the first member of [comp] that satisfies [p]. *)
+let first p (comp : Ast.def_component) =
+  List.find_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_command _ -> true
-      | _ -> false)
+      let n = Ast.unannotate ann in
+      if p n.Ast.data then Some n.loc else None)
     comp.members
 
-let has_events (comp : Ast.def_component) =
-  List.exists
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_event _ -> true
-      | _ -> false)
-    comp.members
+let has p comp = Option.is_some (first p comp)
 
-let has_params (comp : Ast.def_component) =
-  List.exists
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_param _ -> true
-      | _ -> false)
-    comp.members
-
-let has_telemetry (comp : Ast.def_component) =
-  List.exists
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_tlm_channel _ -> true
-      | _ -> false)
-    comp.members
-
-let has_containers (comp : Ast.def_component) =
-  List.exists
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_container _ -> true
-      | _ -> false)
-    comp.members
-
-let has_records (comp : Ast.def_component) =
-  List.exists
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_record _ -> true
-      | _ -> false)
-    comp.members
+let has_data_products =
+  has (function Ast.Spec_container _ | Ast.Spec_record _ -> true | _ -> false)
 
 let check_async_port_type ~scope ~loc tu_env (qi : Ast.qual_ident Ast.node)
     port_name =
@@ -110,15 +75,19 @@ let interface_async_input tu_env qi =
    tables them. *)
 let required_ports =
   [
-    (has_commands, "commands", [ Ast.Command_recv; Command_reg; Command_resp ]);
-    (has_events, "events", [ Event; Text_event; Time_get ]);
-    ( has_params,
+    ( has (function Ast.Spec_command _ -> true | _ -> false),
+      "commands",
+      [ Ast.Command_recv; Command_reg; Command_resp ] );
+    ( has (function Ast.Spec_event _ -> true | _ -> false),
+      "events",
+      [ Event; Text_event; Time_get ] );
+    ( has (function Ast.Spec_param _ -> true | _ -> false),
       "parameters",
       [ Command_recv; Command_reg; Command_resp; Param_get; Param_set ] );
-    (has_telemetry, "telemetry", [ Telemetry; Time_get ]);
-    ( (fun comp -> has_containers comp || has_records comp),
-      "data products",
-      [ Product_send; Time_get ] );
+    ( has (function Ast.Spec_tlm_channel _ -> true | _ -> false),
+      "telemetry",
+      [ Telemetry; Time_get ] );
+    (has_data_products, "data products", [ Product_send; Time_get ]);
   ]
 
 let check_required_ports ~scope ~loc (comp : Ast.def_component) =
@@ -148,14 +117,16 @@ let comp_errors ~scope ~loc fmt =
 let check_product_ports ~scope ~loc (comp : Ast.def_component) =
   let err fmt = comp_errors ~scope ~loc fmt in
   let name = comp.name.data in
-  let has kind = Option.is_some (Topology.special_port comp kind) in
-  let dp = has_containers comp || has_records comp in
-  (if dp && not (has Product_get || has Product_request) then
+  let has_port kind = Option.is_some (Topology.special_port comp kind) in
+  (if
+     has_data_products comp
+     && not (has_port Product_get || has_port Product_request)
+   then
      err "component '%s' has data products but no product get or request port"
        name
    else [])
   @
-  if has Product_request && not (has Product_recv) then
+  if has_port Product_request && not (has_port Product_recv) then
     err "component '%s' has a product request port but no product recv port"
       name
   else []
@@ -164,15 +135,9 @@ let check_product_ports ~scope ~loc (comp : Ast.def_component) =
    the first specifier of the kind present. *)
 let check_containers_and_records ~scope (comp : Ast.def_component) =
   let name = comp.name.data in
-  let first p =
-    List.find_map
-      (fun ann ->
-        let n = Ast.unannotate ann in
-        if p n.Ast.data then Some n.loc else None)
-      comp.members
-  in
-  let container = first (function Ast.Spec_container _ -> true | _ -> false)
-  and record = first (function Ast.Spec_record _ -> true | _ -> false) in
+  let container =
+    first (function Ast.Spec_container _ -> true | _ -> false) comp
+  and record = first (function Ast.Spec_record _ -> true | _ -> false) comp in
   match (container, record) with
   | Some loc, None ->
       [ errorf ~scope loc "component '%s' has containers but no records" name ]
@@ -384,12 +349,10 @@ let check_sm_instance ~scope ~loc tu_env (comp : Ast.def_component)
     (smi : Ast.spec_state_machine_instance) =
   let sm_name = Ast.string_of_qual_ident smi.machine.data in
   let is_comp_local =
-    List.exists
-      (fun (ann : Ast.component_member Ast.node Ast.annotated) ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Def_state_machine sm -> sm.name.data = sm_name
-        | _ -> false)
-      comp.members
+    has
+      (function
+        | Ast.Def_state_machine sm -> sm.name.data = sm_name | _ -> false)
+      comp
   in
   (if is_comp_local then []
    else check_symbol_as State_machine ~scope tu_env smi.machine)
