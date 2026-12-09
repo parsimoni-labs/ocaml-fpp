@@ -22,29 +22,13 @@ val string_of_target : target -> string
 (** [string_of_target t] is the name of [t] that {!target_of_string} reads:
     ["macosx"] for {!MacOS}. *)
 
-(** {1:sm State machines} *)
-
-val errors : Ast.def_state_machine -> Check.diagnostic list
-(** [errors sm] is why {!pp} cannot generate OCaml for [sm], which FPP accepts:
-    a leaf state whose name is not capitalised in OCaml, and each leaf state,
-    choice or type that is spelt in OCaml as one before it, or as a type that
-    the generated module defines. *)
-
-val pp : Ast.def_state_machine Fmt.t
-(** [pp] formats a state machine as an OCaml module. It formats nothing for a
-    state machine with no body. The state machine must have no errors in
-    {!Check.run} and in {!errors}.
-
-    @raise Invalid_argument
-      on some state machines that have errors in {!Check.run}, and on those that
-      have errors in {!errors}. *)
-
 (** {1:files Files} *)
 
 (** The type for the units of a file. *)
 type unit_ =
-  | Sm of { module_ : string; def : Ast.def_state_machine }
-      (** The state machine [def], in the module [module_] when wrapped. *)
+  | Sm of { module_ : string; machine : Gen_ml_sm.t option }
+      (** A state machine, in the module [module_] when wrapped, with the code
+          [machine], [None] when it has no body. *)
   | Topology of Gen_ml_topology.topology
 
 type entry = {
@@ -83,13 +67,13 @@ type job =
 val v : Ast.translation_unit -> job -> (file, Check.diagnostic list) result
 (** [v tu job] is the code of [job], or why it cannot be generated, which FPP
     accepts: the errors that {!Check.run} reports in its state machines, or else
-    those of {!errors}, then those of {!Gen_ml_topology.v} in its topologies. In
-    a unikernel, the entry point parses [Mirage_bootvar.argv], sets up logging
-    and the random number generator, forces the last lazy group binding of the
-    last topology, and runs the main loop of the OS module of the target:
-    [Unix_os] for {!Unix} and {!MacOS}, [Xen_os] for {!Xen} and {!Qubes},
-    [Solo5_os] otherwise. A unikernel whose topologies have no group binding has
-    no entry point. *)
+    those of {!Gen_ml_sm.v}, then those of {!Gen_ml_topology.v} in its
+    topologies. In a unikernel, the entry point parses [Mirage_bootvar.argv],
+    sets up logging and the random number generator, forces the last lazy group
+    binding of the last topology, and runs the main loop of the OS module of the
+    target: [Unix_os] for {!Unix} and {!MacOS}, [Xen_os] for {!Xen} and
+    {!Qubes}, [Solo5_os] otherwise. A unikernel whose topologies have no group
+    binding has no entry point. *)
 
 val pp_ml : file Fmt.t
 (** [pp_ml] formats the code of a file, with ocamlformat disabled: its module

@@ -1,4 +1,4 @@
-(** Alcotest suite for {!Fpp.Gen_ml.pp}, the OCaml generated from state
+(** Alcotest suite for the OCaml that {!Fpp.Gen_ml} generates from state
     machines. *)
 
 val suite : string * unit Alcotest.test_case list

@@ -1,9 +1,27 @@
-(** Tests for {!Fpp.Gen_ml.pp}: each test compares the OCaml generated from an
-    FPP state machine with the exact expected text. *)
+(** Tests for the state machines of {!Fpp.Gen_ml}: each test compares the OCaml
+    generated from an FPP state machine with the exact expected text. *)
 
 open Test_helpers
 
-let render = render (fun _ -> Fpp.Gen_ml.pp) Fpp.state_machines
+(* The code of the state machines of [s], as ofpp to-ml generates it, or why
+   it cannot be generated. *)
+let generated s =
+  let tu = parse s in
+  Fpp.Gen_ml.v tu (Library { sms = Fpp.state_machines tu; topologies = [] })
+
+(* The code of the state machines of [s] after the line that disables
+   ocamlformat in every generated file. *)
+let render s =
+  let header = "[@@@ocamlformat \"disable\"]\n" in
+  match generated s with
+  | Error ds -> Alcotest.failf "%a" Fmt.(list Fpp.Check.pp_diagnostic) ds
+  | Ok f -> (
+      let text = Fmt.str "%a" Fpp.Gen_ml.pp_ml f in
+      match String.starts_with ~prefix:header text with
+      | true ->
+          let n = String.length header in
+          String.sub text n (String.length text - n)
+      | false -> Alcotest.failf "no header:@.%s" text)
 
 (* {1 State machines: basic} *)
 
@@ -712,13 +730,13 @@ end|}
    placeholders: one with no first state, one whose typed action has no
    value. *)
 let test_unchecked_sm () =
-  let raises src =
-    match render src with
-    | text -> Alcotest.failf "generated:@.%s" text
-    | exception Invalid_argument _ -> ()
+  let rejected src =
+    match generated src with
+    | Ok f -> Alcotest.failf "generated:@.%a" Fpp.Gen_ml.pp_ml f
+    | Error _ -> ()
   in
-  raises "state machine Empty { signal s }";
-  raises
+  rejected "state machine Empty { signal s }";
+  rejected
     {|
     state machine Typed {
       action a: U32

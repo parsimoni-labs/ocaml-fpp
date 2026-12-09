@@ -35,15 +35,10 @@ let target_of_string s =
 
 let string_of_target tag = List.hd (entry_target tag).names
 
-(* {1:sm State machines} *)
-
-let errors = Gen_ml_sm.errors
-let pp = Gen_ml_sm.pp
-
 (* {1:files Files} *)
 
 type unit_ =
-  | Sm of { module_ : string; def : Ast.def_state_machine }
+  | Sm of { module_ : string; machine : Gen_ml_sm.t option }
   | Topology of topology
 
 type entry = { name : string; force : string; os : string }
@@ -68,19 +63,32 @@ type job =
       target : target;
     }
 
-(* The errors that ofpp check reports in the state machines [sms] of [tu],
-   which the generator requires to have none, then those that keep the
-   generator from spelling their states, choices and types in OCaml. *)
-let sm_errors tu sms =
+(* The units of the state machines [sms] of [tu], or the errors that ofpp
+   check reports in them, which the generator requires to have none, or else
+   those of their plans. *)
+let sm_units tu sms =
   let config =
     Check.config ~warning_spec:[ Check.Disable_all ] ~error_spec:[]
+  in
+  let unit_ (def : Ast.def_state_machine) =
+    Result.map
+      (fun machine ->
+        Sm { module_ = Gen_ml_names.module_ [ def.name.data ]; machine })
+      (Gen_ml_sm.v def)
   in
   match
     Check.state_machines config tu
       (List.map (fun (sm : Ast.def_state_machine) -> sm.name.data) sms)
   with
-  | [] -> List.concat_map Gen_ml_sm.errors sms
-  | errors -> errors
+  | [] -> (
+      match
+        List.partition_map
+          (function Ok u -> Left u | Error e -> Right e)
+          (List.map unit_ sms)
+      with
+      | units, [] -> Ok units
+      | _, errors -> Error (List.concat errors))
+  | errors -> Error errors
 
 (* The entry point of the topologies [topos] on [target], that forces the
    last group binding of the last one, inside the module of its topology when
@@ -108,10 +116,8 @@ let v tu job =
     | Library { sms; topologies } -> (sms, topologies, [])
     | Unikernel { topologies; names; _ } -> ([], topologies, names)
   in
-  let topologies = Gen_ml_topology.v tu defs in
-  let topology_errors = match topologies with Error ds -> ds | Ok _ -> [] in
-  match (sm_errors tu sms @ topology_errors, topologies) with
-  | [], Ok t ->
+  match (sm_units tu sms, Gen_ml_topology.v tu defs) with
+  | Ok sms, Ok t ->
       let wrap = List.length sms + List.length defs > 1 in
       let entry =
         match job with
@@ -123,18 +129,139 @@ let v tu job =
           wrap;
           module_types = t.module_types;
           terms = t.terms;
-          units =
-            List.map
-              (fun (def : Ast.def_state_machine) ->
-                Sm { module_ = Gen_ml_names.module_ [ def.name.data ]; def })
-              sms
-            @ List.map (fun r -> Topology r) t.topologies;
+          units = sms @ List.map (fun r -> Topology r) t.topologies;
           entry;
           selected;
         }
-  | errors, _ -> Error errors
+  | sms, topologies ->
+      let errors = function Ok _ -> [] | Error ds -> ds in
+      Error (errors sms @ errors topologies)
 
 (* {1:printers Printers} *)
+
+(* {2:sm_printers State machines} *)
+
+module Sm = Gen_ml_sm
+
+(* Where the code of a state machine runs: in [step], where the machine is
+   [t], or in [create] and the choice functions, where only its context is,
+   as [ctx]. *)
+type site = Step | Ctx
+
+let pp_sm_call ~site ppf (c : Sm.call) =
+  pf ppf "%s %s" c.fn (match site with Step -> "t.ctx" | Ctx -> "ctx");
+  Option.iter (pf ppf " %s") c.arg
+
+(* Emit the effect_ [e] of a transition of the state machine [m], each line
+   indented by [indent]. *)
+let pp_effect (m : Sm.t) ~site ~indent ppf (e : Sm.effect_) =
+  List.iter (pf ppf "@,%s%a;" indent (pp_sm_call ~site)) e.run;
+  match e.goto with
+  | Stay -> pf ppf "@,%st" indent
+  | Choice c -> pf ppf "@,%s%a" indent (pp_sm_call ~site) c
+  | State s -> (
+      match (m.ctx, site) with
+      | None, _ -> pf ppf "@,%s{ state = State %s }" indent s
+      | Some _, Step -> pf ppf "@,%s{ t with state = State %s }" indent s
+      | Some _, Ctx -> pf ppf "@,%s{ state = State %s; ctx }" indent s)
+
+let pp_type_def ppf (td : Sm.type_def) =
+  match td.rhs with
+  | Variant cs ->
+      pf ppf "@,@,type %s =" td.name;
+      List.iter (pf ppf "@,  | %s") cs
+  | Record fields ->
+      pf ppf "@,@,type %s = {" td.name;
+      List.iter (fun (f, t) -> pf ppf "@,  %s : %s;" f t) fields;
+      pf ppf "@,}"
+  | Abbrev t -> pf ppf "@,@,type %s = %s" td.name t
+
+let pp_choice m ppf (keyword, (c : Sm.choice)) =
+  pf ppf "@,@,  %s %s ctx%a =" keyword c.fn
+    Fmt.(option (any " " ++ string))
+    c.param;
+  let branch e = pf ppf "%a)" (pp_effect m ~site:Ctx ~indent:"      ") e in
+  pf ppf "@,    if %a then (" (pp_sm_call ~site:Ctx) c.guard;
+  branch c.if_;
+  pf ppf "@,    else (";
+  branch c.else_
+
+let pp_case m ~state ppf (c : Sm.case) =
+  pf ppf "@,    | State %s, %s%a ->" state c.signal
+    Fmt.(option (any " " ++ string))
+    c.var;
+  let effect_ = pp_effect m ~site:Step ~indent:"        " in
+  match c.guard with
+  | None -> effect_ ppf c.effect_
+  | Some g ->
+      pf ppf "@,        if %a then begin" (pp_sm_call ~site:Step) g;
+      effect_ ppf c.effect_;
+      pf ppf "@,        end@,        else t"
+
+let pp_step m ppf (s : Sm.step) =
+  pf ppf "@,@,  let step t signal =";
+  pf ppf "@,    match t.state, signal with";
+  List.iter
+    (fun (l : Sm.leaf_step) ->
+      List.iter (pp_case m ~state:l.state ppf) l.cases;
+      if l.others then pf ppf "@,    | State %s, _ -> t" l.state)
+    s.leaves;
+  if s.catch_all then pf ppf "@,    | _ -> t"
+
+let pp_functor ppf (m : Sm.t) =
+  pf ppf "@,@,module Make%a : sig"
+    Fmt.(list ~sep:nop (fun ppf (p, mt) -> pf ppf " (%s : %s)" p mt))
+    m.params;
+  pf ppf "@,  type t";
+  pf ppf "@,  val create : %s -> t" (Option.value ~default:"unit" m.ctx);
+  pf ppf "@,  val state : t -> any";
+  if m.step <> None then pf ppf "@,  val step : t -> signal -> t";
+  pf ppf "@,end = struct";
+  (match m.ctx with
+  | Some ctx -> pf ppf "@,  type t = { state : any; ctx : %s }" ctx
+  | None -> pf ppf "@,  type t = { state : any }");
+  pf ppf "@,@,  let state t = t.state";
+  List.iteri
+    (fun i c ->
+      let keyword =
+        match (i, m.rec_) with
+        | 0, true -> "let rec"
+        | 0, false -> "let"
+        | _ -> "and"
+      in
+      pp_choice m ppf (keyword, c))
+    m.choices;
+  Option.iter (pp_step m ppf) m.step;
+  pf ppf "@,@,  let create %s =" (if m.ctx = None then "()" else "ctx");
+  pp_effect m ~site:Ctx ~indent:"    " ppf m.create;
+  pf ppf "@,end"
+
+(* Emit the module of the state machine [m]. *)
+let pp_sm ppf (m : Sm.t) =
+  pf ppf "@[<v>(* Generated by ofpp to-ml from state machine %s *)" m.name;
+  List.iter (pp_type_def ppf) m.types;
+  List.iter (fun (_, t) -> pf ppf "@,type %s" t) m.states;
+  pf ppf "@,@,type _ state =";
+  List.iter (fun (c, t) -> pf ppf "@,  | %s : %s state" c t) m.states;
+  pf ppf "@,@,type any = State : _ state -> any";
+  if m.signals <> [] then (
+    pf ppf "@,@,type signal =";
+    List.iter
+      (function
+        | c, None -> pf ppf "@,  | %s" c
+        | c, Some t -> pf ppf "@,  | %s of %s" c t)
+      m.signals);
+  List.iter
+    (fun (name, vals) ->
+      pf ppf "@,@,module type %s = sig" name;
+      pf ppf "@,  type ctx";
+      List.iter (fun (v, t) -> pf ppf "@,  val %s : %s" v t) vals;
+      pf ppf "@,end")
+    m.module_types;
+  pp_functor ppf m;
+  pf ppf "@]@."
+
+(* {2:topology_printers Topologies} *)
 
 let pp_arg ppf = function
   | Labelled (l, c) -> pf ppf " ~%s:%s" l c
@@ -367,12 +494,15 @@ let pp_ml ppf f =
   let sms, topologies =
     List.partition_map
       (function
-        | Sm { module_; def } -> Left (module_, def) | Topology r -> Right r)
+        | Sm { module_; machine } -> Left (module_, machine)
+        | Topology r -> Right r)
       f.units
   in
   List.iter
-    (fun (module_, def) ->
-      pp_module ~wrap:f.wrap ~opening:"= struct" module_ Gen_ml_sm.pp ppf def)
+    (fun (module_, machine) ->
+      pp_module ~wrap:f.wrap ~opening:"= struct" module_
+        Fmt.(option pp_sm)
+        ppf machine)
     sms;
   pp_terms ppf f.terms;
   List.iter
