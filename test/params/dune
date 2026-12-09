@@ -1,0 +1,7 @@
+; The OCaml that ofpp to-ml generates for the parameters of a topology
+; compiles with mirage-runtime and runs. The compile is in a cram test, so
+; that dune build does not depend on generated code that fails to compile.
+
+(cram
+ (package fpp-examples)
+ (deps %{bin:ofpp} %{bin:ocamlfind}))

@@ -125,4 +125,5 @@
   ohex
   rresult
   sexplib0
-  chamelon-unix))
+  chamelon-unix
+  (ocamlfind (and :with-test (>= 1.9.8)))))

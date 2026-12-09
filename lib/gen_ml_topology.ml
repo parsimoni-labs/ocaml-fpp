@@ -818,38 +818,49 @@ let pp_group_function ppf ~type_env ~prev_group group_name insts all_conns
       all_conns sorted inst_annots exports;
     pf ppf ")")
 
-(* Emit a single Cmdliner term registration for one unresolved param. *)
-let pp_one_cmdliner_term ppf ~base_id (p : Ast.spec_param) =
+(* The OCaml literal of [v], the value of a default of the type [tn], if it
+   has one in the converter of [tn]. *)
+let default_literal (tn : Ast.type_name) (v : Check_tu_env.eval_result) =
+  let signed negative s = if negative then "(" ^ s ^ ")" else s in
+  let float f = signed (f < 0.) (Fmt.kstr ocaml_float "%.17g" f) in
+  match (tn, v) with
+  | Int (I64 | U64), Int n -> Some (signed (n < 0) (Fmt.str "%dL" n))
+  | Int _, Int n -> Some (signed (n < 0) (string_of_int n))
+  | Float _, Int n -> Some (float (Float.of_int n))
+  | Float _, Float f -> Some (float f)
+  | Bool, Bool b -> Some (string_of_bool b)
+  | (String _ | Qual _), String s -> Fmt.kstr Option.some "%S" s
+  | _ -> None
+
+(* Emit a single Cmdliner term registration for one unresolved param [p] of a
+   component defined in [env], with the value of its default. *)
+let pp_one_cmdliner_term ppf ~env ~base_id (p : Ast.spec_param) =
   let param_name = snake_of_camel p.name.data in
   let binding = param_binding_name ~base_id param_name in
-  let is_bool_flag =
-    p.type_.data = Bool
-    &&
-    match p.default with
-    | Some { data = Literal (Bool false); _ } -> true
-    | None -> true
-    | _ -> false
-  in
-  let is_int64 =
-    match p.type_.data with Int (I64 | U64) -> true | _ -> false
+  let default =
+    Option.map (fun e -> fst (Check_tu_env.eval_expr ~scope:[] env e)) p.default
   in
   pf ppf "@,let %s =" binding;
   let flag_name = String.map (fun c -> if c = '_' then '-' else c) param_name in
   pf ppf "@,  let doc = Cmdliner.Arg.info ~doc:%S [%S] in" param_name flag_name;
-  if is_bool_flag then
-    pf ppf "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & flag doc)"
-  else
-    let conv = cmdliner_conv_of_fpp_type p.type_.data in
-    let default =
-      match p.default with
-      | Some e ->
-          let lit = ocaml_literal_of_expr e.data in
-          if is_int64 then lit ^ "L" else lit
-      | None -> if is_int64 then "0L" else "\"\""
-    in
-    pf ppf
-      "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & opt %s %s doc)"
-      conv default
+  let conv = cmdliner_conv_of_fpp_type p.type_.data in
+  match
+    (p.type_.data, default, Option.bind default (default_literal p.type_.data))
+  with
+  | Bool, (None | Some (Bool false)), _ ->
+      pf ppf "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & flag doc)"
+  | _, _, Some literal ->
+      pf ppf
+        "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & opt %s %s doc)"
+        conv literal
+  | _ ->
+      (* A parameter with no default, or one that OCaml cannot write in its
+         converter, is required on the command line. *)
+      pf ppf
+        "@,\
+        \  Mirage_runtime.register_arg Cmdliner.Arg.(required & opt (some %s) \
+         None doc)"
+        conv
 
 (* Emit a single registration for an [external param]: reference the module's
    own Cmdliner term via [Mirage_runtime.register_arg @@ Module.param]. *)
@@ -899,7 +910,7 @@ let pp_param_cmdliner_terms ppf inst_annots non_rt =
             (not p.external_)
             && resolve_param_value inst_annots inst.name inst.def i p = None
             && not optional
-          then pp_one_cmdliner_term ppf ~base_id p)
+          then pp_one_cmdliner_term ppf ~env:inst.def.comp_env ~base_id p)
         params)
     non_rt
 
