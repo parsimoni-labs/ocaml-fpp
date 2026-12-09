@@ -1520,6 +1520,42 @@ let start = lazy (
   let* dev = Dev.connect () in
   App.start dev)|}
 
+(* Instances that depend on each other have no order in which to define
+   their modules: an error. *)
+let test_dependency_cycles () =
+  let tu =
+    parse
+      {|
+    port P
+    passive component A {
+      async input port connect: P
+      output port b: P
+    }
+    passive component B {
+      async input port connect: P
+      output port a: P
+    }
+    instance a: A base id 0x100
+    instance b: B base id 0x200
+    topology T {
+      instance a
+      instance b
+      connections C {
+        a.b -> b.connect
+        b.a -> a.connect
+      }
+    } |}
+  in
+  Alcotest.(check (list string))
+    "cycle"
+    [
+      "instance 'a' depends on itself through instance 'b'";
+      "instance 'b' depends on itself through instance 'a'";
+    ]
+    (List.map
+       (fun (d : Fpp.Check.diagnostic) -> d.msg)
+       (match generated tu with Ok _ -> [] | Error ds -> ds))
+
 let suite =
   ( "gen_ml_topology",
     [
@@ -1586,6 +1622,7 @@ let suite =
       Alcotest.test_case "value_exports" `Quick test_value_exports;
       Alcotest.test_case "value_exports_mli" `Quick test_value_exports_mli;
       Alcotest.test_case "imported_ports" `Quick test_imported_ports;
+      Alcotest.test_case "dependency_cycles" `Quick test_dependency_cycles;
       (* Topology: OCaml keywords *)
       Alcotest.test_case "keyword_names" `Quick test_keyword_names;
       Alcotest.test_case "keyword_names_mli" `Quick test_keyword_names_mli;
