@@ -516,6 +516,68 @@ let cross_group_exports partitioned =
           all_up_to.(i))
     partitioned
 
+(* What a group binding returns: the value of its last instance, or a tuple of
+   values that later groups take. *)
+type result = Last of instance | Tuple of instance list
+
+(* An instance that a group binding starts before its result, bound to
+   [binder]. *)
+type step = { binder : string; instance : instance }
+
+(* The body of a group binding: the call of its one instance, or a chain that
+   takes the values of the previous group binding, [import], with its name,
+   and starts its [steps] before its result. *)
+type body =
+  | Call
+  | Chain of { import : (string * instance list) option; steps : step list }
+
+type group = { name : string; body : body; result : result }
+(* A lazy group binding. *)
+
+(* The group bindings of the instances [non_rt] with the construction
+   connections [construction], in order: each chains with the previous one
+   when it takes its values. *)
+let groups non_rt construction =
+  let partitioned = partition_instances_by_group non_rt construction in
+  let exports = cross_group_exports partitioned in
+  let group (import, groups) (name, insts) exports =
+    let last = List.nth insts (List.length insts - 1) in
+    let result =
+      match exports with
+      | [] -> Last last
+      | [ e ] when e.full = last.full -> Last last
+      | es -> Tuple es
+    in
+    let body =
+      match (import, insts) with
+      | None, [ _ ] -> Call
+      | _ ->
+          let used i =
+            List.exists (fun e -> e.full = i.full) exports
+            || List.exists
+                 (fun j ->
+                   List.exists
+                     (fun d -> d.target = i.full && not d.functor_only)
+                     j.deps)
+                 insts
+          in
+          let steps =
+            List.filter_map
+              (fun i ->
+                match result with
+                | Last l when l.full = i.full -> None
+                | _ ->
+                    let binder = if used i then i.var else unused i.var in
+                    Some { binder; instance = i })
+              insts
+          in
+          Chain { import; steps }
+    in
+    let import = if exports = [] then None else Some (name, exports) in
+    (import, { name; body; result } :: groups)
+  in
+  List.rev (snd (List.fold_left2 group (None, []) partitioned exports))
+
 (* The [param] specifiers of [comp], each with whether it is annotated
    [@ ocaml.positional] and whether it is annotated [@ ocaml.optional]. *)
 let component_params (comp : Ast.def_component) =
@@ -573,7 +635,7 @@ let setting_code ~type_env (d : Topology.instance_def) (p : Ast.spec_param) =
    port, by [names]. The callee gives the optional ones their defaults. *)
 let pp_runtime_labelled_args ppf ~names args =
   List.iter
-    (fun (src, (id : Ast.ident Ast.node), optional) ->
+    (fun ((src : instance), (id : Ast.ident Ast.node), optional) ->
       if not optional then
         pf ppf " ~%s:(%s ())" (value [ id.data ])
           (value (names src.name id.data)))
@@ -701,91 +763,48 @@ let pp_instance_expr ppf ~type_env ~names ~instances i =
   List.iter (fun f -> f ()) (List.rev !positional_params);
   if not !has_any_arg then pf ppf " ()"
 
-(* The instance names that later instances or the exports refer to. *)
-let group_used_vars exports insts =
-  let tbl = Hashtbl.create 8 in
-  List.iter (fun e -> Hashtbl.replace tbl e.full ()) exports;
-  List.iter
-    (fun i ->
+(* Emit the call of [i] as a promise. *)
+let pp_promise ppf ~type_env ~names ~instances i =
+  if i.sync then pf ppf "Lwt.return (";
+  pp_instance_expr ppf ~type_env ~names ~instances i;
+  if i.sync then pf ppf ")"
+
+(* Emit the result [r] of a group binding. *)
+let pp_result ppf ~type_env ~names ~instances = function
+  | Last i -> pp_promise ppf ~type_env ~names ~instances i
+  | Tuple is ->
+      pf ppf "Lwt.return (%s)"
+        (String.concat ", " (List.map (fun i -> i.var) is))
+
+(* Emit the lazy group binding [g]. Each group is a [lazy] value that
+   memoises its result, so forcing it multiple times is safe. *)
+let pp_group ppf ~type_env ~names ~instances g =
+  pf ppf "@,@,let %s = lazy (" g.name;
+  (match g.body with
+  | Call -> ()
+  | Chain { import; steps } ->
+      (match import with
+      | None -> ()
+      | Some (prev, [ i ]) -> pf ppf "@,  let* %s = Lazy.force %s in" i.var prev
+      | Some (prev, is) ->
+          pf ppf "@,  let* (%s) = Lazy.force %s in"
+            (String.concat ", " (List.map (fun i -> i.var) is))
+            prev);
       List.iter
-        (fun d -> if not d.functor_only then Hashtbl.replace tbl d.target ())
-        i.deps)
-    insts;
-  tbl
-
-(* Emit the let* chain for instances in a multi-instance group. *)
-let pp_group_let_chain ppf ~type_env ~names ~instances n need_tuple_return
-    used_vars insts exports =
-  List.iteri
-    (fun k i ->
-      let is_last = k = n - 1 in
-      let var = if Hashtbl.mem used_vars i.full then i.var else unused i.var in
-      if is_last && not need_tuple_return then (
-        pf ppf "@,  ";
-        if i.sync then pf ppf "Lwt.return (";
-        pp_instance_expr ppf ~type_env ~names ~instances i;
-        if i.sync then pf ppf ")")
-      else if i.sync then (
-        pf ppf "@,  let %s = " var;
-        pp_instance_expr ppf ~type_env ~names ~instances i;
-        pf ppf " in")
-      else (
-        pf ppf "@,  let* %s = " var;
-        pp_instance_expr ppf ~type_env ~names ~instances i;
-        pf ppf " in"))
-    insts;
-  if need_tuple_return then
-    pf ppf "@,  Lwt.return (%s)"
-      (String.concat ", " (List.map (fun i -> i.var) exports))
-
-(* Emit a lazy group binding. [prev_group] is the name and exports of the
-   previous group (if any). [exports] lists instance names this group must
-   return for later groups. Each group is a [lazy] value that memoises its
-   result, so forcing it multiple times is safe. *)
-let pp_group_function ppf ~type_env ~names ~instances ~prev_group group_name
-    insts exports =
-  let n = List.length insts in
-  let has_cross_deps = prev_group <> None in
-  let needs_lwt_syntax = n > 1 || has_cross_deps in
-  let last_inst_name =
-    match List.rev insts with i :: _ -> i.full | [] -> ""
-  in
-  let need_tuple_return =
-    match exports with
-    | [] -> false
-    | [ single ] -> single.full <> last_inst_name
-    | _ -> true
-  in
-  if not needs_lwt_syntax then
-    match insts with
-    | [ i ] ->
-        pf ppf "@,@,let %s = lazy (" group_name;
-        if i.sync then pf ppf "Lwt.return (";
-        pp_instance_expr ppf ~type_env ~names ~instances i;
-        if i.sync then pf ppf ")";
-        pf ppf ")"
-    | _ -> ()
-  else (
-    pf ppf "@,@,let %s = lazy (" group_name;
-    (match prev_group with
-    | None -> ()
-    | Some (prev_name, prev_exports) -> (
-        match prev_exports with
-        | [ name ] -> pf ppf "@,  let* %s = Lazy.force %s in" name.var prev_name
-        | _ ->
-            let vars = List.map (fun i -> i.var) prev_exports in
-            pf ppf "@,  let* (%s) = Lazy.force %s in" (String.concat ", " vars)
-              prev_name));
-    let used_vars = group_used_vars exports insts in
-    pp_group_let_chain ppf ~type_env ~names ~instances n need_tuple_return
-      used_vars insts exports;
-    pf ppf ")")
+        (fun { binder; instance = i } ->
+          pf ppf "@,  let%s %s = " (if i.sync then "" else "*") binder;
+          pp_instance_expr ppf ~type_env ~names ~instances i;
+          pf ppf " in")
+        steps;
+      pf ppf "@,  ");
+  pp_result ppf ~type_env ~names ~instances g.result;
+  pf ppf ")"
 
 (* Emit the registration of the term that the generated code binds to the
    parameter [p] of the instance [inst]: the Cmdliner term of the module of
    [inst] for an [external param], or else one that reads the flag of the OCaml
    name of [p], with the value of its default. *)
-let pp_term ppf ~names inst (p : Ast.spec_param) =
+let pp_term ppf ~names (inst : instance) (p : Ast.spec_param) =
   let param_name = value [ p.name.data ] in
   let parts = names inst.name p.name.data in
   pf ppf "let %s =" (value parts);
@@ -868,8 +887,9 @@ let pp_derived_module_types ppf module_break non_rt =
 type topology = {
   topo : Ast.def_topology;
   type_env : (string * string) list;
-  groups : (string * Topology.connection list) list;
   non_rt : instance list;
+  groups : group list;
+  let_syntax : bool;  (** Whether a group binding is a chain. *)
   names : string -> string -> string list;
       (** The OCaml name of each value that the generated code binds, by the
           OCaml name of its instance and its own name, across the topologies
@@ -915,17 +935,24 @@ let topology ~ctx ~type_env ~parts ((t : Topology.t), conns) =
         | Error _ -> None)
       (Topology.instance_names t.members)
   in
-  let groups = construction_groups conns in
-  let connections = List.concat_map snd groups in
+  let construction = construction_groups conns in
+  let connections = List.concat_map snd construction in
   let instances = List.map (connect instances connections) instances in
   match
     topo_sort_instances (List.filter (fun i -> not i.runtime) instances)
   with
   | [] -> None
   | non_rt ->
+      let groups = groups non_rt construction in
+      let let_syntax =
+        List.exists
+          (fun g -> match g.body with Chain _ -> true | Call -> false)
+          groups
+      in
       Some
         ( bindings non_rt,
-          fun ~names -> { topo = t.topo; type_env; groups; non_rt; names } )
+          fun ~names ->
+            { topo = t.topo; type_env; non_rt; groups; let_syntax; names } )
 
 type t = {
   topologies : topology list;
@@ -974,9 +1001,7 @@ let errors t =
       ~key:(fun i -> i.full)
       (List.concat_map (fun r -> r.non_rt) t.topologies)
   in
-  let groups r =
-    List.map fst (partition_instances_by_group r.non_rt r.groups)
-  in
+  let groups r = List.map (fun (g : group) -> g.name) r.groups in
   let what b =
     match b.param with
     | Some _ -> Fmt.str "parameter '%s.%s'" b.inst.full b.id.data
@@ -1020,27 +1045,12 @@ let module_breaker ppf =
 (* Pretty-print topology body. Module aliases and functor applications are at
    top level, followed by one function per connection group. *)
 let pp_topology_body ppf r =
-  let { type_env; groups; non_rt; names; _ } = r in
-  let instances = non_rt in
+  let { type_env; non_rt = instances; names; _ } = r in
   let module_break = module_breaker ppf in
-  pp_module_aliases ppf module_break non_rt;
-  pp_functor_applications ppf module_break non_rt;
-  let partitioned = partition_instances_by_group non_rt groups in
-  let exports = cross_group_exports partitioned in
-  let _, any_needs_lwt =
-    List.fold_left2
-      (fun (has_prev_exports, acc) (_, insts) group_exports ->
-        (group_exports <> [], acc || List.length insts > 1 || has_prev_exports))
-      (false, false) partitioned exports
-  in
-  if any_needs_lwt then pf ppf "@,@,open Lwt.Syntax";
-  List.fold_left2
-    (fun prev_group (gname, insts) group_exports ->
-      pp_group_function ppf ~type_env ~names ~instances ~prev_group gname insts
-        group_exports;
-      if group_exports = [] then None else Some (gname, group_exports))
-    None partitioned exports
-  |> ignore
+  pp_module_aliases ppf module_break r.non_rt;
+  pp_functor_applications ppf module_break r.non_rt;
+  if r.let_syntax then pf ppf "@,@,open Lwt.Syntax";
+  List.iter (pp_group ppf ~type_env ~names ~instances) r.groups
 
 let pp_topology_module_types ppf r =
   let module_break () = pf ppf "@," in
@@ -1099,43 +1109,31 @@ let pp_mli_module_decls ppf r module_break =
             pf ppf "module %s : %a" mod_name pp_mli_derived_sig i)
     r.non_rt
 
-(* The return type of a group binding. *)
-let group_return_type insts group_exports =
-  let last_inst_name =
-    match List.rev insts with i :: _ -> i.full | [] -> ""
-  in
-  match group_exports with
-  | ([] | [ _ ])
-    when group_exports = [] || (List.hd group_exports).full = last_inst_name
-    -> (
-      match List.rev insts with i :: _ -> mli_return_type i | [] -> "unit")
-  | _ ->
-      let types = List.map mli_return_type group_exports in
-      "(" ^ String.concat " * " types ^ ")"
-
 (* Emit [val] declarations for lazy group bindings. *)
-let pp_mli_val_decls ppf non_rt groups =
-  let partitioned = partition_instances_by_group non_rt groups in
-  let exports = cross_group_exports partitioned in
-  List.iter2
-    (fun (gname, insts) group_exports ->
-      let ret_type = group_return_type insts group_exports in
+let pp_mli_val_decls ppf groups =
+  List.iter
+    (fun g ->
+      let ret_type =
+        match g.result with
+        | Last i -> mli_return_type i
+        | Tuple is ->
+            "(" ^ String.concat " * " (List.map mli_return_type is) ^ ")"
+      in
       pf ppf
         "@,\
          @,\
          val %s : %s Lwt.t Lazy.t@,\
          (** [%s] starts the instances of its connection group when forced. *)"
-        gname ret_type gname)
-    partitioned exports
+        g.name ret_type g.name)
+    groups
 
 let pp_topology_mli ppf r =
   pf ppf "@[<v>(** Generated by ofpp to-ml from topology %s. *)" (name r);
   let module_break = module_breaker ppf in
   pp_derived_module_types ppf module_break r.non_rt;
   pp_mli_module_decls ppf r module_break;
-  pp_mli_val_decls ppf r.non_rt r.groups;
+  pp_mli_val_decls ppf r.groups;
   pf ppf "@]@."
 
 let topology_active_instance_names r =
-  let partitioned = partition_instances_by_group r.non_rt r.groups in
-  List.map (fun (gname, _) -> (gname, gname)) partitioned
+  List.map (fun g -> (g.name, g.name)) r.groups
