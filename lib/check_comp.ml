@@ -678,28 +678,35 @@ let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
       | _ -> [])
     comp.members
 
-let check_duplicate_interface_imports ~scope (comp : Ast.def_component) =
+(* The imports of [imports], each the interface that it names at the
+   location of its specifier, that repeat an interface. *)
+let check_duplicate_imports ~scope imports =
   let seen = Hashtbl.create 4 in
   List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Spec_import_interface qi ->
-          let name = Ast.string_of_qual_ident qi.data in
-          let diags =
-            match Hashtbl.find_opt seen name with
-            | Some (prev_loc : Ast.loc) ->
-                [
-                  error ~scope n.loc
-                    (Fmt.str "duplicate interface import '%s' (first at %a)"
-                       name Ast.pp_loc prev_loc);
-                ]
-            | None -> []
-          in
-          Hashtbl.replace seen name n.loc;
-          diags
-      | _ -> [])
-    comp.members
+    (fun ((loc : Ast.loc), (qi : Ast.qual_ident Ast.node)) ->
+      let name = Ast.string_of_qual_ident qi.data in
+      let diags =
+        match Hashtbl.find_opt seen name with
+        | Some (prev_loc : Ast.loc) ->
+            [
+              errorf ~scope loc "duplicate interface import '%s' (first at %a)"
+                name Ast.pp_loc prev_loc;
+            ]
+        | None -> []
+      in
+      Hashtbl.replace seen name loc;
+      diags)
+    imports
+
+let check_duplicate_interface_imports ~scope (comp : Ast.def_component) =
+  check_duplicate_imports ~scope
+    (List.filter_map
+       (fun ann ->
+         let n = Ast.unannotate ann in
+         match n.Ast.data with
+         | Ast.Spec_import_interface qi -> Some (n.loc, qi)
+         | _ -> None)
+       comp.members)
 
 let check_interface_imports ~scope tu_env (comp : Ast.def_component) =
   List.concat_map
@@ -850,28 +857,14 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
         | Ast.Import qi -> check_symbol_as Interface ~scope tu_env qi
         | _ -> [])
       intf.members
-  @
-  let seen = Hashtbl.create 4 in
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Import qi ->
-          let name = Ast.string_of_qual_ident qi.data in
-          let diags =
-            match Hashtbl.find_opt seen name with
-            | Some (prev_loc : Ast.loc) ->
-                [
-                  error ~scope n.loc
-                    (Fmt.str "duplicate interface import '%s' (first at %a)"
-                       name Ast.pp_loc prev_loc);
-                ]
-            | None -> []
-          in
-          Hashtbl.replace seen name n.loc;
-          diags
-      | _ -> [])
-    intf.members
+  @ check_duplicate_imports ~scope
+      (List.filter_map
+         (fun ann ->
+           let n = Ast.unannotate ann in
+           match n.Ast.data with
+           | Ast.Import qi -> Some (n.loc, qi)
+           | Ast.Port_instance _ -> None)
+         intf.members)
 
 let check_definition ~scope env (n : Ast.module_member Ast.node) =
   match n.data with
