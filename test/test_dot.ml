@@ -327,6 +327,56 @@ let test_topology_with_import () =
     "import cluster" true
     (contains ~substr:{|subgraph "cluster_Sub"|} dot)
 
+(* A diagram shows every connection: those of a [Dataflow] graph, and those
+   that a pattern graph makes. *)
+let test_topology_all_connections () =
+  let dot =
+    render_topology
+      {|
+    module Fw {
+      port Cmd
+      port CmdReg
+      port CmdResponse
+    }
+    port Data
+    passive component Disp {
+      output port cmdOut: Fw.Cmd
+      sync input port regIn: Fw.CmdReg
+      sync input port respIn: Fw.CmdResponse
+    }
+    passive component Worker {
+      command recv port cmdIn
+      command reg port cmdRegOut
+      command resp port cmdRespOut
+      sync input port dataIn: Data
+      output port dataOut: Data
+      sync command PING
+    }
+    instance disp: Disp base id 0x100
+    instance w1: Worker base id 0x200
+    instance w2: Worker base id 0x300
+    topology T {
+      instance disp
+      instance w1
+      instance w2
+      command connections instance disp
+      connections Dataflow { w1.dataOut -> w2.dataIn }
+    }
+  |}
+  in
+  Alcotest.(check bool)
+    "Dataflow edge" true
+    (contains ~substr:{|"w1" -> "w2" [label=<dataOut → dataIn>|} dot);
+  Alcotest.(check bool)
+    "command edge" true
+    (contains ~substr:{|"disp" -> "w1" [label=<cmdOut → cmdIn>|} dot);
+  Alcotest.(check bool)
+    "command registration edge" true
+    (contains ~substr:{|"w2" -> "disp" [label=<cmdRegOut → regIn>|} dot);
+  Alcotest.(check bool)
+    "command response edge" true
+    (contains ~substr:{|"w1" -> "disp" [label=<cmdRespOut → respIn>|} dot)
+
 (* ── Suite ──────────────────────────────────────────────────────────── *)
 
 let suite =
@@ -344,4 +394,6 @@ let suite =
       Alcotest.test_case "topology_colors" `Quick test_topology_component_colors;
       Alcotest.test_case "topology_edge_labels" `Quick test_topology_edge_labels;
       Alcotest.test_case "topology_import" `Quick test_topology_with_import;
+      Alcotest.test_case "topology_all_connections" `Quick
+        test_topology_all_connections;
     ] )

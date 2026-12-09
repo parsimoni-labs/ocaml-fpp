@@ -445,6 +445,20 @@ let expand_all (tu : Ast.translation_unit) =
   let ctx = ctx root in
   List.map (fun (full, env, t) -> expand ctx full env t) (topologies root tu)
 
+let of_definition tu (topo : Ast.def_topology) =
+  let all = expand_all tu in
+  match List.find_opt (fun t -> t.topo == topo) all with
+  | Some _ as t -> t
+  | None -> List.find_opt (fun t -> t.topo.name.loc = topo.name.loc) all
+
+let instances t =
+  List.filter_map
+    (fun (name, _) ->
+      Option.map
+        (fun comp -> (name, comp))
+        (SMap.find_opt name t.env.components))
+    (instance_names t.members)
+
 (* ── Connections ───────────────────────────────────────────────────── *)
 
 type endpoint = { instance : string; port : string; index : int option }

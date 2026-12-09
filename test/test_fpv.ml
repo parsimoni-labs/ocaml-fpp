@@ -10,7 +10,7 @@ let component =
   {|
   port P
   passive component C {
-    output port out: P
+    output port out: [2] P
     sync input port in: P
   }
   instance a: C base id 0x100
@@ -104,10 +104,65 @@ let test_port_numbers () =
   let want =
     Fmt.str {|{"columns":[[%s],[%s]],"connections":[%s,%s]}|}
       (instance "a" ~ins:[] ~outs:[ ("out", 2) ])
-      (instance "b" ~ins:[ ("in", 2) ] ~outs:[])
-      "[[0,0,0,0],[1,0,0,0]]" "[[0,0,0,1],[1,0,0,1]]"
+      (instance "b" ~ins:[ ("in", 1) ] ~outs:[])
+      "[[0,0,0,0],[1,0,0,0]]" "[[0,0,0,1],[1,0,0,0]]"
   in
-  Alcotest.(check string) "each use of a port gets the next number" want got
+  (* FPP section 5.16.2: an output takes the lowest free number, an input 0. *)
+  Alcotest.(check string) "ports are numbered as FPP numbers them" want got
+
+let contains ~sub s =
+  let n = String.length sub in
+  let rec go i =
+    i + n <= String.length s && (String.sub s i n = sub || go (i + 1))
+  in
+  go 0
+
+(* The instances that only a [Dataflow] graph or a pattern graph connects are
+   rendered: those graphs are connections like the others. *)
+let test_all_connections () =
+  let got =
+    render
+      {|
+    module Fw {
+      port Cmd
+      port CmdReg
+      port CmdResponse
+    }
+    port Data
+    passive component Disp {
+      output port cmdOut: Fw.Cmd
+      sync input port regIn: Fw.CmdReg
+      sync input port respIn: Fw.CmdResponse
+    }
+    passive component Worker {
+      command recv port cmdIn
+      command reg port cmdRegOut
+      command resp port cmdRespOut
+      sync input port dataIn: Data
+      output port dataOut: Data
+      sync command PING
+    }
+    instance disp: Disp base id 0x100
+    instance w1: Worker base id 0x200
+    instance w2: Worker base id 0x300
+    topology T {
+      instance disp
+      instance w1
+      instance w2
+      command connections instance disp
+      connections Dataflow { w1.dataOut -> w2.dataIn }
+    }
+|}
+  in
+  Alcotest.(check bool)
+    "w2, reached by Dataflow" true
+    (contains ~sub:{|"instanceName":"w2"|} got);
+  Alcotest.(check bool)
+    "disp, reached by the command pattern" true
+    (contains ~sub:{|"instanceName":"disp"|} got);
+  Alcotest.(check bool)
+    "w1's command input" true
+    (contains ~sub:{|{"name":"cmdIn","portNumbers":[0]}|} got)
 
 let suite =
   ( "fpv",
@@ -115,4 +170,5 @@ let suite =
       Alcotest.test_case "layers" `Quick test_layers;
       Alcotest.test_case "unconnected instance" `Quick test_unconnected_left_out;
       Alcotest.test_case "port numbers" `Quick test_port_numbers;
+      Alcotest.test_case "all connections" `Quick test_all_connections;
     ] )

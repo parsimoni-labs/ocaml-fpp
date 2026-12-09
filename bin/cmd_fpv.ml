@@ -45,9 +45,10 @@ let cmd =
           `P
             "Parse FPP files and print their topologies as the JSON of \
              fprime-visual, the browser-based F Prime topology visualiser. A \
-             topology holds the connections of its direct graphs other than \
-             $(b,Dataflow) and the instances that they reach, in columns by \
-             longest path. Pattern connections are left out.";
+             topology holds the connections of all its graphs, those that its \
+             pattern graphs make included, and the instances that they reach, \
+             in columns by longest path. Ports have the numbers that FPP gives \
+             them.";
           `S "EXAMPLES";
           `P "$(iname) model.fpp                        # JSON to stdout";
           `P "$(iname) -o topo.json model.fpp           # write to file";

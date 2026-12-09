@@ -106,8 +106,8 @@ let cmd =
           `P
             "Every state machine and topology is printed, except the state \
              machines defined inside a component. A topology diagram shows the \
-             connections of its direct graphs other than $(b,Dataflow) and the \
-             instances that they reach; pattern connections are not drawn.";
+             connections of all its graphs, those that its pattern graphs make \
+             included, and the instances that they reach.";
           `P
             "$(b,--sm) selects one state machine and $(b,--topology) one \
              topology. They cannot be combined.";
