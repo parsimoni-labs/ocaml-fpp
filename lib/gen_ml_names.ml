@@ -1,5 +1,3 @@
-(* OCaml identifier and type names for generated code. *)
-
 let snake_of_camel s =
   let buf = Buffer.create (String.length s + 4) in
   String.iteri

@@ -1,21 +1,17 @@
-(** Expansion of module templates.
-
-    An expansion is replaced by the members of its template, or by its own
-    member list, as if they were written where the expansion is. The members of
-    the template keep their locations in it, expanded at the expansion. Their
-    names are rewritten so that they resolve there as the spec resolves them
-    inside the expansion: in the members of the expansion, then in the bound
-    parameters, then where the template is defined. A name stays as written when
-    it already resolves to the same definition where the members land, and
-    becomes an absolute name otherwise. A constant parameter becomes its
-    argument, with the names of constants replaced by their values, converted to
-    the type of the parameter; a type or instance parameter becomes its
-    argument. *)
+(* An expansion is replaced by the members of its template, or by its own
+   member list, as if they were written where the expansion is. The members of
+   the template keep their locations in it, expanded at the expansion. Their
+   names are rewritten so that they resolve there as the spec resolves them
+   inside the expansion: in the members of the expansion, then in the bound
+   parameters, then where the template is defined. A name stays as written when
+   it already resolves to the same definition where the members land, and
+   becomes an absolute name otherwise. A constant parameter becomes its
+   argument, with the names of constants replaced by their values, converted to
+   the type of the parameter; a type or instance parameter becomes its
+   argument. *)
 
 open Ast
 module SMap = Map.Make (String)
-
-(* {1 Scopes} *)
 
 type group =
   | Value
@@ -181,8 +177,6 @@ let rec resolve_qi root path g = function
               Option.map (fun e -> (p @ [ id.data ], e)) (entry s g id.data)))
 
 let parent path = List.filteri (fun i _ -> i < List.length path - 1) path
-
-(* {1 Renaming} *)
 
 (* What the first identifier of a use becomes. A bound parameter becomes its
    argument: an expression, a type name or a qualified identifier. *)
@@ -557,11 +551,9 @@ let rec module_member r inner (m : module_member) : module_member =
 and members r inner ms =
   List.map (annotated (map_node (module_member r inner))) ms
 
-(* {1 Expansions} *)
-
 type expansion = {
-  at : string list;  (** The module of the expansion. *)
-  def_at : string list;  (** The module of the template. *)
+  at : string list; (* The module of the expansion. *)
+  def_at : string list; (* The module of the template. *)
   params : (group * string * action) list;
   body : module_member node annotated list;
 }
@@ -598,8 +590,6 @@ let body full x : renamer =
         | None ->
             place ~plain:(plain full x inner g id) id
               (Option.map fst (resolve full x.def_at g id.data)))
-
-(* {2 Conversion of constant arguments} *)
 
 (* The renamer that makes each name absolute, resolved at [path]. *)
 let absolutely full path : renamer =
@@ -742,8 +732,6 @@ let rec value full ~listed ~seen path (e : expr node) =
           absolute full at (value full ~listed ~seen:(p :: seen) at c.value)
       | _ -> e)
 
-(* {2 Binding} *)
-
 let scope_name path = String.concat "." ("<tu>" :: path)
 
 let param_kind : template_param -> _ = function
@@ -790,8 +778,6 @@ let check_args ~scope loc (t : def_module_template) args =
                  name.data kind (arg_kind a.data);
              ])
          t.params args)
-
-(* {2 Checks} *)
 
 let errorf = Check_env.errorf
 
@@ -861,8 +847,6 @@ let rec templates path ms =
 let check_template full (at, (t : def_module_template)) =
   let scope = scope_name at in
   forbidden ~scope `Template t.members @ check_params full ~scope ~at t
-
-(* {3 Ports of interface instances} *)
 
 (* The names of the ports of the interface [i], defined at [path]. *)
 let rec interface_ports full ~seen path (i : def_interface) =
@@ -960,8 +944,6 @@ let check_param_names ~scope local pairs =
         @ go (((g, name.data), arg_loc a.data) :: seen) rest
   in
   go [] pairs
-
-(* {2 Walks} *)
 
 (* [members] with each expansion at the path [path] replaced by [f path node
    expansion]. Template definitions are kept as they are. *)

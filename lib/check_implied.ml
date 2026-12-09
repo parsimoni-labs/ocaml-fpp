@@ -1,15 +1,5 @@
-(** Implied uses of framework definitions.
-
-    A string type name uses the type [FwSizeStoreType], and the constant
-    [FW_FIXED_LENGTH_STRING_SIZE] when it has no size; a special port instance
-    uses the [Fw] port of its kind. These uses name definitions from the top of
-    the model, wherever they occur. This module is internal to the [fpp]
-    library. *)
-
 open Check_env
 open Check_tu_env
-
-(* ── Uses ──────────────────────────────────────────────────────────── *)
 
 type use = { kind : symbol_kind; name : string list; why : string }
 
@@ -45,8 +35,6 @@ let qual_ident loc use =
         (fun q y -> Ast.Qualified (Ast.node loc q, Ast.node loc y))
         (Ast.Absolute (Ast.node loc x))
         rest
-
-(* ── Uses of the model ─────────────────────────────────────────────── *)
 
 (* The implied uses of a model, with their locations: those of its type names,
    including the type names of [sizeof] expressions and of string sizes, and
@@ -188,8 +176,6 @@ let rec module_member : Ast.module_member -> _ = function
   | Def_abs_type _ | Def_system _ | Spec_include _ | Spec_loc _
   | Spec_template_expand _ ->
       []
-
-(* ── Check ─────────────────────────────────────────────────────────── *)
 
 let check ~scope env (loc, use) =
   match symbol ~want:[ use.kind ] env (qual_ident loc use) with

@@ -1,8 +1,3 @@
-(** FPP Grammar - Menhir parser for F Prime Prime language.
-
-    This parser produces an AST that closely follows the structure of the
-    Scala FPP compiler's AST. *)
-
 %{
 open Ast
 
@@ -34,7 +29,7 @@ let port_instance_id startpos ~absolute (ids, port) =
 %token <string> FLOAT
 %token <string> STRING
 %token <bool> BOOL
-%token <string> PRIM_TYPE
+%token <Ast.type_name> PRIM_TYPE
 %token <string> ANNOTATION_PRE ANNOTATION_POST
 
 %token ACTIVE PASSIVE QUEUED
@@ -68,8 +63,6 @@ translation_unit:
   ms = annotated_seq(SEMI, module_member) EOF
   { { tu_members = ms } }
 
-(* ========== Element sequences ========== *)
-
 (* A sequence of [X] where each element but the last ends with the
    punctuation [P] or with an end of line. *)
 seq(P, X):
@@ -90,8 +83,6 @@ annotated_seq(P, X):
     xs = annotated_seq(P, X)
     { (pre, x, post) :: xs }
 
-(* ========== Annotations ========== *)
-
 annotation_pre:
   | { [] }
   | a = ANNOTATION_PRE rest = annotation_pre { a :: rest }
@@ -99,8 +90,6 @@ annotation_pre:
 annotation_post:
   | { [] }
   | a = ANNOTATION_POST rest = annotation_post { a :: rest }
-
-(* ========== Identifiers ========== *)
 
 (* Every keyword is reserved: [$] escapes one into an identifier, in the
    lexer. *)
@@ -114,8 +103,6 @@ qual_ident:
 
 qual_ident_node:
   q = qual_ident { node $startpos q }
-
-(* ========== Literals and Expressions ========== *)
 
 literal:
   | n = INT { (Int n : literal) }
@@ -151,27 +138,14 @@ struct_member_init:
   n = ident EQUALS e = expr_node
   { node $startpos ({ name = n; value = e } : struct_member) }
 
-(* ========== Type System ========== *)
-
 type_name_node:
   t = type_name { node $startpos t }
 
 type_name:
-  | p = PRIM_TYPE {
-      match p with
-      | "U8" -> Int U8 | "U16" -> Int U16
-      | "U32" -> Int U32 | "U64" -> Int U64
-      | "I8" -> Int I8 | "I16" -> Int I16
-      | "I32" -> Int I32 | "I64" -> Int I64
-      | "F32" -> Float F32 | "F64" -> Float F64
-      | "bool" -> Bool
-      | _ -> Int U32  (* fallback *)
-    }
+  | p = PRIM_TYPE { p }
   | STRING_KW { String None }
   | STRING_KW SIZE e = expr_node { String (Some e) }
   | q = qual_ident_node { Qual q }
-
-(* ========== Formal Parameters ========== *)
 
 param_kind:
   | { Value }
@@ -187,8 +161,6 @@ formal_params:
 formal_params_opt:
   | { [] }
   | ps = formal_params { ps }
-
-(* ========== Common Clauses ========== *)
 
 priority_clause: PRIORITY e = expr_node { e }
 opcode_clause: OPCODE e = expr_node { e }
@@ -207,13 +179,9 @@ queue_full_clause:
 
 array_size: LBRACKET n = expr_node RBRACKET { n }
 
-(* ========== Port Definitions ========== *)
-
 port_def:
   PORT n = ident ps = formal_params_opt ret = option(preceded(ARROW, type_name_node))
   { node $startpos (Def_port { name = n; params = ps; return = ret }) }
-
-(* ========== Port Instance Specifications ========== *)
 
 general_port_kind:
   | ASYNC INPUT { Async_input }
@@ -264,8 +232,8 @@ special_port_kind_no_conflict:
   | PRODUCT REQUEST { Product_request }
   | PRODUCT SEND { Product_send }
 
-(* Port instance special - inlined to avoid conflicts with option(special_input_kind) *)
-(* Without input kind prefix *)
+(* Each input kind has its own rule, to avoid conflicts with
+   option(special_input_kind). *)
 port_instance_special_no_prefix:
   k = special_port_kind PORT n = ident
   pri = option(priority_clause) qf = option(queue_full_clause)
@@ -277,7 +245,6 @@ port_instance_special_no_prefix:
       queue_full = qf;
     } }
 
-(* With ASYNC prefix - only for non-conflicting kinds *)
 port_instance_special_async:
   ASYNC k = special_port_kind_no_conflict PORT n = ident
   pri = option(priority_clause) qf = option(queue_full_clause)
@@ -289,7 +256,6 @@ port_instance_special_async:
       queue_full = qf;
     } }
 
-(* With SYNC prefix - only for non-conflicting kinds *)
 port_instance_special_sync:
   SYNC k = special_port_kind_no_conflict PORT n = ident
   pri = option(priority_clause) qf = option(queue_full_clause)
@@ -301,7 +267,6 @@ port_instance_special_sync:
       queue_full = qf;
     } }
 
-(* With GUARDED prefix - only for non-conflicting kinds *)
 port_instance_special_guarded:
   GUARDED k = special_port_kind_no_conflict PORT n = ident
   pri = option(priority_clause) qf = option(queue_full_clause)
@@ -320,7 +285,6 @@ spec_port_instance:
   | p = port_instance_special_sync { p }
   | p = port_instance_special_guarded { p }
 
-(* Internal port *)
 spec_internal_port:
   INTERNAL PORT n = ident ps = formal_params_opt
   pri = option(priority_clause) qf = option(queue_full_clause)
@@ -329,12 +293,9 @@ spec_internal_port:
       priority = pri;
       queue_full = qf } : spec_internal_port) }
 
-(* Port matching *)
 spec_port_matching:
   MATCH p1 = ident WITH p2 = ident
   { { port1 = p1; port2 = p2 } }
-
-(* ========== Parameter Specification ========== *)
 
 (* Commands are inlined in comp_member to avoid conflict with COMMAND RECV/RESP/REG ports *)
 
@@ -342,8 +303,6 @@ set_opcode_clause: SET OPCODE e = expr_node { e }
 save_opcode_clause: SAVE OPCODE e = expr_node { e }
 
 (* Parameters are inlined in comp_member to avoid conflict with PARAM GET/SET ports *)
-
-(* ========== Telemetry Specification ========== *)
 
 tlm_update:
   | UPDATE ALWAYS { Always }
@@ -374,8 +333,6 @@ spec_tlm_channel:
       low = lo;
       high = hi } }
 
-(* ========== Event Specification ========== *)
-
 event_severity:
   | SEVERITY FATAL { Fatal }
   | SEVERITY WARNING HIGH { Warning_high }
@@ -402,8 +359,6 @@ spec_event:
       format = fmt;
       throttle = thr } }
 
-(* ========== Data Product Specifications ========== *)
-
 default_priority_clause: DEFAULT PRIORITY e = expr_node { e }
 
 spec_container:
@@ -423,9 +378,6 @@ spec_record:
       array = arr;
       id = id } }
 
-(* ========== State Machine Definitions ========== *)
-
-(* Transition expression: actions and target *)
 transition_expr:
   acts = loption(do_expr) ENTER tgt = qual_ident_node
   { node $symbolstartpos { actions = acts; target = tgt } }
@@ -433,12 +385,11 @@ transition_expr:
 do_expr:
   DO LBRACE is = seq(COMMA, ident) RBRACE { is }
 
-(* Transition or do-action.
-   Both alternatives start with a do expression; we factor the prefix
-   to avoid an LR(1) conflict:
-     on S do { a } enter T   →  Transition (with actions)
-     on S do { a }           →  Do (internal transition)
-     on S enter T            →  Transition (no actions)   *)
+(* A transition and a do action can both start with a do expression, so the
+   prefix is factored to avoid an LR(1) conflict:
+     on S do { a } enter T   ->  Transition (with actions)
+     on S do { a }           ->  Do (internal transition)
+     on S enter T            ->  Transition (no actions)   *)
 transition_or_do:
   | ENTER tgt = qual_ident_node
     { (Transition (node $startpos { actions = []; target = tgt }) : transition_or_do) }
@@ -447,7 +398,6 @@ transition_or_do:
   | acts = do_expr
     { Do acts }
 
-(* State transition specification *)
 spec_state_transition:
   ON sig_ = ident grd = option(preceded(IF, ident)) act = transition_or_do
   { { signal = sig_; guard = grd; action = act } }
@@ -457,7 +407,6 @@ def_choice:
   ELSE e = transition_expr RBRACE
   { ({ name = n; guard = g; if_ = t; else_ = e } : def_choice) }
 
-(* State definition *)
 state_member:
   | c = def_choice { node $startpos (Def_choice c : state_member) }
   | s = def_state { node $startpos (Def_state s : state_member) }
@@ -471,7 +420,6 @@ def_state:
   STATE n = ident ms = loption(delimited(LBRACE, annotated_seq(SEMI, state_member), RBRACE))
   { ({ name = n; members = ms } : def_state) }
 
-(* State machine member *)
 state_machine_member:
   | ACTION n = ident t = option(preceded(COLON, type_name_node))
     { node $startpos (Def_action { name = n; type_ = t }) }
@@ -483,7 +431,6 @@ state_machine_member:
   | s = def_state { node $startpos (Def_state s) }
   | INITIAL t = transition_expr { node $startpos (Initial t) }
   | INCLUDE s = STRING { node $startpos (Include (node $startpos(s) s) : state_machine_member) }
-  (* Type definitions in state machines *)
   | d = dictionary(def_array) { let dictionary, a = d in node $startpos (Def_array { a with dictionary } : state_machine_member) }
   | d = dictionary(def_constant) { let dictionary, c = d in node $startpos (Def_constant { c with dictionary } : state_machine_member) }
   | d = dictionary(def_enum) { let dictionary, e = d in node $startpos (Def_enum { e with dictionary } : state_machine_member) }
@@ -491,12 +438,10 @@ state_machine_member:
   | TYPE n = ident { node $startpos (Def_abs_type { name = n } : state_machine_member) }
   | d = dictionary(def_alias_type) { let dictionary, t = d in node $startpos (Def_alias_type { t with dictionary } : state_machine_member) }
 
-(* State machine definition *)
 def_state_machine:
   STATE MACHINE n = ident body = option(delimited(LBRACE, annotated_seq(SEMI, state_machine_member), RBRACE))
   { ({ name = n; members = body } : def_state_machine) }
 
-(* State machine instance in component *)
 spec_state_machine_instance:
   STATE MACHINE INSTANCE n = ident COLON t = qual_ident_node
   pri = option(priority_clause) qf = option(queue_full_clause)
@@ -504,8 +449,6 @@ spec_state_machine_instance:
       machine = t;
       priority = pri;
       queue_full = qf } }
-
-(* ========== Type Definitions ========== *)
 
 (* A definition of a type or a constant, which [dictionary] may mark. The
    definition itself reads [dictionary = false]. *)
@@ -565,15 +508,12 @@ def_constant:
   CONSTANT n = ident EQUALS e = expr_node
   { { name = n; value = e; dictionary = false } }
 
-(* ========== Component Definition ========== *)
-
 component_kind:
   | PASSIVE { Passive }
   | ACTIVE { Active }
   | QUEUED { Queued }
 
 comp_member:
-  (* Port instances - general and special without input kind prefix *)
   | p = port_instance_general { node $startpos (Spec_port_instance p) }
   | p = port_instance_special_no_prefix { node $startpos (Spec_port_instance p) }
 
@@ -620,7 +560,6 @@ comp_member:
     { node $startpos (Spec_port_instance (Special { input_kind = Some Guarded;
         kind = Command_reg; name = n; priority = pri; queue_full = qf })) }
 
-  (* Special ports with SYNC/ASYNC/GUARDED prefix - non-conflicting kinds *)
   | p = port_instance_special_async { node $startpos (Spec_port_instance p) }
   | p = port_instance_special_sync { node $startpos (Spec_port_instance p) }
   | p = port_instance_special_guarded { node $startpos (Spec_port_instance p) }
@@ -661,8 +600,6 @@ def_component:
       name = n;
       members = ms } }
 
-(* ========== Interface Definition ========== *)
-
 intf_member:
   | p = spec_port_instance { node $startpos (Port_instance p) }
   | IMPORT i = qual_ident_node { node $startpos (Import i) }
@@ -670,8 +607,6 @@ intf_member:
 def_interface:
   INTERFACE n = ident LBRACE ms = annotated_seq(SEMI, intf_member) RBRACE
   { ({ name = n; members = ms } : def_interface) }
-
-(* ========== Component Instance Definition ========== *)
 
 spec_init:
   PHASE n = expr_node s = STRING
@@ -699,9 +634,7 @@ def_component_instance:
       cpu = cpu;
       init = inits } }
 
-(* ========== Topology Definition ========== *)
-
-(* Parse ident.ident... and split: all but last = component, last = port *)
+(* In [a.b.c], [a.b] is the component instance and [c] the port. *)
 port_instance_id:
   | ids = port_path { port_instance_id $startpos ~absolute:false ids }
   | DOT ids = port_path { port_instance_id $startpos ~absolute:true ids }
@@ -810,8 +743,6 @@ def_system:
   SYSTEM n = ident COLON t = qual_ident_node
   { { name = n; topology = t } }
 
-(* ========== Location Specifiers ========== *)
-
 loc_spec_kind:
   | COMPONENT { Component }
   | INSTANCE { Component_instance }
@@ -831,8 +762,6 @@ spec_loc:
   { { kind = k;
       name = n;
       path = node $startpos(s) s } }
-
-(* ========== Module Templates ========== *)
 
 template_param:
   | CONSTANT n = ident COLON t = type_name_node
@@ -856,8 +785,6 @@ template_args_opt:
 
 module_members:
   LBRACE ms = annotated_seq(SEMI, module_member) RBRACE { ms }
-
-(* ========== Module Definition ========== *)
 
 module_member:
   | MODULE n = ident ms = module_members

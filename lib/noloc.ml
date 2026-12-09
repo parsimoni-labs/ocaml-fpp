@@ -1,5 +1,3 @@
-(** Location erasure. *)
-
 open Ast
 
 module Map (L : sig

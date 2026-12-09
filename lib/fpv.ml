@@ -1,12 +1,5 @@
-(** FPP topology to F Prime Visual JSON.
-
-    Produces JSON files compatible with
-    {{:https://github.com/fprime-community/fprime-visual}fprime-visual}. *)
-
 module SSet = Set.Make (String)
 module J = Jsont.Json
-
-(* ── Helpers ─────────────────────────────────────────────────────── *)
 
 let index_of x xs =
   let rec go i = function
@@ -21,8 +14,6 @@ let connected_instances connections =
     (fun acc (c : Topology.connection) ->
       SSet.add c.from.instance (SSet.add c.to_.instance acc))
     SSet.empty connections
-
-(* ── Column layering via Kahn's algorithm ────────────────────────── *)
 
 let compute_layers names connections =
   let seen_edge = Hashtbl.create 64 in
@@ -64,16 +55,12 @@ let compute_layers names connections =
   done;
   layer
 
-(* ── JSON construction helpers ───────────────────────────────────── *)
-
 let jname s = J.name s
 let jmem k v = J.mem (jname k) v
 let jobject fields = J.object' fields
 let jarray items = J.list items
 let jstring s = J.string s
 let jint n = J.int n
-
-(* ── Port tracking ───────────────────────────────────────────────── *)
 
 (* A port number that FPP could not assign is shown as 0. *)
 let number (e : Topology.endpoint) = Option.value e.index ~default:0
@@ -102,8 +89,6 @@ let port_tables connections =
   in
   (in_order, out_order, numbers)
 
-(* ── Connection tuples ───────────────────────────────────────────── *)
-
 let build_connection_tuples connections inst_pos in_order out_order =
   List.map
     (fun (c : Topology.connection) ->
@@ -121,8 +106,6 @@ let build_connection_tuples connections inst_pos in_order out_order =
       ( (src_col, src_comp, src_pi, number c.from),
         (dst_col, dst_comp, dst_pi, number c.to_) ))
     connections
-
-(* ── JSON builders ───────────────────────────────────────────────── *)
 
 let build_columns_json columns in_order out_order numbers =
   let port_json ~out inst names =
@@ -167,8 +150,6 @@ let build_connections_json conn_tuples =
         ])
     conn_tuples
 
-(* ── Topology → FPV JSON ────────────────────────────────────────── *)
-
 let pp_json ppf (t : Topology.t) =
   let connections = Topology.connections t.env t.members in
   let connected = connected_instances connections in
@@ -176,7 +157,6 @@ let pp_json ppf (t : Topology.t) =
     List.filter (fun (n, _) -> SSet.mem n connected) (Topology.instances t)
   in
   let names = List.map fst instances in
-  (* Column assignments *)
   let layer_of = compute_layers names connections in
   let max_layer =
     List.fold_left
@@ -190,18 +170,15 @@ let pp_json ppf (t : Topology.t) =
       columns.(l) := !(columns.(l)) @ [ inst ])
     instances;
   let columns = Array.map (fun r -> !r) columns in
-  (* Instance positions *)
   let inst_pos = Hashtbl.create 16 in
   Array.iteri
     (fun ci col ->
       List.iteri (fun ii (n, _) -> Hashtbl.replace inst_pos n (ci, ii)) col)
     columns;
-  (* Port tables and connection tuples *)
   let in_order, out_order, numbers = port_tables connections in
   let conn_tuples =
     build_connection_tuples connections inst_pos in_order out_order
   in
-  (* Assemble JSON *)
   let column_json = build_columns_json columns in_order out_order numbers in
   let conn_json = build_connections_json conn_tuples in
   let json =

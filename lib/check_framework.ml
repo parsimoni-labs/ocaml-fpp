@@ -1,13 +1,5 @@
-(** F Prime framework definitions.
-
-    A type or constant definition whose qualified name is that of a framework
-    definition must follow the rule of that name, and each of its qualifiers
-    must be a module. This module is internal to the [fpp] library. *)
-
 open Check_env
 open Check_tu_env
-
-(* ── Rules ─────────────────────────────────────────────────────────── *)
 
 type type_rule = Enum | Integer_alias | Signed_alias | Unsigned_alias
 type constant_rule = Integer | Nonnegative | Positive | String_size
@@ -66,8 +58,6 @@ let constant_rules =
     ("Fw.DpCfg.CONTAINER_USER_DATA_SIZE", Positive);
   ]
 
-(* ── Type definitions ──────────────────────────────────────────────── *)
-
 (* The primitive integer type that [tn] stands for in [env] once aliases are
    followed, [`Other] if it stands for another type, [`Unknown] if it names
    nothing. *)
@@ -106,8 +96,6 @@ let check_type ~scope ~loc env name def rule =
   | Unsigned_alias ->
       alias "an alias of an unsigned integer type" (fun k -> not (signed k))
 
-(* ── Constant definitions ──────────────────────────────────────────── *)
-
 let constant_rule = function
   | Integer -> "an integer constant"
   | Nonnegative -> "a nonnegative integer constant"
@@ -133,8 +121,6 @@ let check_constant ~scope ~loc env name (c : Ast.def_constant) rule =
           "framework constant '%s' must have an integer type" name;
       ]
 
-(* ── Qualifiers ────────────────────────────────────────────────────── *)
-
 (* The error that the framework definition [name] at [loc] is inside [outer],
    the innermost scope around it that is not a module, if there is one. *)
 let check_qualifiers ~scope ~loc ~outer name =
@@ -147,8 +133,6 @@ let check_qualifiers ~scope ~loc ~outer name =
            a %s"
           name qualifier kind;
       ]
-
-(* ── Walk ──────────────────────────────────────────────────────────── *)
 
 let type_def : Ast.module_member -> _ = function
   | Ast.Def_abs_type t -> Some (t.name, Abstract_def)

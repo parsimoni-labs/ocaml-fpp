@@ -1,22 +1,6 @@
-(** State machine to Graphviz DOT rendering.
-
-    Produces DOT digraphs from FPP state machine definitions. Graphviz DOT gives
-    first-class edge labels, self-loop support, [subgraph cluster_*] containers,
-    and HTML table labels for structured state annotations.
-
-    Node IDs are quoted to preserve dot-separated paths (e.g. ["P.A"]). Edges
-    are collected during node emission and emitted at the top level. *)
-
-(* ── Helpers ──────────────────────────────────────────────────────── *)
-
 module SSet = Set.Make (String)
 
 let node_id prefix name = match prefix with "" -> name | p -> p ^ "." ^ name
-
-let raw_target (qi : Ast.qual_ident Ast.node) =
-  match qi.data with
-  | Ast.Unqualified id -> id.data
-  | Ast.Qualified _ | Ast.Absolute _ -> Ast.string_of_qual_ident qi.data
 
 let collect_ids members =
   let ids = ref SSet.empty in
@@ -67,11 +51,9 @@ let collect_composites members =
 let anchor id = id ^ ".__anchor__"
 
 let resolve_target ids ~prefix (qi : Ast.qual_ident Ast.node) =
-  let raw = raw_target qi in
+  let raw = Check_env.target_name qi in
   let local = node_id prefix raw in
   if SSet.mem local ids then local else raw
-
-(* ── DOT string escaping ─────────────────────────────────────────── *)
 
 let escape_dot s =
   let buf = Buffer.create (String.length s) in
@@ -96,8 +78,6 @@ let escape_html s =
     s;
   Buffer.contents buf
 
-(* ── Label formatting ─────────────────────────────────────────────── *)
-
 let actions_of_transition (tr : Ast.spec_state_transition) =
   match tr.action with
   | Ast.Transition te ->
@@ -107,8 +87,8 @@ let actions_of_transition (tr : Ast.spec_state_transition) =
 let actions_of_trans_expr (te : Ast.transition_expr) =
   List.map (fun (a : Ast.ident Ast.node) -> a.data) te.actions
 
-(** Build a unified HTML edge label. Components are omitted when empty. The
-    signal is bold; all parts appear on a single line: [<b>x</b> [ y ] / z]. *)
+(* Build a unified HTML edge label. Components are omitted when empty. The
+   signal is bold; all parts appear on a single line: [<b>x</b> [ y ] / z]. *)
 let edge_label signal guard actions =
   let parts =
     (match signal with "" -> [] | s -> [ "<b>" ^ escape_html s ^ "</b>" ])
@@ -122,21 +102,15 @@ let edge_label signal guard actions =
   in
   String.concat " " parts
 
-(* ── Edge accumulator ─────────────────────────────────────────────── *)
-
 type edge = { src : string; dst : string; label : string }
 
 let edges : edge list ref = ref []
 let add_edge src dst label = edges := { src; dst; label } :: !edges
 
-(* ── DOT indentation ──────────────────────────────────────────────── *)
-
 let indent ppf depth =
   for _ = 1 to depth do
     Fmt.pf ppf "  "
   done
-
-(* ── Preamble ─────────────────────────────────────────────────────── *)
 
 let pp_preamble ppf name =
   Fmt.pf ppf {|digraph "%s" {@.|} (escape_dot name);
@@ -148,8 +122,6 @@ let pp_preamble ppf name =
   node [fontname="Helvetica" fontsize=11];
   edge [fontname="Helvetica" fontsize=9 color="#5f6368" fontcolor="#1a1a2e"];
 |}
-
-(* ── Node emission ────────────────────────────────────────────────── *)
 
 let emit_initial ppf ~ind id =
   indent ppf ind;
@@ -190,7 +162,7 @@ let state_annotations (st : Ast.def_state) =
   in
   entry @ exit_
 
-(** Build an HTML table label for a state with entry/exit actions. *)
+(* Build an HTML table label for a state with entry/exit actions. *)
 let html_state_label name extras =
   let buf = Buffer.create 128 in
   let ppf = Fmt.with_buffer buf in
@@ -220,8 +192,6 @@ let emit_leaf ppf ~ind ~prefix (st : Ast.def_state) =
       {|"%s" [shape=box style="rounded,filled" fillcolor="#e8f0fe" color="#4285f4" fontcolor="#1a1a2e" label=%s];@.|}
       (escape_dot id) label
 
-(* ── Choice nodes ─────────────────────────────────────────────────── *)
-
 let emit_choice_node ppf ids ~ind ~prefix (c : Ast.def_choice) =
   let id = node_id prefix c.name.data in
   indent ppf ind;
@@ -234,8 +204,6 @@ let emit_choice_node ppf ids ~ind ~prefix (c : Ast.def_choice) =
   in
   edge "" (Some c.guard.data) c.if_;
   edge "else" None c.else_
-
-(* ── State nodes ──────────────────────────────────────────────────── *)
 
 let rec emit_composite ppf ids ~depth ~prefix (st : Ast.def_state) =
   let id = node_id prefix st.name.data in
@@ -301,8 +269,6 @@ and emit_state_node ppf ids ~depth ~prefix (st : Ast.def_state) =
           | Ast.Do _ -> add_edge id id (edge_label signal guard acts))
       | _ -> ())
     st.members
-
-(* ── Topology rendering ────────────────────────────────────────────── *)
 
 let pp_topo_preamble ppf name =
   Fmt.pf ppf {|digraph "%s" {@.|} (escape_dot name);
@@ -404,8 +370,6 @@ let pp_topology tu ppf (topo : Ast.def_topology) =
       add_connection_edges conns;
       emit_topology_edges ppf;
       Fmt.pf ppf "}@."
-
-(* ── Public API ────────────────────────────────────────────────────── *)
 
 (* The edges, at the top level: a labelled edge between two nodes goes
    through a node of its own, which holds the label. *)

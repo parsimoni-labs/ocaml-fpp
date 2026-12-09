@@ -1,12 +1,4 @@
-(** Shared types and utilities for translation-unit-level checks.
-
-    Provides the TU environment type, symbol resolution, expression evaluation,
-    and other helpers used across the TU check modules. This module is internal
-    to the [fpp] library. *)
-
 open Check_env
-
-(* ── Symbol kinds ──────────────────────────────────────────────────── *)
 
 type symbol_kind =
   | Type
@@ -29,8 +21,6 @@ let string_of_symbol_kind = function
   | State_machine -> "state machine"
   | Module -> "module"
   | Interface -> "interface"
-
-(* ── TU environment ────────────────────────────────────────────────── *)
 
 type symbol = { kind : symbol_kind; loc : Ast.loc; full_name : string }
 
@@ -74,9 +64,7 @@ let empty_tu_env =
     root = None;
   }
 
-(* ── Build TU environment ──────────────────────────────────────────── *)
-
-(** Merge the parts of each module, which can be opened several times. *)
+(* Merge the parts of each module, which can be opened several times. *)
 let rec merge_modules members =
   let parts = Hashtbl.create 16 in
   List.iter
@@ -102,8 +90,8 @@ let rec merge_modules members =
       | _ -> Some member)
     members
 
-(** [add_symbol ~path kind id env] is [env] where [id], defined in the module
-    [path], is also a symbol of kind [kind]. *)
+(* [add_symbol ~path kind id env] is [env] where [id], defined in the module
+   [path], is also a symbol of kind [kind]. *)
 let add_symbol ~path kind (id : Ast.ident Ast.node) env =
   let s = { kind; loc = id.loc; full_name = path ^ id.data } in
   let prev = Option.value ~default:[] (SMap.find_opt id.data env.symbols) in
@@ -158,7 +146,7 @@ let state_enum (sm : Ast.def_state_machine) : Ast.def_enum =
     dictionary = false;
   }
 
-(** [defs def members] is the definitions that [def] finds in [members]. *)
+(* [defs def members] is the definitions that [def] finds in [members]. *)
 let defs def members =
   List.filter_map
     (fun (pre, (n : _ Ast.node), post) ->
@@ -207,8 +195,8 @@ let overlay_env ~parent ~child =
     root = Some (root parent);
   }
 
-(** [add_scope name sub env] is [env] where [sub] is the scope [name]. A
-    component and a state machine can share a name, and then their scope. *)
+(* [add_scope name sub env] is [env] where [sub] is the scope [name]. A
+   component and a state machine can share a name, and then their scope. *)
 let add_scope name sub env =
   let scope = function
     | None -> Some sub
@@ -283,13 +271,11 @@ let enter_module env name =
   | Some child -> overlay_env ~parent:env ~child
   | None -> env
 
-(* ── Symbol resolution ─────────────────────────────────────────────── *)
-
-(** [find env field qi] looks [qi] up in the maps that [field] selects. The
-    first identifier is searched in all the enclosing modules, or only at the
-    top level if [qi] is absolute, and each other one only in the module before
-    it. Returns the definition, and the environment to resolve the names that it
-    uses. *)
+(* [find env field qi] looks [qi] up in the maps that [field] selects. The
+   first identifier is searched in all the enclosing modules, or only at the
+   top level if [qi] is absolute, and each other one only in the module before
+   it. Returns the definition, and the environment to resolve the names that it
+   uses. *)
 let find env field (qi : Ast.qual_ident) =
   let rec walk ~scope env = function
     | [] -> None
@@ -304,8 +290,8 @@ let find env field (qi : Ast.qual_ident) =
   let env = if Ast.is_absolute qi then root env else env in
   walk ~scope:env env (Ast.list_of_qual_ident qi)
 
-(** Whether a definition of one kind hides those of another kind in the
-    enclosing modules, because they share a name space. *)
+(* Whether a definition of one kind hides those of another kind in the
+   enclosing modules, because they share a name space. *)
 let hides kind other =
   match (kind, other) with
   | Module, _ -> true
@@ -316,9 +302,9 @@ let hides kind other =
 (* Whether [s] is in the name group of the kinds [want]. *)
 let visible ~want s = List.mem s.kind want || List.exists (hides s.kind) want
 
-(** [non_qualifier ~want env qi] is the innermost definition, in the name group
-    of [want], of the qualifier that starts [qi], if it has no members. [qi]
-    then names nothing. *)
+(* [non_qualifier ~want env qi] is the innermost definition, in the name group
+   of [want], of the qualifier that starts [qi], if it has no members. [qi]
+   then names nothing. *)
 let non_qualifier ~want env qi =
   match Ast.list_of_qual_ident qi with
   | (id : Ast.ident Ast.node) :: _ :: _ -> (
@@ -507,8 +493,6 @@ let check_type_name ~scope tu_env (tn : Ast.type_name Ast.node) =
   match tn.data with
   | Ast.Qual qi -> check_symbol_as_type ~scope tu_env qi
   | _ -> []
-
-(* ── Expression evaluation ─────────────────────────────────────────── *)
 
 type eval_result =
   | Int of int
@@ -921,7 +905,8 @@ and eval_constant ~scope tu_env (c : Ast.def_constant) =
     r)
 
 and eval_qual_or_dot ~scope tu_env inner field =
-  (* Try qualified constant resolution first (e.g. M.a) *)
+  (* [x.a] names the constant [a] of [x] first, then the constant [a] of the
+     enum [x], then the member [a] of the value [x]. *)
   let prefix = Ast.qual_ident_of_expr inner in
   let qual_result =
     Option.bind prefix (fun q ->
@@ -1133,9 +1118,6 @@ let check_struct_expr_dupes ~scope (e : Ast.expr Ast.node) =
       List.rev !diags
   | _ -> []
 
-(* ── Type helpers ──────────────────────────────────────────────────── *)
-
-(** Follow type aliases. *)
 let resolve_alias env (tn : Ast.type_name) =
   let rec go visited env (tn : Ast.type_name) =
     match tn with
@@ -1223,8 +1205,6 @@ let check_format ~scope env (fmt : string Ast.node) args =
           | Rational _, Ast.Float _ -> []
           | Rational _, _ -> [ err "%s is not a floating-point type" (name ()) ])
         (List.combine fields args)
-
-(* ── Component lookup ──────────────────────────────────────────────── *)
 
 let component env (qi : Ast.qual_ident Ast.node) =
   Option.map snd (find env (fun env -> env.components) qi.data)

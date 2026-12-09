@@ -1,13 +1,6 @@
-(** Redefinition detection for TU-level definitions.
-
-    Detects duplicate declarations at each scope level: modules, components,
-    enums, structs. This module is internal to the [fpp] library. *)
-
 open Check_env
 
-(* ── Scope-level duplicate checks ─────────────────────────────────── *)
-
-(** The name spaces of a definition. The same name can be defined once in each.
+(* The name spaces of a definition. The same name can be defined once in each.
 *)
 let definition = function
   | Ast.Def_abs_type t -> Some (t.name, [ `Type ])
@@ -44,8 +37,8 @@ let redefinition id = function
   | `Type | `Value | `Port | `Interface | `Instance | `System ->
       Fmt.str "redefinition of symbol '%s'" id
 
-(** Names that [definitions] puts twice in the same space, at the members that
-    define them. *)
+(* Names that [definitions] puts twice in the same space, at the members that
+   define them. *)
 let duplicates ~scope definitions members =
   let seen = Hashtbl.create 16 in
   List.concat_map
@@ -146,8 +139,6 @@ let component_definitions : Ast.component_member -> _ = function
 let check_component_member_redefs ~scope (comp : Ast.def_component) =
   duplicates ~scope component_definitions comp.members
 
-(* ── Recursive TU traversal ───────────────────────────────────────── *)
-
 (* As in fpp-check, the definitions of a scope come before those of its
    expansions, so a name that both define is redefined by the expansion. *)
 let rec check_redefinitions ~scope members =
@@ -177,7 +168,5 @@ let rec check_redefinitions ~scope members =
       members
   in
   self @ nested
-
-(* ── Entry point ───────────────────────────────────────────────────── *)
 
 let run ~scope members = check_redefinitions ~scope members

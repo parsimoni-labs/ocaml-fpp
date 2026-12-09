@@ -1,13 +1,4 @@
-(** Warning-level analyses for state machines.
-
-    These optional checks detect suspicious patterns that may indicate bugs but
-    are not necessarily errors: missing signal handlers, livelock cycles, unused
-    declarations, transition shadowing, and potential deadlocks. Each analysis
-    can be individually disabled via {!Check.skip}. *)
-
 open Check_env
-
-(* ── Signal coverage ────────────────────────────────────────────────── *)
 
 let missing_signal_warnings ~sm_name all_signals covered (st : Ast.def_state) =
   let missing = SSet.diff all_signals covered in
@@ -32,8 +23,6 @@ let signal_coverage ~sm_name env members =
       (walk_state ~inherited:SSet.empty)
       (collect_sm_states members)
 
-(* ── Liveness analysis ──────────────────────────────────────────────── *)
-
 let transition_signals (st : Ast.def_state) =
   List.filter_map
     (fun ann ->
@@ -42,8 +31,8 @@ let transition_signals (st : Ast.def_state) =
       | _ -> None)
     st.members
 
-(** Leaf states that a transition to [target], written inside state [scope], can
-    enter. Choices and initial transitions are followed. *)
+(* Leaf states that a transition to [target], written inside state [scope], can
+   enter. Choices and initial transitions are followed. *)
 let resolve_target names ~scope target =
   let rec go visited ~scope target =
     match target_node names ~scope target with
@@ -71,9 +60,9 @@ let resolve_target names ~scope target =
   in
   go SSet.empty ~scope target
 
-(** Build the transition graph of the leaf states, with qualified names. A state
-    has an edge for each of its transitions and of those that it inherits.
-    Returns the adjacency list and the location of each state. *)
+(* The transition graph of the leaf states, by qualified name, and the
+   location of each state. A state has an edge for each of its transitions and
+   of those that it inherits. *)
 let build_state_graph members =
   let names = sm_names members in
   let graph = ref SMap.empty in
@@ -116,7 +105,8 @@ let build_state_graph members =
     members;
   (!graph, !locs)
 
-(** Pop nodes from [stack] until [root] is reached, returning the SCC set. *)
+(* The strongly connected component of [root]: the nodes of [stack] down to
+   [root], which are popped. *)
 let pop_scc stack on_stack root =
   let scc = ref SSet.empty in
   let continue = ref true in
@@ -131,13 +121,11 @@ let pop_scc stack on_stack root =
   done;
   !scc
 
-(** Update [lowlinks] for [v] from successor [w]. *)
 let update_lowlink lowlinks v w =
   let lw = Hashtbl.find lowlinks w in
   let lv = Hashtbl.find lowlinks v in
   if lw < lv then Hashtbl.replace lowlinks v lw
 
-(** Process a single successor [w] of node [v] during Tarjan traversal. *)
 let process_successor indices lowlinks on_stack strongconnect v w =
   if not (Hashtbl.mem indices w) then (
     strongconnect w;
@@ -147,8 +135,7 @@ let process_successor indices lowlinks on_stack strongconnect v w =
     let lv = Hashtbl.find lowlinks v in
     if iw < lv then Hashtbl.replace lowlinks v iw
 
-(** Tarjan's SCC algorithm. Returns list of SCCs (each is a set of state names).
-*)
+(* The strongly connected components of [graph], by Tarjan's algorithm. *)
 let tarjan_scc graph =
   let index = ref 0 in
   let stack = ref [] in
@@ -176,8 +163,6 @@ let tarjan_scc graph =
     graph;
   !sccs
 
-(** Reverse a directed graph: for each edge [src -> dst], produce [dst -> src].
-*)
 let reverse_graph graph =
   SMap.fold
     (fun src succs acc ->
@@ -190,8 +175,8 @@ let reverse_graph graph =
         succs acc)
     graph SMap.empty
 
-(** Backward BFS from [seeds]: returns a hashtable of all nodes that can reach
-    any seed via the [rev_graph]. *)
+(* The nodes that reach one of [seeds] in the graph whose reverse is
+   [rev_graph]. *)
 let backward_reachable rev_graph seeds =
   let visited = Hashtbl.create 16 in
   let queue = Queue.create () in
@@ -214,8 +199,8 @@ let backward_reachable rev_graph seeds =
   done;
   visited
 
-(** Check liveness: warn about states trapped in cycles with no exit to a
-    terminal state. *)
+(* The states of a cycle from which no path reaches a state without
+   transitions. *)
 let liveness ~sm_name members =
   let graph, locs = build_state_graph members in
   if SMap.cardinal graph <= 1 then []
@@ -235,19 +220,12 @@ let liveness ~sm_name members =
         else
           let states = SSet.elements scc in
           let repr = List.hd states in
-          let loc =
-            match SMap.find_opt repr locs with
-            | Some l -> l
-            | None -> Ast.dummy_loc
-          in
           [
-            warning ~sm_name loc
+            warning ~sm_name (SMap.find repr locs)
               (Fmt.str "states {%s} form a cycle with no exit"
                  (String.concat ", " (List.map (fun s -> "'" ^ s ^ "'") states)));
           ])
       sccs
-
-(* ── Unused declarations ────────────────────────────────────────────── *)
 
 (* The names of each namespace that are referenced. *)
 type used = {
@@ -286,8 +264,6 @@ let rec use_state used (st : Ast.def_state) =
       | _ -> ())
     st.members
 
-(** Collect all action/guard/signal names actually referenced in transitions,
-    choices, entry/exit actions, and initial transitions. *)
 let collect_used_names members =
   let used =
     {
@@ -319,11 +295,7 @@ let unused_declarations ~sm_name (env : env) members =
   @ check_unused "guard" used.guards env.guards
   @ check_unused "signal" used.signals env.signals
 
-(* ── Transition shadowing ───────────────────────────────────────────── *)
-
-(** Warn when a child state handles a signal that an ancestor already handles.
-    The child's handler shadows the parent's -- this may be intentional
-    (override) or accidental. *)
+(* The states that handle a signal that an ancestor handles. *)
 let transition_shadowing ~sm_name members =
   let rec walk_state ~parent_signals (st : Ast.def_state) =
     let my_signals = state_direct_signals st in
@@ -352,12 +324,8 @@ let transition_shadowing ~sm_name members =
     (walk_state ~parent_signals:SSet.empty)
     (collect_sm_states members)
 
-(* ── Sink state / deadlock detection ────────────────────────────────── *)
-
-(** Warn about leaf states that have no outgoing transitions (direct or
-    inherited from ancestors) when the state machine has signals defined. A
-    state with no transitions and no ancestor handlers can never react to any
-    event -- it is a potential deadlock. *)
+(* The leaf states that neither they nor their ancestors give a transition,
+   in a state machine with signals: they react to no signal. *)
 let deadlock_states ~sm_name (env : env) members =
   if SMap.is_empty env.signals then []
   else

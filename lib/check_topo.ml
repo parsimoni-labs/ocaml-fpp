@@ -1,13 +1,5 @@
-(** Component instance and topology validation.
-
-    Validates component instances (property requirements by component kind),
-    instance ID conflicts, and topology members (imports, connection patterns,
-    instance references). This module is internal to the [fpp] library. *)
-
 open Check_env
 open Check_tu_env
-
-(* ── Component instance property helpers ──────────────────────────── *)
 
 let check_inst_requires ~scope ~loc (i : Ast.def_component_instance) kind_str
     field field_name =
@@ -67,8 +59,6 @@ let check_base_id ~scope tu_env (i : Ast.def_component_instance) =
   in
   base_diags @ range_diags
 
-(* ── Init phase helpers ────────────────────────────────────────────── *)
-
 let check_duplicate_init_phases ~scope tu_env init_specs =
   let seen = Hashtbl.create 4 in
   List.concat_map
@@ -116,8 +106,6 @@ let check_init_phase_validity ~scope tu_env init_specs =
       nonneg @ undef)
     init_specs
 
-(* ── Component instance checks ─────────────────────────────────────── *)
-
 let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)
     =
   let comp_diags =
@@ -134,8 +122,6 @@ let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)
   let phase_nonneg = check_init_phase_validity ~scope tu_env i.init in
   comp_diags @ check_base_id ~scope tu_env i @ phase_diags @ phase_nonneg
 
-(* ── Instance ID conflict checks ───────────────────────────────────── *)
-
 (* The largest identifier of the component of [i], relative to its base. *)
 let instance_max_id ~scope tu_env (i : Ast.def_component_instance) =
   match find tu_env (fun env -> env.components) i.component.data with
@@ -147,10 +133,10 @@ let instance_max_id ~scope tu_env (i : Ast.def_component_instance) =
       in
       Check_comp.max_id eval comp.members
 
-(** [id_range_conflicts ~scope prev (i, bi, max_i)] is an error for each
-    instance of [prev] whose ID range contains the base ID [bi] of [i] or, when
-    there is none, whose base ID is in the ID range of [i], from [bi] to
-    [bi + max_i]. *)
+(* [id_range_conflicts ~scope prev (i, bi, max_i)] is an error for each
+   instance of [prev] whose ID range contains the base ID [bi] of [i] or, when
+   there is none, whose base ID is in the ID range of [i], from [bi] to
+   [bi + max_i]. *)
 let id_range_conflicts ~scope prev ((i : Ast.def_component_instance), bi, max_i)
     =
   let in_range b = function
@@ -210,8 +196,6 @@ let check_instance_id_conflicts ~scope tu_env members =
           diags
       | None -> [])
     instances
-
-(* ── Topology checks ──────────────────────────────────────────────── *)
 
 (* A topology may contain a topology, but not a deployment topology. *)
 let check_not_deployment ~scope ~loc tu_env (qi : Ast.qual_ident Ast.node) =
@@ -313,15 +297,13 @@ let check_duplicate_topo_imports ~scope members =
       | _ -> [])
     members
 
-(* ── Connection pattern port validation ────────────────────────────── *)
-
 let resolve_instance_comp tu_env name =
   match SMap.find_opt name tu_env.instances with
   | Some i -> component tu_env i.component
   | None -> None
 
-(** [count_ports_of_type ?dir comp t] is the number of general ports of [comp]
-    of type [t], in direction [dir] if given. *)
+(* [count_ports_of_type ?dir comp t] is the number of general ports of [comp]
+   of type [t], in direction [dir] if given. *)
 let count_ports_of_type ?dir (comp : Ast.def_component) port_type_name =
   let dir_ok (g : Ast.port_instance_general) =
     match (dir, g.kind) with
@@ -465,8 +447,6 @@ let check_connection_patterns ~scope tu_env members =
             p.pattern_targets
       | _ -> [])
     members
-
-(* ── Direct connection validation ─────────────────────────────────── *)
 
 let component_port (comp : Ast.def_component) port_name =
   List.find_map
@@ -849,8 +829,6 @@ let check_direct_connections ~scope tu_env members =
       | _ -> [])
     members
 
-(* ── Topology instance collection ─────────────────────────────────── *)
-
 let collect_topo_instances members =
   let tbl = Hashtbl.create 8 in
   List.iter
@@ -906,8 +884,6 @@ let check_topology_port_kinds ~scope tu_env members =
           | _ -> [])
       | _ -> [])
     members
-
-(* ── Telemetry packet validation ──────────────────────────────────── *)
 
 let check_duplicate_packet_set_names ~scope members =
   let seen = Hashtbl.create 4 in
@@ -1164,12 +1140,11 @@ let check_tlm_packet_sets ~scope ~deployment tu_env topo_instances members =
             check_tlm_packet_set ~scope ~loc:n.loc tu_env topo_instances ps
         | _ -> [])
       members
-(* ── Unconnected port detection ─────────────────────────────────────── *)
 
-(** As fpp-check [-u]: the ports with a direction of the instances
-    [topo_instances] of a topology that no connection of [members], direct or
-    from a pattern, goes from or to, by their qualified names, with the location
-    of their instance. *)
+(* As fpp-check [-u]: the ports with a direction of the instances
+   [topo_instances] of a topology that no connection of [members], direct or
+   from a pattern, goes from or to, by their qualified names, with the location
+   of their instance. *)
 let unconnected_ports tu_env topo_instances members =
   let connected = Hashtbl.create 32 in
   List.iter
@@ -1199,8 +1174,6 @@ let check_unconnected_ports ~scope tu_env topo_instances members =
     (fun (port, loc) ->
       warningf ~sm_name:scope loc "port '%s' is not connected" port)
     (unconnected_ports tu_env topo_instances members)
-
-(* ── Synchronous cycle detection ──────────────────────────────────── *)
 
 let build_sync_graph tu_env members =
   let adj = Hashtbl.create 16 in
@@ -1282,8 +1255,6 @@ let check_sync_cycles ~scope tu_env topo_instances members =
       in
       warning ~sm_name:scope loc ("synchronous port cycle: " ^ cycle_str))
     cycles
-
-(* ── Implemented interfaces ─────────────────────────────────────────── *)
 
 (* What an interface fixes of a port instance: its kind, type and size. *)
 type signature =
@@ -1403,10 +1374,8 @@ let check_instance_arg ctx tu_env ~scope ~name ~interface instance =
             name port problem)
         (unimplemented tu_env interface ports)
 
-(* ── Topology orchestrator ─────────────────────────────────────────── *)
-
-(** Run a check on all the members of a topology, without what it already says
-    on one of the parts. *)
+(* Run a check on all the members of a topology, without what it already says
+   on one of the parts. *)
 let whole_topology (x : Topology.t) check =
   let run (x : Topology.t) =
     check x.env (collect_topo_instances x.members) x.members
@@ -1454,8 +1423,6 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
   in
   core @ unc @ sync
 
-(* ── Systems ───────────────────────────────────────────────────────── *)
-
 (* A model has at most one system definition. *)
 let check_one_system ~scope members =
   let rec systems members =
@@ -1478,8 +1445,6 @@ let check_one_system ~scope members =
              defined at %a)"
             name Ast.pp_loc first)
         rest
-
-(* ── Entry point ───────────────────────────────────────────────────── *)
 
 (* [check] of each definition of [members] and of their modules, with the
    scope and the path of its module. *)
