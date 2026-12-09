@@ -346,9 +346,34 @@ let test_duplicate_params () =
 expand T(constant 1, constant 2, constant 3)
 |})
 
+(* As fpp-check, a constant argument is evaluated once, whether its parameter
+   is used once, twice or not at all, and converts to an abstract type only if
+   it has that type. *)
+let test_unused_argument () =
+  let check name want body =
+    Alcotest.(check (list string))
+      name want
+      (Fmt.kstr error_lines
+         "type T\n\
+          module template M(constant c: U32, constant t: T) { %s }\n\
+          expand M(constant 1/0, constant 0)"
+         body)
+  in
+  let errors =
+    [
+      "3:21: division by zero in constant";
+      "3:33: invalid argument for template parameter 't': cannot convert \
+       Integer to T";
+    ]
+  in
+  check "unused" errors "";
+  check "used once" errors "constant d = c";
+  check "used twice" errors "constant d = c; constant e = c"
+
 let suite =
   ( "expand",
     [
+      Alcotest.test_case "unused argument" `Quick test_unused_argument;
       Alcotest.test_case "duplicate parameters" `Quick test_duplicate_params;
       Alcotest.test_case "constant parameter" `Quick test_constant_param;
       Alcotest.test_case "use before expand" `Quick test_use_before_expand;
