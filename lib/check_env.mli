@@ -68,6 +68,10 @@ val repeats : ('a -> 'k list) -> 'a list -> ('a * 'k * 'a) list
     has and the first element of [xs] that has [k]. An element that repeats a
     key gives none of its keys to the elements after it. *)
 
+val distinct : ('a -> 'k list) -> 'a list -> 'a list
+(** [distinct keys xs] is each element of [xs] that {!repeats} does not give, in
+    order. *)
+
 val duplicate :
   scope:scope -> previous:string -> Ast.loc -> string -> Ast.loc -> diagnostic
 (** [duplicate ~scope ~previous loc msg first] is the error [msg] at [loc] about
@@ -86,6 +90,27 @@ val duplicates :
 val redefinition : scope:scope -> Ast.loc -> string -> Ast.loc -> diagnostic
 (** [redefinition ~scope loc name first] is the error at [loc] that the symbol
     [name], defined at [first], is defined again. *)
+
+(** {1:cycles Cycles} *)
+
+type 'a cycles = {
+  closed : 'a list list;
+      (** Each cycle that an edge back to a node on the path of the search
+          closes, from that node, in the order the search closes them. *)
+  returns : 'a list;
+      (** The first node of each of {!field-closed}, each once, in the order the
+          search first returns to it. *)
+  components : 'a list list;
+      (** The strongly connected components, a component before those that it
+          reaches. *)
+}
+(** The type for the cycles of a graph of nodes of type ['a]. *)
+
+val cycles : succs:('a -> 'a list) -> 'a list -> 'a cycles
+(** [cycles ~succs roots] is the cycles of the graph whose edges go from each
+    node [v] to each of [succs v], searched depth first from each of [roots] in
+    turn and from each successor in order. The nodes are compared structurally.
+*)
 
 (** {1:levels Severity levels} *)
 

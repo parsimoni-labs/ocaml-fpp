@@ -110,25 +110,15 @@ let build_dep_graph env members =
    definitions that the visit reaches. *)
 let check_cycles ~scope env members =
   let graph, order = build_dep_graph env members in
-  let visited = Hashtbl.create 32 in
-  let in_stack = Hashtbl.create 32 in
-  let diags = ref [] in
-  (* [dfs] only visits the definitions of [graph]. *)
-  let rec dfs ((_, name) as node) =
-    let loc, deps = Hashtbl.find graph node in
-    if Hashtbl.mem in_stack node then
-      diags :=
-        error ~scope loc
-          (Fmt.str "definition '%s' is part of a dependency cycle" name)
-        :: !diags
-    else if not (Hashtbl.mem visited node) then (
-      Hashtbl.replace visited node true;
-      Hashtbl.replace in_stack node true;
-      List.iter (fun dep -> if Hashtbl.mem graph dep then dfs dep) deps;
-      Hashtbl.remove in_stack node)
+  let succs node =
+    List.filter (Hashtbl.mem graph) (snd (Hashtbl.find graph node))
   in
-  List.iter dfs order;
-  List.rev !diags
+  List.map
+    (fun ((_, name) as node) ->
+      errorf ~scope
+        (fst (Hashtbl.find graph node))
+        "definition '%s' is part of a dependency cycle" name)
+    (cycles ~succs order).returns
 
 let run ~scope tu_env members =
   let sym_kinds = in_scopes check_symbol_kinds ~scope tu_env members in

@@ -194,33 +194,34 @@ let unreachable ~sm names =
 (* The choices are visited in source order, and a cycle is reported once, at
    the first of its choices that the visit reaches. *)
 let choice_cycles ~sm names =
-  let visited = Hashtbl.create 16 in
-  let in_stack = Hashtbl.create 16 in
-  let diags = ref [] in
-  let reported = Hashtbl.create 4 in
-  let rec dfs q (c : Ast.def_choice Ast.node) =
-    if Hashtbl.mem in_stack q then (
-      if not (Hashtbl.mem reported q) then
-        diags :=
-          error ~scope:sm c.loc
-            (Fmt.str "choice '%s' is part of a cycle" c.data.name.data)
-          :: !diags;
-      Hashtbl.replace reported q ())
-    else if not (Hashtbl.mem visited q) then (
-      Hashtbl.replace visited q true;
-      Hashtbl.replace in_stack q true;
-      List.iter
-        (fun (te : Ast.transition_expr Ast.node) ->
-          match target_node names ~scope:(scope_of q) te.data.target with
-          | Some (q, Choice c) -> dfs q c
-          | _ -> ())
-        (choice_transitions c.data);
-      Hashtbl.remove in_stack q)
+  let choice q =
+    match find names q with Some (Choice c) -> Some c | _ -> None
   in
-  List.iter
-    (function q, Check_env.Choice c -> dfs q c | _, Check_env.State _ -> ())
-    (nodes names);
-  List.rev !diags
+  let succs q =
+    match choice q with
+    | None -> []
+    | Some c ->
+        List.filter_map
+          (fun (te : Ast.transition_expr Ast.node) ->
+            match target_node names ~scope:(scope_of q) te.data.target with
+            | Some (q, Choice _) -> Some q
+            | _ -> None)
+          (choice_transitions c.data)
+  in
+  let roots =
+    List.filter_map
+      (function
+        | q, Check_env.Choice _ -> Some q | _, Check_env.State _ -> None)
+      (nodes names)
+  in
+  List.filter_map
+    (fun q ->
+      Option.map
+        (fun (c : Ast.def_choice Ast.node) ->
+          errorf ~scope:sm c.loc "choice '%s' is part of a cycle"
+            c.data.name.data)
+        (choice q))
+    (cycles ~succs roots).returns
 
 (* Spec: the initial transition of a state machine or a state, and each choice
    that it reaches, targets a member of that state machine or state. *)

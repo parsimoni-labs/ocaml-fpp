@@ -28,20 +28,30 @@ let errorf ~scope loc fmt = Fmt.kstr (error ~scope loc) fmt
 let warning ~scope loc msg = { severity = `Warning; loc; scope; msg }
 let warningf ~scope loc fmt = Fmt.kstr (warning ~scope loc) fmt
 
-let repeats keys xs =
+(* Each element of [xs], [Ok] if it repeats no key of one before it, and
+   [Error] with the key it repeats and the first element with that key. *)
+let firsts_and_repeats keys xs =
   let firsts = Hashtbl.create 16 in
-  List.filter_map
+  List.map
     (fun x ->
       let ks = keys x in
       let first k =
         Option.map (fun y -> (x, k, y)) (Hashtbl.find_opt firsts k)
       in
       match List.find_map first ks with
-      | Some _ as repeat -> repeat
+      | Some repeat -> Error repeat
       | None ->
           List.iter (fun k -> Hashtbl.replace firsts k x) ks;
-          None)
+          Ok x)
     xs
+
+let repeats keys xs =
+  List.filter_map
+    (function Ok _ -> None | Error r -> Some r)
+    (firsts_and_repeats keys xs)
+
+let distinct keys xs =
+  List.filter_map Result.to_option (firsts_and_repeats keys xs)
 
 let duplicate ~scope ~previous loc msg first =
   errorf ~scope loc "%s (previous %s at %a)" msg previous Ast.pp_loc first
@@ -56,6 +66,63 @@ let redefinition ~scope loc name first =
   duplicate ~scope ~previous:"definition" loc
     (Fmt.str "redefinition of symbol '%s'" name)
     first
+
+type 'a cycles = {
+  closed : 'a list list;
+  returns : 'a list;
+  components : 'a list list;
+}
+
+(* The nodes of [path], the path of the search innermost first, from its end
+   back to [w], which closes a cycle. *)
+let cycle_to w path =
+  let rec take = function
+    | [] -> []
+    | v :: rest -> if v = w then [ v ] else v :: take rest
+  in
+  List.rev (take path)
+
+(* Tarjan's search of strongly connected components, which also finds the
+   edges back to a node on the path of the search. *)
+let cycles ~succs roots =
+  let index = Hashtbl.create 16 and low = Hashtbl.create 16 in
+  let on_stack = Hashtbl.create 16 and on_path = Hashtbl.create 16 in
+  let stack = ref [] and path = ref [] in
+  let closed = ref [] and components = ref [] in
+  let lower v n = if n < Hashtbl.find low v then Hashtbl.replace low v n in
+  let rec pop v =
+    match !stack with
+    | [] -> []
+    | w :: rest ->
+        stack := rest;
+        Hashtbl.remove on_stack w;
+        if w = v then [ w ] else w :: pop v
+  in
+  let rec visit v =
+    let i = Hashtbl.length index in
+    Hashtbl.replace index v i;
+    Hashtbl.replace low v i;
+    stack := v :: !stack;
+    Hashtbl.replace on_stack v ();
+    path := v :: !path;
+    Hashtbl.replace on_path v ();
+    List.iter
+      (fun w ->
+        if not (Hashtbl.mem index w) then (
+          visit w;
+          lower v (Hashtbl.find low w))
+        else if Hashtbl.mem on_stack w then (
+          lower v (Hashtbl.find index w);
+          if Hashtbl.mem on_path w then closed := cycle_to w !path :: !closed))
+      (succs v);
+    path := List.tl !path;
+    Hashtbl.remove on_path v;
+    if Hashtbl.find low v = i then components := pop v :: !components
+  in
+  List.iter (fun v -> if not (Hashtbl.mem index v) then visit v) roots;
+  let closed = List.rev !closed in
+  let returns = List.map List.hd (distinct (fun c -> [ List.hd c ]) closed) in
+  { closed; returns; components = !components }
 
 type level = Off | Warning | Error
 

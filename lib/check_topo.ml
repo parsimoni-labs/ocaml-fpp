@@ -793,16 +793,11 @@ let check_unconnected_ports ~scope (x : Topology.t) =
     (fun (port, loc) -> warningf ~scope loc "port '%s' is not connected" port)
     (unconnected_ports x)
 
-(* The edges of the synchronous inputs that the connections of [x], direct or
-   from a pattern, go to, between the instances [topo_instances]: a connection
-   to another instance is an error. *)
-let build_sync_graph (x : Topology.t) topo_instances =
-  let adj = Hashtbl.create 16 in
-  let add_edge from_inst to_inst =
-    let prev = Option.value ~default:[] (Hashtbl.find_opt adj from_inst) in
-    if not (List.mem to_inst prev) then
-      Hashtbl.replace adj from_inst (to_inst :: prev)
-  in
+(* The instances that the connections of [x], direct or from a pattern, go to
+   from each instance of [topo_instances] through a synchronous input, in the
+   order of the connections: a connection to another instance is an error. *)
+let sync_graph (x : Topology.t) topo_instances =
+  let edges = Hashtbl.create 16 in
   let member i = Hashtbl.mem topo_instances i in
   List.iter
     (fun (c : Topology.connection) ->
@@ -810,55 +805,25 @@ let build_sync_graph (x : Topology.t) topo_instances =
       | Some comp when member c.from.instance && member c.to_.instance -> (
           match component_port comp c.to_.port with
           | Some g when g.kind = Sync_input ->
-              add_edge c.from.instance c.to_.instance
+              Hashtbl.add edges c.from.instance c.to_.instance
           | _ -> ())
       | _ -> ())
     (Topology.connections x);
-  adj
+  fun inst -> distinct (fun i -> [ i ]) (List.rev (Hashtbl.find_all edges inst))
 
-let detect_cycles adj topo_instances =
-  let white = 0 and grey = 1 and black = 2 in
-  let colour = Hashtbl.create 16 in
-  let cycles = ref [] in
-  let path = ref [] in
-  let rec dfs node =
-    Hashtbl.replace colour node grey;
-    path := node :: !path;
-    let neighbours = Option.value ~default:[] (Hashtbl.find_opt adj node) in
-    List.iter
-      (fun next ->
-        match Option.value ~default:white (Hashtbl.find_opt colour next) with
-        | c when c = grey ->
-            let cycle =
-              let rec take = function
-                | [] -> []
-                | x :: rest -> if x = next then [ x ] else x :: take rest
-              in
-              take !path
-            in
-            cycles := List.rev cycle :: !cycles
-        | c when c = white -> dfs next
-        | _ -> ())
-      neighbours;
-    path := List.tl !path;
-    Hashtbl.replace colour node black
-  in
-  Hashtbl.iter
-    (fun inst _ ->
-      if Option.value ~default:white (Hashtbl.find_opt colour inst) = white then
-        dfs inst)
-    topo_instances;
-  !cycles
-
+(* The cycles are searched from the instances in the order [x] declares
+   them, each reported at the declaration of its first instance. *)
 let check_sync_cycles ~scope (x : Topology.t) topo_instances =
-  let adj = build_sync_graph x topo_instances in
-  let cycles = detect_cycles adj topo_instances in
+  let succs = sync_graph x topo_instances in
+  let roots = List.map fst (Topology.instance_names x.members) in
   List.map
     (fun cycle ->
-      let cycle_str = String.concat " -> " cycle ^ " -> " ^ List.hd cycle in
-      let loc = Hashtbl.find topo_instances (List.hd cycle) in
-      warning ~scope loc ("synchronous port cycle: " ^ cycle_str))
-    cycles
+      let first = List.hd cycle in
+      warningf ~scope
+        (Hashtbl.find topo_instances first)
+        "synchronous port cycle: %s"
+        (String.concat " -> " (cycle @ [ first ])))
+    (cycles ~succs roots).closed
 
 (* What an interface fixes of a port instance: its kind, type and size. *)
 type signature =
