@@ -66,12 +66,16 @@ val topology_name : topology -> string
 
 val topology_errors : topologies -> Check.diagnostic list
 (** [topology_errors t] is why {!pp_parameters} cannot generate OCaml for [t],
-    which FPP accepts: each parameter bound to the same name as one before it,
-    or as an instance or a group binding of a topology of [t]. The parameters
-    bound to terms are those of the topologies of [t] that are not optional and
-    that no override or init spec sets, once each. A parameter is bound to its
-    own name in snake case, or to the names of its instance and its own, joined
-    by [_], where another of them has a name that is spelt the same in OCaml. *)
+    which FPP accepts: each instance of the topologies of [t] whose variable is
+    spelt as that of one before it, then each value that they bind to the same
+    name as one before it, or as an instance or a group binding of a topology of
+    [t]. An instance is named after its own name, or after its full name, its
+    parts joined by [_], where another instance has an own name that is spelt
+    the same in OCaml. The values bound are the terms of the parameters that are
+    not optional and that no override or init spec sets, and the arguments that
+    Runtime instances give, once each. A value is bound to its own name in snake
+    case, or to the names of its instance and its own, joined by [_], where
+    another of them has a name that is spelt the same in OCaml. *)
 
 val pp_parameters : topologies Fmt.t
 (** [pp_parameters] formats the terms that the parameters of the topologies are

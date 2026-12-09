@@ -2,14 +2,18 @@ open Gen_ml_names
 
 let pf = Fmt.pf
 
-type instance = { name : string; def : Topology.instance_def }
-(* An instance of the expanded topology, by full name. *)
+type instance = {
+  name : string;
+      (** Its OCaml name: its own name, or its full name with [_] between its
+          parts where another instance has an own name spelt the same. *)
+  full : string;  (** Its full name. *)
+  def : Topology.instance_def;
+}
+(* An instance of the expanded topology. *)
 
-(* The OCaml name of the instance [full]: its full name, with [__] between its
-   modules. *)
-let ocaml_name full = String.concat "__" (String.split_on_char '.' full)
-let module_name full = constructor_name (ocaml_name full)
-let var_name full = sanitize_ident (ocaml_name full)
+(* The module and the variable of the instance of OCaml name [name]. *)
+let module_name name = constructor_name name
+let var_name name = sanitize_ident name
 
 (* The value [v] of the first pre-annotation [@ ocaml.key v] of [pre]. *)
 let annotation key (pre : string list) =
@@ -70,11 +74,12 @@ let override_code ~type_env env (tn : Ast.type_name) (e : Ast.expr Ast.node) =
           | _ -> code)
       | Some code, _, _ -> code)
 
-(* The instances of the expanded topology [members], by full name, each with
-   its parameter overrides [instance i(p = v)]. *)
-let instance_annotations members =
+(* The instances of the expanded topology [members], by the OCaml name that
+   [ocaml] gives their full name, each with its parameter overrides
+   [instance i(p = v)]. *)
+let instance_annotations ~ocaml members =
   List.map
-    (fun (name, (ci : Ast.spec_comp_instance)) -> (name, ci.params))
+    (fun (full, (ci : Ast.spec_comp_instance)) -> (ocaml full, ci.params))
     (Topology.instance_names members)
 
 (* The overrides [instance inst_name(p = v)] of [inst_annots], from the
@@ -108,13 +113,6 @@ let ports (comp : Ast.def_component) =
       | Ast.Spec_port_instance p -> Some (pre, Topology.general p)
       | _ -> None)
     comp.members
-
-(* Whether a port on a Runtime component is annotated [@ ocaml.optional]. *)
-let is_optional_runtime_port (comp : Ast.def_component) port_name =
-  List.exists
-    (fun (pre, (p : Ast.port_instance_general)) ->
-      snake_of_camel p.name.data = port_name && has_annotation "optional" pre)
-    (ports comp)
 
 (* The constructor port of [comp]: its first sync or async input port. *)
 let constructor_port (comp : Ast.def_component) =
@@ -162,19 +160,23 @@ let init_spec_overrides (d : Topology.instance_def) =
     d.inst.init;
   tbl
 
-(* The labelled arguments that Runtime instances give [inst_name]: the port of
-   each connection from a Runtime instance to [inst_name], with whether it is
-   optional. *)
+(* The labelled arguments that Runtime instances give [inst_name]: for each
+   connection from a Runtime instance to [inst_name], the instance and its port,
+   with whether the port is annotated [@ ocaml.optional]. *)
 let runtime_labelled_args inst_name sorted connections =
   List.filter_map
     (fun (c : Topology.connection) ->
-      if c.to_.instance = inst_name then
+      if c.to_.instance <> inst_name then None
+      else
         match List.find_opt (fun i -> i.name = c.from.instance) sorted with
         | Some i when is_runtime_component i.def.comp ->
-            let port = snake_of_camel c.from.port in
-            Some (port, is_optional_runtime_port i.def.comp port)
-        | _ -> None
-      else None)
+            List.find_map
+              (fun (pre, (p : Ast.port_instance_general)) ->
+                if p.name.data = c.from.port then
+                  Some (i, p.name, has_annotation "optional" pre)
+                else None)
+              (ports i.def.comp)
+        | _ -> None)
     connections
 
 (* Collect the names of instances that [inst_name] connects to. *)
@@ -566,29 +568,18 @@ let setting_code ~type_env (d : Topology.instance_def) (p : Ast.spec_param) =
   | Override v -> override_code ~type_env d.comp_env p.type_.data v
   | Code c -> c
 
-(* Resolve the source instance variable for a runtime labelled argument
-   targeting [inst_name]. Returns the sanitized instance name of the Runtime
-   instance providing the argument. *)
-let resolve_runtime_arg_source inst_name arg connections =
-  List.find_map
-    (fun (c : Topology.connection) ->
-      if c.to_.instance = inst_name && snake_of_camel c.from.port = arg then
-        Some (var_name c.from.instance)
-      else None)
-    connections
+(* The binding of a value whose OCaml name is [parts]. *)
+let param_binding parts = sanitize_ident (String.concat "_" parts)
 
-(* Emit runtime labelled arguments on a connect call. Required arguments are
-   emitted as [~arg:(inst__arg ())], referencing the Cmdliner-registered term.
-   Optional arguments are omitted entirely, letting the callee use its default
-   value. *)
-let pp_runtime_labelled_args ppf inst_name args connections =
+(* Emit the labelled arguments [args] that Runtime instances give a connect
+   call: those that are not optional, each the value of the binding of its
+   port, by [names]. The callee gives the optional ones their defaults. *)
+let pp_runtime_labelled_args ppf ~names args =
   List.iter
-    (fun (arg, optional) ->
-      if optional then ()
-      else
-        match resolve_runtime_arg_source inst_name arg connections with
-        | Some inst_var -> pf ppf " ~%s:(%s__%s ())" arg inst_var arg
-        | None -> pf ppf " ~%s" arg)
+    (fun (src, (id : Ast.ident Ast.node), optional) ->
+      if not optional then
+        pf ppf " ~%s:(%s ())" (snake_of_camel id.data)
+          (param_binding (names src.name id.data)))
     args
 
 (* The argument that a parameter of an instance gives its constructor: the
@@ -610,28 +601,44 @@ let args inst_annots inst =
       (p, positional, optional, arg))
     (component_params inst.def.comp)
 
-(* The parameters that the generated code binds to a term, with their
-   instances, among those of the instances [non_rt]. *)
-let bound_params inst_annots non_rt =
+(* A value that the generated code binds at its top level: the term of the
+   parameter [id] of the instance [inst], or the argument that the Runtime
+   instance [inst] gives on its port [id]. *)
+type binding = {
+  inst : instance;
+  id : Ast.ident Ast.node;
+  param : Ast.spec_param option;  (** The parameter, for a term. *)
+}
+
+(* The values that the generated code binds for the instances [non_rt] of the
+   topology of [sorted] and [connections]: the terms of their parameters, then
+   the arguments that Runtime instances give them. *)
+let bindings inst_annots sorted connections non_rt =
   List.concat_map
     (fun inst ->
       List.filter_map
-        (fun (p, _, _, arg) ->
-          match arg with Term -> Some (inst, p) | Set _ | Omitted -> None)
+        (fun ((p : Ast.spec_param), _, _, arg) ->
+          match arg with
+          | Term -> Some { inst; id = p.name; param = Some p }
+          | Set _ | Omitted -> None)
         (args inst_annots inst))
     non_rt
+  @ List.concat_map
+      (fun inst ->
+        List.filter_map
+          (fun (src, id, optional) ->
+            if optional then None else Some { inst = src; id; param = None })
+          (runtime_labelled_args inst.name sorted connections))
+      non_rt
 
-(* The OCaml name of each parameter of [bound], by the name of its instance,
-   as snake-case parts: its own name, or the parts of the name of its instance
-   and its own name where another parameter of [bound] has a name that is spelt
-   the same in OCaml. *)
-let param_names bound =
-  let q inst_name (p : Ast.spec_param) = inst_name ^ "." ^ p.name.data in
-  let parts = name_parts (List.map (fun (inst, p) -> q inst.name p) bound) in
-  fun inst_name p -> List.map snake_of_camel (parts (q inst_name p))
-
-(* The binding of a parameter whose OCaml name is [parts]. *)
-let param_binding parts = sanitize_ident (String.concat "_" parts)
+(* The OCaml name of each value of [bound], by the OCaml name of its instance
+   and its own name, as snake-case parts: its own name, or the name of its
+   instance and its own name where another value of [bound] has a name that is
+   spelt the same in OCaml. *)
+let binding_names bound =
+  let q inst_name name = inst_name ^ "." ^ name in
+  let parts = name_parts (List.map (fun b -> q b.inst.name b.id.data) bound) in
+  fun inst_name name -> List.map snake_of_camel (parts (q inst_name name))
 
 (* The command-line flag of a parameter whose OCaml name is [parts]: its parts
    in kebab case, as a Mirage key is after its group. *)
@@ -649,7 +656,8 @@ let pp_component_params ppf ~type_env ~names has_any_arg positional_params
         | Set s -> Some (setting_code ~type_env inst.def p s)
         | Omitted -> None
         | Term ->
-            Fmt.kstr Option.some "(%s ())" (param_binding (names inst.name p))
+            Fmt.kstr Option.some "(%s ())"
+              (param_binding (names inst.name p.name.data))
       in
       Option.iter
         (fun code ->
@@ -709,7 +717,7 @@ let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
       config_ports
   in
   pf ppf "%s.%s" mod_name method_name;
-  pp_runtime_labelled_args ppf inst_name rt_args connections;
+  pp_runtime_labelled_args ppf ~names rt_args;
   let has_any_arg = ref (rt_args <> []) in
   let positional_params = ref [] in
   pp_component_params ppf ~type_env ~names has_any_arg positional_params
@@ -819,9 +827,9 @@ let pp_group_function ppf ~type_env ~names ~prev_group group_name insts
    parameter [p] of the instance [inst]: the Cmdliner term of the module of
    [inst] for an [external param], or else one that reads the flag of the OCaml
    name of [p], with the value of its default. *)
-let pp_term ppf ~names (inst, (p : Ast.spec_param)) =
+let pp_term ppf ~names inst (p : Ast.spec_param) =
   let param_name = snake_of_camel p.name.data in
-  let parts = names inst.name p in
+  let parts = names inst.name p.name.data in
   pf ppf "let %s =" (param_binding parts);
   if p.external_ then
     let m =
@@ -913,9 +921,10 @@ type topology = {
   connections : Topology.connection list;
   sorted : instance list;
   non_rt : instance list;
-  names : string -> Ast.spec_param -> string list;
-      (** The OCaml name of each parameter bound to a term, by the name of its
-          instance, across the topologies generated together. *)
+  names : string -> string -> string list;
+      (** The OCaml name of each value that the generated code binds, by the
+          OCaml name of its instance and its own name, across the topologies
+          generated together. *)
 }
 
 (* The construction connections of [connections], those of the graphs that are
@@ -934,30 +943,48 @@ let construction_groups connections =
     (fun name -> (name, List.filter (fun c -> graph c = name) connections))
     names
 
-(* The topology [t] to generate, with the OCaml types [type_env], if it
-   generates code: its parameters bound to terms, and the topology with the
-   OCaml names [names] of the parameters: its construction connections, its
-   instances in dependency order, and those whose component is not
+(* The full names of the instances of the expansion [t] and of the endpoints of
+   its connections [conns]. *)
+let full_names (t : Topology.t) conns =
+  List.map fst (Topology.instance_names t.members)
+  @ List.concat_map
+      (fun (c : Topology.connection) -> [ c.from.instance; c.to_.instance ])
+      conns
+
+(* The topology [t], whose connections are [conns], to generate with the OCaml
+   types [type_env] and the OCaml name [ocaml] of the full name of each
+   instance, if it generates code: the values that it binds, and the topology
+   with the OCaml names [names] of these values: its construction connections,
+   its instances in dependency order, and those whose component is not
    [Runtime]. *)
-let topology ~type_env (t : Topology.t) =
+let topology ~type_env ~ocaml ((t : Topology.t), conns) =
   let ctx = Topology.ctx t.env in
   let instances =
     List.filter_map
-      (fun (name, _) ->
-        match Topology.instance_def ctx name with
-        | Ok def -> Some { name; def }
+      (fun (full, _) ->
+        match Topology.instance_def ctx full with
+        | Ok def -> Some { name = ocaml full; full; def }
         | Error _ -> None)
       (Topology.instance_names t.members)
   in
-  let groups = construction_groups (Topology.connections t) in
+  let endpoint (e : Topology.endpoint) =
+    { e with instance = ocaml e.instance }
+  in
+  let groups =
+    construction_groups
+      (List.map
+         (fun (c : Topology.connection) ->
+           { c with from = endpoint c.from; to_ = endpoint c.to_ })
+         conns)
+  in
   let connections = List.concat_map snd groups in
   let sorted = topo_sort_instances instances connections in
-  let inst_annots = instance_annotations t.members in
+  let inst_annots = instance_annotations ~ocaml t.members in
   match filter_non_runtime sorted with
   | [] -> None
   | non_rt ->
       Some
-        ( bound_params inst_annots non_rt,
+        ( bindings inst_annots sorted connections non_rt,
           fun ~names ->
             {
               topo = t.topo;
@@ -973,65 +1000,98 @@ let topology ~type_env (t : Topology.t) =
 
 type t = {
   topologies : topology list;
-  terms : (instance * Ast.spec_param) list;
-      (** The parameters bound to terms, once each. *)
-  names : string -> Ast.spec_param -> string list;  (** Their OCaml names. *)
+  bound : binding list;  (** The values that they bind, once each. *)
+  names : string -> string -> string list;  (** Their OCaml names. *)
 }
+
+(* The members of [xs] whose [key] is not that of one before them. *)
+let first_of ~key xs =
+  let seen = Hashtbl.create 16 in
+  List.filter
+    (fun x ->
+      let k = key x in
+      if Hashtbl.mem seen k then false
+      else (
+        Hashtbl.add seen k ();
+        true))
+    xs
 
 let v tu defs =
   let type_env = build_type_env tu in
   let expanded =
     List.filter_map
-      (fun d -> Option.bind (Topology.of_definition tu d) (topology ~type_env))
+      (fun d ->
+        Option.map
+          (fun t -> (t, Topology.connections t))
+          (Topology.of_definition tu d))
       defs
   in
-  let seen = Hashtbl.create 16 in
-  let terms =
-    List.filter
-      (fun (inst, (p : Ast.spec_param)) ->
-        let key = (inst.name, p.name.data) in
-        (not (Hashtbl.mem seen key))
-        &&
-        (Hashtbl.add seen key ();
-         true))
-      (List.concat_map fst expanded)
+  let parts =
+    name_parts
+      (first_of ~key:Fun.id
+         (List.concat_map (fun (t, conns) -> full_names t conns) expanded))
   in
-  let names = param_names terms in
+  let ocaml full = String.concat "_" (parts full) in
+  let topologies = List.filter_map (topology ~type_env ~ocaml) expanded in
+  let bound =
+    first_of
+      ~key:(fun b -> (b.inst.full, b.id.data))
+      (List.concat_map fst topologies)
+  in
+  let names = binding_names bound in
   {
-    topologies = List.map (fun (_, make) -> make ~names) expanded;
-    terms;
+    topologies = List.map (fun (_, make) -> make ~names) topologies;
+    bound;
     names;
   }
 
 let topologies t = t.topologies
 let name r = r.topo.name.data
 
-(* The parameters bound to terms whose bindings are spelt as one before them,
-   or as an instance or a group binding of a topology of [t]. The bindings are
-   at the top level of the generated module. *)
+(* The instances of the topologies of [t] whose variables are spelt as one
+   before them, then the values that they bind whose bindings are spelt as one
+   before them, or as an instance or a group binding of a topology of [t]. The
+   bindings are at the top level of the generated module. *)
 let errors t =
-  let taken r =
-    List.map fst (partition_instances_by_group r.non_rt r.groups r.connections)
-    @ List.map (fun i -> var_name i.name) r.non_rt
+  let instances =
+    first_of
+      ~key:(fun i -> i.full)
+      (List.concat_map (fun r -> r.non_rt) t.topologies)
   in
-  clashes ~scope:[]
-    ~taken:(List.concat_map taken t.topologies)
-    "name"
+  let groups r =
+    List.map fst (partition_instances_by_group r.non_rt r.groups r.connections)
+  in
+  let what b =
+    match b.param with
+    | Some _ -> Fmt.str "parameter '%s.%s'" b.inst.full b.id.data
+    | None -> Fmt.str "runtime argument '%s.%s'" b.inst.full b.id.data
+  in
+  clashes ~scope:[] "name"
     (List.map
-       (fun (inst, (p : Ast.spec_param)) ->
-         ( Fmt.str "parameter '%s.%s'" inst.name p.name.data,
-           p.name,
-           param_binding (t.names inst.name p) ))
-       t.terms)
+       (fun i ->
+         (Fmt.str "instance '%s'" i.full, i.def.inst.name, var_name i.name))
+       instances)
+  @ clashes ~scope:[]
+      ~taken:
+        (List.concat_map groups t.topologies
+        @ List.map (fun i -> var_name i.name) instances)
+      "name"
+      (List.map
+         (fun b ->
+           (what b, b.id, param_binding (t.names b.inst.name b.id.data)))
+         t.bound)
 
 let pp_parameters ppf t =
   match errors t with
   | d :: _ -> Fmt.invalid_arg "%a" Check.pp_diagnostic d
   | [] ->
-      if t.terms <> [] then
-        pf ppf "@[<v>%a@]@."
-          Fmt.(list ~sep:cut (pp_term ~names:t.names))
-          t.terms
+      let terms =
+        List.filter_map
+          (fun b -> Option.map (fun p -> (b.inst, p)) b.param)
+          t.bound
+      in
+      let pp_term ppf (inst, p) = pp_term ppf ~names:t.names inst p in
+      if terms <> [] then pf ppf "@[<v>%a@]@." Fmt.(list ~sep:cut pp_term) terms
 
 (* A function that starts the next module declaration, after an empty line
    before the first one. *)
