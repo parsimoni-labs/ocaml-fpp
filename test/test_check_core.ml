@@ -221,10 +221,10 @@ let test_undef_qualified_state () =
 (* An undefined target is reported at its first name that names no state or
    choice, as fpp-check reports it, and by that name. *)
 let test_undef_target_at () =
-  let at target =
-    List.map
-      (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col, d.msg))
-      (Fmt.kstr errors
+  let check target expected =
+    Alcotest.(check (list string))
+      target expected
+      (Fmt.kstr error_lines
          "state machine M {\n\
          \  signal go\n\
          \  initial enter A\n\
@@ -235,12 +235,9 @@ let test_undef_target_at () =
           }"
          target)
   in
-  let check target expected =
-    Alcotest.(check (list (triple int int string))) target expected (at target)
-  in
-  check "A.Z" [ (6, 29, "undefined state or choice 'Z'") ];
-  check "Q.Z" [ (6, 27, "undefined state or choice 'Q'") ];
-  check ".Q" [ (6, 27, "undefined state or choice 'Q'") ]
+  check "A.Z" [ "6:29: undefined state or choice 'Z'" ];
+  check "Q.Z" [ "6:27: undefined state or choice 'Q'" ];
+  check ".Q" [ "6:27: undefined state or choice 'Q'" ]
 
 let test_undef_qualified_inner () =
   expect_error ~substr:"undefined state or choice 'B'"
@@ -877,18 +874,12 @@ let test_types_with_one_name () =
    machine at its definition, as [Fpp.Check.run] does. *)
 let test_state_machine_at_definition () =
   let tu = parse "@ doc\nstate machine M {\n  state S\n}\n" in
-  let at ds =
-    List.filter_map
-      (fun (d : Fpp.Check.diagnostic) ->
-        if msg_contains ~substr:"initial transition" d.msg then
-          Some (d.loc.line, d.loc.col)
-        else None)
-      ds
-  in
-  Alcotest.(check (list (pair int int)))
+  Alcotest.(check (list string))
     "at the definition"
-    [ (2, 1) ]
-    (at (Fpp.Check.state_machines Fpp.Check.default tu [ "M" ]))
+    [ "2:1: state machine must have initial transition" ]
+    (List.filter
+       (msg_contains ~substr:"initial transition")
+       (List.map line (Fpp.Check.state_machines Fpp.Check.default tu [ "M" ])))
 
 (* [Fpp.Check.state_machines] resolves the names of a state machine in its
    enclosing module, as [Fpp.Check.run] does. *)

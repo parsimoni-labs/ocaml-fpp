@@ -944,11 +944,7 @@ let test_queues () =
 (* The synchronous port cycles that [src] warns of, each at its line and
    column. *)
 let sync_cycles src =
-  warnings src
-  |> List.filter_map (fun (d : Fpp.Check.diagnostic) ->
-      if msg_contains ~substr:"cycle" d.msg then
-        Fmt.kstr Option.some "%d:%d: %s" d.loc.line d.loc.col d.msg
-      else None)
+  List.filter (msg_contains ~substr:"cycle") (List.map line (warnings src))
 
 (* The synchronous port cycles of the instances that a topology declares, at
    the declaration of the first: connections to other instances are errors,

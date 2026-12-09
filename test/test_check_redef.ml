@@ -140,15 +140,12 @@ let test_redefinition_in_expansion () =
   let src =
     "module template T {\n  constant c = 1\n}\nexpand T\nconstant c = 0\n"
   in
-  let lines =
-    List.filter_map
-      (fun (d : Fpp.Check.diagnostic) ->
-        if msg_contains ~substr:"redefinition of symbol" d.msg then
-          Some d.loc.line
-        else None)
-      (errors src)
-  in
-  Alcotest.(check (list int)) "lines of redefinitions" [ 2 ] lines
+  Alcotest.(check (list string))
+    "redefinitions"
+    [ "2:3: redefinition of symbol 'c' (previous definition at <string>:5:1)" ]
+    (List.filter
+       (msg_contains ~substr:"redefinition of symbol")
+       (error_lines src))
 
 (* A repeat is an error at each later one, which names the first with the word
    of fpp-check. *)

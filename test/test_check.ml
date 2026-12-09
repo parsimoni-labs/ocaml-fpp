@@ -42,8 +42,6 @@ let expected_failures : (string * string) list = []
 let config =
   Fpp.Check.config ~warning_spec:[ Fpp.Check.Disable_all ] ~error_spec:[]
 
-type error = { file : string; line : int; col : int; text : string }
-
 (* [files] checked together, as [ofpp check] does: the first parse error
    stops it. *)
 let parse files = Result.map_error List.hd (Fpp.parse_files files)
@@ -51,17 +49,7 @@ let parse files = Result.map_error List.hd (Fpp.parse_files files)
 (* The errors of ofpp on [files], or the parse error that stops it. *)
 let errors files =
   match parse files with
-  | Ok tu ->
-      Fpp.Check.run config tu
-      |> Test_helpers.with_severity `Error
-      |> List.map (fun (d : Fpp.Check.diagnostic) ->
-          {
-            file = d.loc.file;
-            line = d.loc.line;
-            col = d.loc.col;
-            text = Fmt.str "%a" Fpp.Check.pp_diagnostic d;
-          })
-      |> Result.ok
+  | Ok tu -> Ok (Test_helpers.with_severity `Error (Fpp.Check.run config tu))
   | Error e -> Error e
 
 (* {1 Discovery} *)
@@ -108,7 +96,8 @@ let tests () =
 
 (* {1 Verdict} *)
 
-let texts errs = String.concat "\n" (List.map (fun e -> e.text) errs)
+let texts errs =
+  Fmt.str "%a" Fmt.(list ~sep:(any "\n") Fpp.Check.pp_diagnostic) errs
 
 (* The report of [fpp-check -u]: a block for each topology with unconnected
    ports, in no particular order, a line for each port, in order. *)
@@ -164,8 +153,8 @@ let error_disagreement t =
   | _, Ok [] -> Some ("ofpp accepts it; fpp-check reports\n" ^ t.ref_txt)
   | _, Ok errs ->
       let positions = Test_helpers.Upstream.ref_positions t.ref_txt in
-      let at e =
-        Test_helpers.Upstream.at positions ~file:e.file ~line:e.line ~col:e.col
+      let at (d : Fpp.Check.diagnostic) =
+        Test_helpers.Upstream.at positions d.loc
       in
       if positions = [] || List.exists at errs then None
       else

@@ -46,12 +46,9 @@ let test_queued_requires_async () =
    each is an error at its specifier. *)
 let test_async_in_passive () =
   let passive body =
-    List.filter_map
-      (fun (d : Fpp.Check.diagnostic) ->
-        if msg_contains ~substr:"passive component" d.msg then
-          Some (d.loc.line, d.msg)
-        else None)
-      (Fmt.kstr errors
+    List.filter
+      (msg_contains ~substr:"passive component")
+      (Fmt.kstr error_lines
          {|port P
 state machine M
 interface I {
@@ -64,17 +61,19 @@ passive component C {
          body)
   in
   let check body expected =
-    Alcotest.(check (list (pair int string))) body expected (passive body)
+    Alcotest.(check (list string)) body expected (passive body)
   in
-  let may_not what = "passive component 'C' may not have " ^ what in
-  check "async input port p: P" [ (8, may_not "async input port 'p'") ];
-  check "async product recv port r" [ (8, may_not "async input port 'r'") ];
-  check "async command c" [ (8, may_not "async command 'c'") ];
-  check "internal port ip" [ (8, may_not "internal port 'ip'") ];
+  let may_not at what = at ^ ": passive component 'C' may not have " ^ what in
+  check "async input port p: P" [ may_not "8:3" "async input port 'p'" ];
+  check "async product recv port r" [ may_not "8:3" "async input port 'r'" ];
+  check "async command c" [ may_not "8:3" "async command 'c'" ];
+  check "internal port ip" [ may_not "8:3" "internal port 'ip'" ];
   check "state machine instance s: M"
-    [ (8, may_not "state machine instance 's'") ];
+    [ may_not "8:3" "state machine instance 's'" ];
   check "import I"
-    [ (4, may_not "async input port 'i'"); (5, may_not "async input port 'j'") ]
+    [
+      may_not "4:3" "async input port 'i'"; may_not "5:3" "async input port 'j'";
+    ]
 
 (* {1 Command spec checks} *)
 
