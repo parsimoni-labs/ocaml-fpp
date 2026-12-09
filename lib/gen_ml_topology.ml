@@ -120,27 +120,29 @@ let instance_param_annotations inst_annots inst_name =
    application, and no lazy binding. *)
 let is_runtime_component (comp : Ast.def_component) = comp.name.data = "Runtime"
 
+(* The ports of [comp], each with its pre-annotations, as the general ports
+   that they stand for: a special port is a port like the others. *)
+let ports (comp : Ast.def_component) =
+  List.filter_map
+    (fun ((pre, node, _) : Ast.component_member Ast.node Ast.annotated) ->
+      match node.Ast.data with
+      | Ast.Spec_port_instance p -> Some (pre, Topology.general p)
+      | _ -> None)
+    comp.members
+
 (* Whether a port on a Runtime component is annotated [@ ocaml.optional]. *)
 let is_optional_runtime_port (comp : Ast.def_component) port_name =
   List.exists
-    (fun ((pre, node, _) : Ast.component_member Ast.node Ast.annotated) ->
-      match node.Ast.data with
-      | Ast.Spec_port_instance (Ast.General p) ->
-          snake_of_camel p.name.data = port_name
-          && has_annotation "optional" pre
-      | _ -> false)
-    comp.members
+    (fun (pre, (p : Ast.port_instance_general)) ->
+      snake_of_camel p.name.data = port_name && has_annotation "optional" pre)
+    (ports comp)
 
 (* The constructor port of [comp]: its first sync or async input port. *)
 let constructor_port (comp : Ast.def_component) =
   List.find_map
-    (fun ((_pre, node, _post) : Ast.component_member Ast.node Ast.annotated) ->
-      match node.Ast.data with
-      | Ast.Spec_port_instance (Ast.General p)
-        when p.kind = Sync_input || p.kind = Async_input ->
-          Some p
-      | _ -> None)
-    comp.members
+    (fun (_, (p : Ast.port_instance_general)) ->
+      if p.kind = Sync_input || p.kind = Async_input then Some p else None)
+    (ports comp)
 
 (* The name of the constructor of [comp]: its constructor port, or
    [connect]. *)
@@ -205,22 +207,6 @@ let runtime_labelled_args inst_name sorted connections =
       else None)
     connections
 
-let collect_general_ports (comp : Ast.def_component) =
-  List.filter_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_port_instance (Ast.General p) -> Some p
-      | _ -> None)
-    comp.members
-
-let collect_general_ports_annotated (comp : Ast.def_component) =
-  List.filter_map
-    (fun ((pre, node, _) : Ast.component_member Ast.node Ast.annotated) ->
-      match node.Ast.data with
-      | Ast.Spec_port_instance (Ast.General p) -> Some (pre, p)
-      | _ -> None)
-    comp.members
-
 (* Collect the names of instances that [inst_name] connects to. *)
 let connection_targets inst_name connections =
   List.filter_map
@@ -274,7 +260,7 @@ let conns_from inst_name port_name connections =
    whose value is not passed as a runtime argument to the constructor. *)
 let target_instances ?(runtime_only = false) inst_name
     (comp : Ast.def_component) connections sorted =
-  let ports = collect_general_ports comp in
+  let ports = List.map snd (ports comp) in
   let is_underscore_port (p : Ast.port_instance_general) =
     let n = p.name.data in
     String.length n > 0 && n.[0] = '_'
@@ -456,18 +442,17 @@ let build_type_env tu =
 (* The interface port [(name, port definition, OCaml type)] of the port [p],
    whose type is defined in [env], with the pre-annotations [pre], unless [p] is
    not a sync input or is [connect] or the method [method_name]. *)
-let interface_port env method_name pre (p : Ast.spec_port_instance) =
-  match p with
-  | Ast.General p when p.kind = Sync_input ->
-      let fpp_name = snake_of_camel p.name.data in
-      if fpp_name = method_name || fpp_name = "connect" then None
-      else
-        let ot = annotation "type" pre in
-        if p.port <> None || ot <> None then
-          let name = Option.value ~default:fpp_name (annotation "name" pre) in
-          Some (name, Option.bind p.port (port_def env), ot)
-        else None
-  | _ -> None
+let interface_port env method_name pre (p : Ast.port_instance_general) =
+  if p.kind <> Sync_input then None
+  else
+    let fpp_name = snake_of_camel p.name.data in
+    if fpp_name = method_name || fpp_name = "connect" then None
+    else
+      let ot = annotation "type" pre in
+      if p.port <> None || ot <> None then
+        let name = Option.value ~default:fpp_name (annotation "name" pre) in
+        Some (name, Option.bind p.port (port_def env), ot)
+      else None
 
 (* The interface sync input ports of an instance, excluding [connect] and
    [start] (which are structural, not interface ports): those of the interfaces
@@ -478,12 +463,8 @@ let interface_ports env (d : Topology.instance_def) =
   let method_name = method_name d.comp in
   let direct =
     List.filter_map
-      (fun ((pre, node, _post) : Ast.component_member Ast.node Ast.annotated) ->
-        match node.Ast.data with
-        | Ast.Spec_port_instance p ->
-            interface_port d.comp_env method_name pre p
-        | _ -> None)
-      d.comp.members
+      (fun (pre, p) -> interface_port d.comp_env method_name pre p)
+      (ports d.comp)
   in
   let imported =
     List.concat_map
@@ -492,7 +473,7 @@ let interface_ports env (d : Topology.instance_def) =
         | Ast.Spec_import_interface qi ->
             List.filter_map
               (fun (pre, (n : _ Ast.node), _) ->
-                interface_port env method_name pre n.data)
+                interface_port env method_name pre (Topology.general n.data))
               (Topology.interface_members d.comp_env qi)
         | _ -> [])
       d.comp.members
@@ -580,7 +561,7 @@ let unconnected_input_ports i connections =
           && not (is_interface_port i.def.comp_env pre p)
         then Some p
         else None)
-      (collect_general_ports_annotated i.def.comp)
+      (ports i.def.comp)
   in
   List.filter
     (fun (p : Ast.port_instance_general) ->
