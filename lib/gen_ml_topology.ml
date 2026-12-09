@@ -1427,12 +1427,6 @@ let topology_is_fully_bound tu (topo : Ast.def_topology) =
   let sorted = topo_sort_instances resolved connections in
   filter_non_runtime sorted <> []
 
-(** Return connect function names for a topology (one per connection group). *)
-let topology_connect_names tu (topo : Ast.def_topology) =
-  let topo = flatten_topology tu topo in
-  let groups = collect_direct_connections topo in
-  List.map fst groups
-
 (** Emit [module type] declarations for components with interface ports. *)
 let pp_topology_module_types tu ppf (topo : Ast.def_topology) =
   let topo = flatten_topology tu topo in

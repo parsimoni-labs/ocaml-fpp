@@ -34,19 +34,12 @@ let pp = Gen_ml_sm.pp
 let pp_topology = Gen_ml_topology.pp_topology
 let topology_has_output = Gen_ml_topology.topology_has_output
 let topology_is_fully_bound = Gen_ml_topology.topology_is_fully_bound
-let topology_connect_names = Gen_ml_topology.topology_connect_names
 
 let topology_active_instance_names =
   Gen_ml_topology.topology_active_instance_names
 
 let pp_topology_module_types = Gen_ml_topology.pp_topology_module_types
 let pp_topology_mli = Gen_ml_topology.pp_topology_mli
-let collect_topologies = Gen_ml_topology.collect_topologies
-let flatten_topology = Gen_ml_topology.flatten_topology
-let resolve_topology_instances = Gen_ml_topology.resolve_topology_instances
-let collect_direct_connections = Gen_ml_topology.collect_direct_connections
-let all_connections = Gen_ml_topology.all_connections
-let pid_inst_name = Gen_ml_topology.pid_inst_name
 
 (* ── Entry points ─────────────────────────────────────────────────── *)
 
