@@ -76,6 +76,7 @@ type group = { name : string; body : body; result : result }
 
 type topology = {
   name : string;  (** The FPP name of the topology. *)
+  module_ : string;  (** The OCaml module of the topology. *)
   instances : instance list;  (** In dependency order. *)
   groups : group list;
   let_syntax : bool;  (** [true] iff a group binds with [let*]. *)

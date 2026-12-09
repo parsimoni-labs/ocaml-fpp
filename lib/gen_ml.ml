@@ -42,7 +42,10 @@ let pp = Gen_ml_sm.pp
 
 (* {1:files Files} *)
 
-type unit_ = Sm of Ast.def_state_machine | Topology of topology
+type unit_ =
+  | Sm of { module_ : string; def : Ast.def_state_machine }
+  | Topology of topology
+
 type entry = { name : string; force : string; os : string }
 
 type file = {
@@ -85,8 +88,7 @@ let sm_errors tu sms =
 let entry ~wrap target topos =
   let force (r : topology) =
     List.map
-      (fun (g : group) ->
-        if wrap then Gen_ml_names.module_ [ r.name ] ^ "." ^ g.name else g.name)
+      (fun (g : group) -> if wrap then r.module_ ^ "." ^ g.name else g.name)
       r.groups
   in
   match List.rev (List.concat_map force topos) with
@@ -122,7 +124,10 @@ let v tu job =
           module_types = t.module_types;
           terms = t.terms;
           units =
-            List.map (fun sm -> Sm sm) sms
+            List.map
+              (fun (def : Ast.def_state_machine) ->
+                Sm { module_ = Gen_ml_names.module_ [ def.name.data ]; def })
+              sms
             @ List.map (fun r -> Topology r) t.topologies;
           entry;
           selected;
@@ -313,8 +318,7 @@ let pp_topology_mli ppf (module_types, (r : topology)) =
 
 (* Emit [pp x] inside the module [name] that [opening] opens when [wrap]. *)
 let pp_module ~wrap ~opening name pp ppf x =
-  if wrap then
-    pf ppf "@[<v>module %s %s@," (Gen_ml_names.module_ [ name ]) opening;
+  if wrap then pf ppf "@[<v>module %s %s@," name opening;
   pp ppf x;
   if wrap then pf ppf "end@]@."
 
@@ -362,18 +366,18 @@ let pp_ml ppf f =
     pf ppf "@]@.");
   let sms, topologies =
     List.partition_map
-      (function Sm sm -> Left sm | Topology r -> Right r)
+      (function
+        | Sm { module_; def } -> Left (module_, def) | Topology r -> Right r)
       f.units
   in
   List.iter
-    (fun (sm : Ast.def_state_machine) ->
-      pp_module ~wrap:f.wrap ~opening:"= struct" sm.name.data Gen_ml_sm.pp ppf
-        sm)
+    (fun (module_, def) ->
+      pp_module ~wrap:f.wrap ~opening:"= struct" module_ Gen_ml_sm.pp ppf def)
     sms;
   pp_terms ppf f.terms;
   List.iter
     (fun (r : topology) ->
-      pp_module ~wrap:f.wrap ~opening:"= struct" r.name pp_topology ppf r)
+      pp_module ~wrap:f.wrap ~opening:"= struct" r.module_ pp_topology ppf r)
     topologies;
   Option.iter (pp_entry_point ppf) f.entry
 
@@ -425,8 +429,8 @@ let pp_mli ppf f =
         List.iter
           (fun (r : topology) ->
             let module_types = if f.wrap then [] else f.module_types in
-            pp_module ~wrap:f.wrap ~opening:": sig" r.name pp_topology_mli ppf
-              (module_types, r))
+            pp_module ~wrap:f.wrap ~opening:": sig" r.module_ pp_topology_mli
+              ppf (module_types, r))
           topologies)
   in
   let text = if text = "" then empty_mli_doc f.selected else text in
