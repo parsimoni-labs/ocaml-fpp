@@ -126,4 +126,4 @@
   rresult
   sexplib0
   chamelon-unix
-  (ocamlfind :with-test)))
+  (ocamlfind (and :with-test (>= 1.9.8)))))
