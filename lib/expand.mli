@@ -3,17 +3,12 @@
     This module is internal to the [fpp] library. *)
 
 (** The type for the arguments that are checked once the model is expanded, with
-    absolute names: a constant converts to the type of its parameter, and an
-    instance implements the interface of its parameter. [scope] is the module of
-    the expansion, for diagnostics, and [name] the parameter. A type argument,
-    as written, has the implied uses of its type name. *)
+    absolute names: an instance implements the interface of its parameter.
+    [scope] is the module of the expansion, for diagnostics, and [name] the
+    parameter. A type argument, as written, has the implied uses of its type
+    name. The argument of a constant parameter is the value of the constant
+    definition that binds the parameter, of its type. *)
 type argument =
-  | Constant of {
-      scope : Check_env.scope;
-      name : string;
-      type_ : Ast.type_name Ast.node;
-      value : Ast.expr Ast.node;
-    }
   | Instance of {
       scope : Check_env.scope;
       name : string;

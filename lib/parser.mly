@@ -506,7 +506,7 @@ def_enum:
 
 def_constant:
   CONSTANT n = ident EQUALS e = expr_node
-  { { name = n; value = e; dictionary = false } }
+  { { name = n; value = e; type_ = None; dictionary = false } }
 
 component_kind:
   | PASSIVE { Passive }

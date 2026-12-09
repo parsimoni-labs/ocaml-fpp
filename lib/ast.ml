@@ -119,7 +119,12 @@ type def_struct = {
   dictionary : bool;
 }
 
-type def_constant = { name : ident node; value : expr node; dictionary : bool }
+type def_constant = {
+  name : ident node;
+  value : expr node;
+  type_ : type_name node option;
+  dictionary : bool;
+}
 
 type def_port = {
   name : ident node;
@@ -747,7 +752,12 @@ let def_struct m (d : def_struct) =
   { d with name = leaf m d.name; members; default }
 
 let def_constant m (d : def_constant) =
-  { d with name = leaf m d.name; value = ex m d.value }
+  {
+    d with
+    name = leaf m d.name;
+    value = ex m d.value;
+    type_ = Option.map (ty m) d.type_;
+  }
 
 let def_port m (d : def_port) : def_port =
   let params = formal_params m d.params in
@@ -1153,10 +1163,16 @@ type operand =
    past those of the definitions that it holds, which are members of their
    own, and of the parameter overrides of the instances of a topology, whose
    names can stand for OCaml values, such as [None]. The arguments of a template expansion are
-   checked once it is expanded. *)
+   checked once it is expanded, and the type of a constant is that of the
+   template parameter that it binds, whose operands are in the template. *)
 let operands = function
   | Spec_template_expand _ -> []
   | member ->
+      let member =
+        match member with
+        | Def_constant c -> Def_constant { c with type_ = None }
+        | m -> m
+      in
       let found = ref [] in
       let add o x =
         found := o :: !found;

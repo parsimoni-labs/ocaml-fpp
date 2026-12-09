@@ -177,21 +177,11 @@ let state_machine_in ~sm ~tu_env ~loc config (def : Ast.def_state_machine) =
       in
       core @ coverage @ live @ unused @ shadow @ dead
 
-(* Each constant argument converts to the type of its parameter, and each
-   instance argument implements the interface of its parameter. *)
+(* Each instance argument implements the interface of its parameter. *)
 let argument_errors ctx arguments =
   let tu_env = Topology.root ctx in
   List.concat_map
     (function
-      | Expand.Constant { scope; name; type_; value } ->
-          Check_tu_env.check_converts ~scope tu_env value type_.data
-          |> List.map (fun (d : diagnostic) ->
-              {
-                d with
-                msg =
-                  Fmt.str "invalid argument for template parameter '%s': %s"
-                    name d.msg;
-              })
       | Expand.Instance { scope; name; interface; instance } ->
           Check_topo.check_instance_arg ctx tu_env ~scope ~name ~interface
             instance
@@ -221,9 +211,7 @@ let run config (tu : Ast.translation_unit) =
   let tu_env = Topology.root ctx in
   let type_args =
     List.filter_map
-      (function
-        | Expand.Type t -> Some t
-        | Expand.Constant _ | Expand.Instance _ -> None)
+      (function Expand.Type t -> Some t | Expand.Instance _ -> None)
       arguments
   in
   let implied =

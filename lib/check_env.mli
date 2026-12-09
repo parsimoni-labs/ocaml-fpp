@@ -68,6 +68,12 @@ val repeats : ('a -> 'k list) -> 'a list -> ('a * 'k * 'a) list
     has and the first element of [xs] that has [k]. An element that repeats a
     key gives none of its keys to the elements after it. *)
 
+val first_or_repeat :
+  ('a -> 'k list) -> 'a list -> ('a, 'a * 'k * 'a) result list
+(** [first_or_repeat keys xs] is each element [x] of [xs], in order: [Ok x] if
+    it has no key of an element before it, and else the [Error] that {!repeats}
+    gives for it. *)
+
 val distinct : ('a -> 'k list) -> 'a list -> 'a list
 (** [distinct keys xs] is each element of [xs] that {!repeats} does not give, in
     order. *)
