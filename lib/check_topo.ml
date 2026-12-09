@@ -949,7 +949,10 @@ let check_unconnected_ports ~scope tu_env topo_instances members =
     (fun (port, loc) -> warningf ~scope loc "port '%s' is not connected" port)
     (unconnected_ports tu_env topo_instances members)
 
-let build_sync_graph tu_env members =
+(* The edges of the synchronous inputs that the connections of [members] go
+   to, between the instances [topo_instances]: a connection to another
+   instance is an error. *)
+let build_sync_graph tu_env topo_instances members =
   let adj = Hashtbl.create 16 in
   let add_edge from_inst to_inst =
     let prev = Option.value ~default:[] (Hashtbl.find_opt adj from_inst) in
@@ -970,13 +973,14 @@ let build_sync_graph tu_env members =
               in
               let to_inst = Ast.string_of_qual_ident to_pid.component.data in
               let to_port_name = to_pid.port.data in
+              let member i = Hashtbl.mem topo_instances i in
               match resolve_instance_comp tu_env to_inst with
-              | Some comp -> (
+              | Some comp when member from_inst && member to_inst -> (
                   match component_port comp to_port_name with
                   | Some g when g.kind = Sync_input ->
                       add_edge from_inst to_inst
                   | _ -> ())
-              | None -> ())
+              | _ -> ())
             d.graph_connections
       | _ -> ())
     members;
@@ -1017,16 +1021,12 @@ let detect_cycles adj topo_instances =
   !cycles
 
 let check_sync_cycles ~scope tu_env topo_instances members =
-  let adj = build_sync_graph tu_env members in
+  let adj = build_sync_graph tu_env topo_instances members in
   let cycles = detect_cycles adj topo_instances in
   List.map
     (fun cycle ->
       let cycle_str = String.concat " -> " cycle ^ " -> " ^ List.hd cycle in
-      let loc =
-        match Hashtbl.find_opt topo_instances (List.hd cycle) with
-        | Some l -> l
-        | None -> Ast.dummy_loc
-      in
+      let loc = Hashtbl.find topo_instances (List.hd cycle) in
       warning ~scope loc ("synchronous port cycle: " ^ cycle_str))
     cycles
 

@@ -870,6 +870,42 @@ let test_queues () =
     [ "M.Sub M.r Q 4 " ^ inputs; "T M.r Q 4 " ^ inputs; "T M.q Q 10 " ^ inputs ]
     got
 
+(* The synchronous port cycles of the instances that a topology declares, at
+   the declaration of the first: connections to other instances are errors,
+   as in fpp-check, and take no part. *)
+let test_sync_cycles () =
+  let cycles declared =
+    Fmt.str
+      {|port P
+passive component C {
+  sync input port i: P
+  output port o: P
+}
+instance a: C base id 0x100
+instance b: C base id 0x200
+instance c: C base id 0x300
+topology T {
+  %s
+  connections X {
+    a.o -> b.i
+    b.o -> c.i
+    c.o -> b.i
+  }
+}
+|}
+      declared
+    |> warnings
+    |> List.filter_map (fun (d : Fpp.Check.diagnostic) ->
+        if msg_contains ~substr:"cycle" d.msg then
+          Fmt.kstr Option.some "%d:%d: %s" d.loc.line d.loc.col d.msg
+        else None)
+  in
+  Alcotest.(check (list string))
+    "declared"
+    [ "11:12: synchronous port cycle: b -> c -> b" ]
+    (cycles "instance a\n  instance b\n  instance c");
+  Alcotest.(check (list string)) "undeclared" [] (cycles "instance a")
+
 (* An unmatched connection goes from or to a matched port, at either end. *)
 let test_unmatched_either_end () =
   let src connections =
@@ -964,5 +1000,6 @@ let suite =
       Alcotest.test_case "one_system" `Quick test_one_system;
       Alcotest.test_case "template_instance_args" `Quick
         test_template_instance_args;
+      Alcotest.test_case "sync_cycles" `Quick test_sync_cycles;
       Alcotest.test_case "unmatched_either_end" `Quick test_unmatched_either_end;
     ] )
