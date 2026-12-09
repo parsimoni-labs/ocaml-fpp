@@ -187,26 +187,13 @@ let collect_used_names names =
       signals = Hashtbl.create 16;
     }
   in
-  let actions = List.iter (mark used.actions) in
-  let trans_expr (te : Ast.transition_expr Ast.node) =
-    actions te.data.actions
-  in
   List.iter
-    (fun (_, (n : Ast.state_member Ast.node)) ->
-      match n.data with
-      | Ast.Initial te -> trans_expr te
-      | Ast.Transition tr -> (
-          mark used.signals tr.signal;
-          Option.iter (mark used.guards) tr.guard;
-          match tr.action with
-          | Ast.Transition te -> trans_expr te
-          | Ast.Do a -> actions a)
-      | Ast.Entry a | Ast.Exit a -> actions a
-      | Ast.Def_choice c ->
-          mark used.guards c.guard;
-          List.iter trans_expr (choice_transitions c)
-      | Ast.Def_state _ | Ast.Include _ -> ())
-    (members names);
+    (function
+      | _, Check_env.Action a -> mark used.actions a
+      | _, Guard g -> mark used.guards g
+      | _, Signal s -> mark used.signals s
+      | _, Target _ -> ())
+    (uses names);
   used
 
 let unused_declarations ~sm (env : env) =

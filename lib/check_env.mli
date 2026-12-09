@@ -168,6 +168,20 @@ val target_node :
 val choice_transitions : Ast.def_choice -> Ast.transition_expr Ast.node list
 (** [choice_transitions c] is the branches of [c]. *)
 
+(** The type for the uses of a name in a state machine. *)
+type use =
+  | Action of Ast.ident Ast.node  (** An action that a transition does. *)
+  | Guard of Ast.ident Ast.node  (** The guard of a transition or a choice. *)
+  | Signal of Ast.ident Ast.node  (** The signal of a transition. *)
+  | Target of Ast.qual_ident Ast.node
+      (** The state or choice that a transition goes to. *)
+
+val uses : sm_names -> (string * use) list
+(** [uses names] is each use of a name in the {!members} of [names], with the
+    scope of its member, in source order: the signal and the guard of a
+    transition before the actions of what it does, and the actions of a
+    transition before its target. *)
+
 val state_has_substates : Ast.def_state -> bool
 (** [state_has_substates st] is [true] iff [st] defines a nested state. *)
 

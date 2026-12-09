@@ -127,38 +127,15 @@ let verify_name ~sm env ~scope kind defined (id : Ast.ident Ast.node) =
     let hint = hint_kind env ~scope id.data ~expected:kind in
     [ errorf ~scope:sm id.loc "undefined %s '%s'%s" kind id.data hint ]
 
-let verify_action ~sm env ~scope =
-  verify_name ~sm env ~scope "action" env.actions
-
-let verify_guard ~sm env ~scope = verify_name ~sm env ~scope "guard" env.guards
-
-let verify_signal ~sm env ~scope =
-  verify_name ~sm env ~scope "signal" env.signals
-
-let verify_trans_expr ~sm env ~scope (te : Ast.transition_expr) =
-  List.concat_map (verify_action ~sm env ~scope) te.actions
-  @ verify_target ~sm env ~scope te.target
-
 let undef_refs ~sm env =
   List.concat_map
-    (fun (scope, (n : Ast.state_member Ast.node)) ->
-      let actions = List.concat_map (verify_action ~sm env ~scope) in
-      let trans_expr = verify_trans_expr ~sm env ~scope in
-      match n.data with
-      | Ast.Initial te -> trans_expr te.data
-      | Ast.Transition tr -> (
-          verify_signal ~sm env ~scope tr.signal
-          @ Option.fold ~none:[] ~some:(verify_guard ~sm env ~scope) tr.guard
-          @
-          match tr.action with
-          | Ast.Transition te -> trans_expr te.data
-          | Ast.Do a -> actions a)
-      | Ast.Entry a | Ast.Exit a -> actions a
-      | Ast.Def_choice c ->
-          verify_guard ~sm env ~scope c.guard
-          @ trans_expr c.if_.data @ trans_expr c.else_.data
-      | Ast.Def_state _ | Ast.Include _ -> [])
-    (members env.names)
+    (fun (scope, use) ->
+      match use with
+      | Check_env.Action a -> verify_name ~sm env ~scope "action" env.actions a
+      | Guard g -> verify_name ~sm env ~scope "guard" env.guards g
+      | Signal s -> verify_name ~sm env ~scope "signal" env.signals s
+      | Target qi -> verify_target ~sm env ~scope qi)
+    (uses env.names)
 
 let dup_signal_trans ~sm (st : Ast.def_state) =
   let seen = Hashtbl.create 8 in
@@ -193,19 +170,14 @@ let collect_dup_signals ~sm names =
    that its name means. *)
 let unreachable ~sm names =
   let reached = Hashtbl.create 16 in
-  let reach ~scope (te : Ast.transition_expr Ast.node) =
-    match target_node names ~scope te.data.target with
-    | Some (q, _) -> Hashtbl.replace reached q ()
-    | None -> ()
-  in
   List.iter
-    (fun (scope, (n : Ast.state_member Ast.node)) ->
-      match n.data with
-      | Ast.Initial te | Ast.Transition { action = Ast.Transition te; _ } ->
-          reach ~scope te
-      | Ast.Def_choice c -> List.iter (reach ~scope) (choice_transitions c)
-      | _ -> ())
-    (members names);
+    (function
+      | scope, Check_env.Target qi -> (
+          match target_node names ~scope qi with
+          | Some (q, _) -> Hashtbl.replace reached q ()
+          | None -> ())
+      | _, (Action _ | Guard _ | Signal _) -> ())
+    (uses names);
   List.filter_map
     (fun (q, node) ->
       let means =

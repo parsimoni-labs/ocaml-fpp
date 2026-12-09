@@ -169,6 +169,36 @@ let target_node names ~scope qi =
 
 let choice_transitions (c : Ast.def_choice) = [ c.if_; c.else_ ]
 
+type use =
+  | Action of Ast.ident Ast.node
+  | Guard of Ast.ident Ast.node
+  | Signal of Ast.ident Ast.node
+  | Target of Ast.qual_ident Ast.node
+
+let uses names =
+  let trans_expr (te : Ast.transition_expr Ast.node) =
+    List.map (fun a -> Action a) te.data.actions @ [ Target te.data.target ]
+  in
+  let actions = List.map (fun a -> Action a) in
+  List.concat_map
+    (fun (scope, (n : Ast.state_member Ast.node)) ->
+      List.map
+        (fun u -> (scope, u))
+        (match n.data with
+        | Ast.Initial te -> trans_expr te
+        | Ast.Transition tr -> (
+            Signal tr.signal
+            :: Option.to_list (Option.map (fun g -> Guard g) tr.guard)
+            @
+            match tr.action with
+            | Ast.Transition te -> trans_expr te
+            | Ast.Do a -> actions a)
+        | Ast.Entry a | Ast.Exit a -> actions a
+        | Ast.Def_choice c ->
+            Guard c.guard :: List.concat_map trans_expr (choice_transitions c)
+        | Ast.Def_state _ | Ast.Include _ -> []))
+    (members names)
+
 let state_has_substates (st : Ast.def_state) =
   List.exists
     (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
