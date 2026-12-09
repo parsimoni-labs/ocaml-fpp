@@ -503,6 +503,22 @@ type eval_result =
   | Struct of (string * eval_result) list
   | Unknown
 
+let min_int32 = -0x8000_0000
+let max_int32 = 0x7FFF_FFFF
+
+(* fpp-check converts a floating-point value to an integer as Java casts a
+   double to an int: truncated toward zero, into the 32-bit range, and NaN to
+   0. *)
+let int_of_value = function
+  | Int n | Enum { value = n; _ } -> Some n
+  | Float f when Float.is_nan f -> Some 0
+  | Float f ->
+      Some
+        (Float.to_int
+           (Float.min (Float.of_int max_int32)
+              (Float.max (Float.of_int min_int32) f)))
+  | String _ | Bool _ | Array _ | Struct _ | Unknown -> None
+
 let rec untyped = function
   | Enum { value; _ } -> Int value
   | Array vs -> Array (List.map untyped vs)
@@ -922,13 +938,11 @@ and enum_constant ~scope env (e : Ast.def_enum) (c : Ast.def_enum_constant) =
         let v =
           match d.value with
           | Some _ when Hashtbl.mem eval_visiting d.name.loc -> None
-          | Some x -> (
+          | Some x ->
               Hashtbl.replace eval_visiting d.name.loc ();
               let v = eval_typed ~scope env (in_enum e x) in
               Hashtbl.remove eval_visiting d.name.loc;
-              match v with
-              | (Int n | Enum { value = n; _ }), _ -> Some n
-              | _ -> None)
+              int_of_value (fst v)
           | None -> Option.map succ prev
         in
         if d.name.data = c.name.data then v
@@ -940,13 +954,13 @@ let eval_expr ~scope tu_env e =
   let v, diags = eval_typed ~scope tu_env e in
   (untyped v, diags)
 
-(* fpp-check converts a floating-point value to an integer by its integer
-   part. *)
 let eval_int env e =
-  match eval_expr ~scope:[] env e with
-  | Int n, [] -> Some n
-  | Float f, [] when Float.abs f < Float.of_int max_int -> Some (Float.to_int f)
-  | _ -> None
+  match eval_expr ~scope:[] env e with v, [] -> int_of_value v | _ -> None
+
+let check_int32 ~scope (e : Ast.expr Ast.node) what n =
+  if n < min_int32 || n > max_int32 then
+    [ error ~scope e.loc (Fmt.str "%s %d out of range" what n) ]
+  else []
 
 let port_size env (g : Ast.port_instance_general) =
   match g.size with None -> Some 1 | Some e -> eval_int env e
@@ -968,10 +982,10 @@ let check_numeric_expr ~scope tu_env (e : Ast.expr Ast.node) what =
 
 let check_nonneg_id ~scope tu_env (e : Ast.expr Ast.node) what =
   let v, diags = eval_expr ~scope tu_env e in
-  match v with
-  | Int n when n < 0 ->
+  match (v, int_of_value v) with
+  | _, Some n when n < 0 ->
       diags @ [ error ~scope e.loc (Fmt.str "%s must be non-negative" what) ]
-  | String _ ->
+  | String _, _ ->
       diags
       @ [ error ~scope e.loc (Fmt.str "%s must be a numeric expression" what) ]
   | _ -> diags

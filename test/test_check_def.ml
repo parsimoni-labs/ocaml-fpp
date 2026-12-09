@@ -371,6 +371,25 @@ let test_type_alias_valid () = expect_no_errors {| type T = U32 |}
 let test_string_negative_size () =
   expect_error ~substr:"non-negative" {| array A = [3] string size -1 |}
 
+(* A size and an enum value that are floating-point values are truncated
+   toward zero into the 32-bit range, as fpp-check converts them. Each case is
+   fpp-check's verdict. *)
+let test_float_sizes_and_values () =
+  let string_size s =
+    Fmt.str "type FwSizeStoreType = U16\narray A = [3] string size %s" s
+  in
+  expect_no_errors {| array A = [2.5] U8 |};
+  expect_error ~substr:"array size must be positive (got 0)"
+    {| array A = [0.5] U8 |};
+  expect_error ~substr:"array size must be positive (got -2147483648)"
+    {| array A = [-1e10] U8 |};
+  expect_no_errors {| struct S { x: [1.5] U8 } |};
+  expect_error ~substr:"must be positive (got 0)" {| struct S { x: [0.5] U8 } |};
+  expect_no_errors (string_size "1e10");
+  expect_no_errors (string_size "-0.5");
+  expect_error ~substr:"string size must be non-negative" (string_size "-1.5");
+  expect_error ~substr:"same value 1 as 'A'" {| enum E { A = 1, B = 1.5 } |}
+
 (* {1 Constant pass cases} *)
 
 let test_constant_arithmetic () =
@@ -595,6 +614,8 @@ let suite =
         test_struct_unknown_default_member;
       Alcotest.test_case "type_alias_valid" `Quick test_type_alias_valid;
       Alcotest.test_case "string_negative_size" `Quick test_string_negative_size;
+      Alcotest.test_case "float_sizes_and_values" `Quick
+        test_float_sizes_and_values;
       Alcotest.test_case "constant_arithmetic" `Quick test_constant_arithmetic;
       Alcotest.test_case "constant_hex" `Quick test_constant_hex;
       Alcotest.test_case "dictionary_in_component" `Quick

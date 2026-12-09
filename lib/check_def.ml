@@ -199,12 +199,12 @@ let check_type_string_size ~scope tu_env (type_node : Ast.type_name Ast.node) =
       let v, d = eval_expr ~scope tu_env sz in
       d
       @
-      match v with
-      | Int n when n < 0 ->
+      match (v, int_of_value v) with
+      | _, Some n when n < 0 ->
           [ error ~scope sz.loc "string size must be non-negative" ]
-      | Int n when n > 0x7FFFFFFF ->
+      | _, Some n when n > max_int32 ->
           [ error ~scope sz.loc "string size too large" ]
-      | String _ ->
+      | String _, _ ->
           [ error ~scope sz.loc "string size must be a numeric expression" ]
       | _ -> [])
   | _ -> []
@@ -234,8 +234,8 @@ let check_array_default ~scope tu_env (a : Ast.def_array) size_val =
         | _ -> []
       in
       let size_diags =
-        match (size_val, def.data) with
-        | Int expected_size, Ast.Array elts ->
+        match (int_of_value size_val, def.data) with
+        | Some expected_size, Ast.Array elts ->
             let actual = List.length elts in
             if actual <> expected_size then
               [
@@ -258,14 +258,14 @@ let check_array_def ~scope tu_env (a : Ast.def_array) =
   let add ds = diags := List.rev_append ds !diags in
   let v, d = eval_expr ~scope tu_env a.size in
   add d;
-  (match v with
-  | Int n when n <= 0 ->
+  (match int_of_value v with
+  | Some n when n <= 0 ->
       add
         [
           error ~scope a.size.loc
             (Fmt.str "array size must be positive (got %d)" n);
         ]
-  | Int n when n > 0x7FFFFFFF ->
+  | Some n when n > max_int32 ->
       add [ error ~scope a.size.loc "array size too large" ]
   | _ -> ());
   add (check_type_string_size ~scope tu_env a.elt_type);
@@ -302,11 +302,11 @@ let check_enum_duplicate_values ~scope tu_env (e : Ast.def_enum) =
         match c.value with
         | Some expr -> (
             let v, _ = eval_expr ~scope tu_env (in_enum e expr) in
-            match v with
-            | Int n ->
+            match int_of_value v with
+            | Some n ->
                 next_implicit := n + 1;
                 Some n
-            | _ -> None)
+            | None -> None)
         | None ->
             let n = !next_implicit in
             incr next_implicit;
@@ -383,13 +383,13 @@ let check_struct_mem_size ~scope tu_env (m : Ast.struct_type_member) =
       let v, d = eval_expr ~scope tu_env sz in
       d
       @
-      match v with
-      | Int n when n <= 0 ->
+      match (v, int_of_value v) with
+      | _, Some n when n <= 0 ->
           [
             error ~scope sz.loc
               (Fmt.str "struct member array size must be positive (got %d)" n);
           ]
-      | String _ ->
+      | String _, _ ->
           [
             error ~scope sz.loc
               "struct member array size must be a numeric expression";

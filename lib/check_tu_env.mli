@@ -268,10 +268,30 @@ val eval_expr :
     [env], with its diagnostics. An enum constant in the value is its integer
     value. *)
 
+val int_of_value : eval_result -> int option
+(** [int_of_value v] is the integer that fpp-check converts [v] to: an integer
+    or an enum constant is its value, and a floating-point value is truncated
+    toward zero into the range of a 32-bit signed integer, NaN being [0], as
+    Java casts a [double] to an [int]. It is [None] for another value. *)
+
 val eval_int : tu_env -> Ast.expr Ast.node -> int option
-(** [eval_int env e] is the integer value of [e] in [env], as fpp-check converts
-    it: an integer, or the integer part of a floating-point value. It is [None]
-    when [e] has an error or another value. *)
+(** [eval_int env e] is {!int_of_value} of the value of [e] in [env]. It is
+    [None] when [e] has an error. *)
+
+val max_int32 : int
+(** [max_int32] is the largest 32-bit signed integer, the largest size that
+    fpp-check accepts. *)
+
+val check_int32 :
+  scope:Check_env.scope ->
+  Ast.expr Ast.node ->
+  string ->
+  int ->
+  Check_env.diagnostic list
+(** [check_int32 ~scope e what n] is an error at [e], the [what] whose value is
+    [n], when [n] is outside the range of a 32-bit signed integer, which
+    fpp-check requires of a port number, an init phase, a packet group and a
+    throttle count. *)
 
 val port_size : tu_env -> Ast.port_instance_general -> int option
 (** [port_size env g] is the number of ports of [g], defined in [env]: [1]

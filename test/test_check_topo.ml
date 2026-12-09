@@ -951,6 +951,77 @@ let test_float_sizes () =
        (fun (q : Fpp.queue) -> q.queue_size)
        (List.assoc "T" (Fpp.queues (parse float_sizes))))
 
+(* A value that fpp-check reads as an integer is evaluated, constants and
+   floating-point values included: a float is truncated toward zero into the
+   32-bit range, as a Java cast converts it. A port number, an init phase and a
+   packet group are 32-bit integers, and an init phase may be negative. Each
+   case is fpp-check's verdict. *)
+let test_integer_values () =
+  let ports =
+    {|
+    port P
+    passive component C {
+      output port out: [2] P
+      sync input port in: [2] P
+    }
+  |}
+  in
+  let instance ?(init = "") base =
+    Fmt.str "%s\ninstance a: C base id %s %s" ports base
+      (if init = "" then "" else "{ " ^ init ^ " }")
+  in
+  let connections cs =
+    Fmt.str
+      {|%s
+    instance a: C base id 0x100
+    instance b: C base id 0x200
+    topology T {
+      instance a
+      instance b
+      connections G { %s }
+    }
+  |}
+      ports cs
+  in
+  let packets ps =
+    Fmt.str "deployment topology T { telemetry packets P { %s } }" ps
+  in
+  expect_no_errors (instance "1.5");
+  expect_error ~substr:"negative base ID -1" (instance "-1.5");
+  expect_error ~substr:"negative base ID -2147483648" (instance "-1e10");
+  expect_no_errors (instance "0x100000000");
+  expect_no_errors (connections "a.out[1.5] -> b.in[0]");
+  expect_no_errors (connections "a.out[-0.5] -> b.in[0]");
+  expect_error ~substr:"negative port number -1"
+    (connections "a.out[-1.5] -> b.in[0]");
+  expect_error ~substr:"port index 2 on 'a.out'"
+    (connections "a.out[2.5] -> b.in[0]");
+  expect_error ~substr:"port index 2147483647 on 'a.out'"
+    (connections "a.out[1e10] -> b.in[0]");
+  expect_error ~substr:"port number 4294967296 out of range"
+    (connections "a.out[0x100000000] -> b.in[0]");
+  expect_error ~substr:"duplicate output connection on a.out[1]"
+    (connections "a.out[1] -> b.in[0]\n a.out[1.5] -> b.in[1]");
+  expect_no_errors (instance ~init:{|phase -1 "a"|} "0x100");
+  expect_error ~substr:"duplicate init phase 1"
+    (instance ~init:{|phase 1 "a"
+ phase 1.5 "b"|} "0x100");
+  expect_error ~substr:"duplicate init phase 2147483647"
+    (instance ~init:{|phase 1e10 "a"
+ phase 0x7FFFFFFF "b"|} "0x100");
+  expect_error ~substr:"init phase 4294967296 out of range"
+    (instance ~init:{|phase 0x100000000 "a"|} "0x100");
+  expect_no_errors (packets "packet P1 group 1e10 { }");
+  expect_error ~substr:"packet group level must be non-negative"
+    (packets "packet P1 group -1.5 { }");
+  expect_error ~substr:"packet group level 2147483648 out of range"
+    (packets "packet P1 group 0x80000000 { }");
+  expect_no_errors (packets "packet P1 id 0x100000000 group 0 { }");
+  expect_error ~substr:"packet ID must be non-negative"
+    (packets "packet P1 id -1.5 group 0 { }");
+  expect_error ~substr:"duplicate packet ID 1"
+    (packets "packet P1 id 1 group 0 { }\n packet P2 id 1.5 group 0 { }")
+
 (* An unmatched connection goes from or to a matched port, at either end. *)
 let test_unmatched_either_end () =
   let src connections =
@@ -1048,4 +1119,5 @@ let suite =
       Alcotest.test_case "sync_cycles" `Quick test_sync_cycles;
       Alcotest.test_case "float_sizes" `Quick test_float_sizes;
       Alcotest.test_case "unmatched_either_end" `Quick test_unmatched_either_end;
+      Alcotest.test_case "integer_values" `Quick test_integer_values;
     ] )
