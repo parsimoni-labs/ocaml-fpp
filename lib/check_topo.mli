@@ -14,9 +14,8 @@ val check_topology :
   Ast.def_topology ->
   Check_env.diagnostic list
 (** [check_topology ~scope ~unconnected ~sync_cycle ctx env topo] is the
-    diagnostics of the topology [topo], defined in the scope [env]. [scope] is
-    the scope of its members, which ends with [topo]. Its expansion is the one
-    of [ctx]. *)
+    diagnostics of the topology [topo], defined in the scope [env], whose
+    modules are [scope]. Its expansion is the one of [ctx]. *)
 
 val check_instance_arg :
   Topology.ctx ->

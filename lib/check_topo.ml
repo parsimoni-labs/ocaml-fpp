@@ -1064,8 +1064,8 @@ let whole_topology (x : Topology.t) check =
 
 let check_topology ~scope ~unconnected ~sync_cycle ctx env
     (topo : Ast.def_topology) =
-  let full_name = String.concat "." (List.map snd scope) in
-  let x = Topology.expand ctx full_name env topo in
+  let x = Topology.expand ctx (qualified scope topo.name.data) env topo in
+  let scope = scope @ [ (`Topology, topo.name.data) ] in
   let topo_instances = collect_topo_instances x.members in
   let whole = whole_topology x in
   let core =
@@ -1129,9 +1129,7 @@ let run ~scope ~unconnected ~sync_cycle ctx members =
   let topology ~scope env (n : Ast.module_member Ast.node) =
     match n.data with
     | Ast.Def_topology t ->
-        check_topology
-          ~scope:(scope @ [ (`Topology, t.name.data) ])
-          ~unconnected ~sync_cycle ctx env t
+        check_topology ~scope ~unconnected ~sync_cycle ctx env t
     | Ast.Def_system s -> (
         let qi = s.topology in
         match symbol `Instance env qi.data with

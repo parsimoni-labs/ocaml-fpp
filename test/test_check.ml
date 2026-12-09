@@ -8,9 +8,10 @@
     errors is at the line and column of the location fpp-check prints before
     [error:], or on any line [t.ref.txt] points at when it prints none there.
     Warnings do not count. When upstream also writes the report of
-    [fpp-check -u] to [t-unconnected.ref.txt], the warnings of ofpp about
-    unconnected ports name the same ports. A test that ofpp gets wrong must be
-    in {!expected_failures}, and a test listed there must still disagree. *)
+    [fpp-check -u] to [t-unconnected.ref.txt], {!Fpp.Check.unconnected}, from
+    which ofpp warns about unconnected ports, names the same ports. A test that
+    ofpp gets wrong must be in {!expected_failures}, and a test listed there
+    must still disagree. *)
 
 let root = Filename.concat Test_helpers.Upstream.dir "fpp-check"
 
@@ -132,30 +133,14 @@ let parse_report txt =
   in
   blocks [] (String.split_on_char '\n' txt)
 
-let unconnected_config =
-  Fpp.Check.config
-    ~warning_spec:
-      [ Fpp.Check.Disable_all; Fpp.Check.Enable Fpp.Check.Unconnected ]
-    ~error_spec:[]
-
-(* The quoted port of an unconnected warning, by topology. *)
+(* The unconnected ports of each topology that has some, as ofpp reports
+   them. *)
 let unconnected_ports files =
-  let port msg =
-    match String.split_on_char '\'' msg with _ :: p :: _ -> p | _ -> msg
-  in
-  let topology (d : Fpp.Check.diagnostic) =
-    String.concat "." (List.map snd d.scope)
-  in
-  let tbl = Hashtbl.create 8 in
-  Fpp.Check.run unconnected_config (parse files)
-  |> Test_helpers.with_severity `Warning
-  |> List.iter (fun (d : Fpp.Check.diagnostic) ->
-      let t = topology d in
-      let ps = Option.value ~default:[] (Hashtbl.find_opt tbl t) in
-      Hashtbl.replace tbl t (port d.msg :: ps));
-  Hashtbl.fold (fun t ps acc -> (t, List.sort_uniq compare ps) :: acc) tbl []
+  List.filter
+    (fun (_, ports) -> ports <> [])
+    (Fpp.Check.unconnected (parse files))
 
-(* [None] when ofpp warns about the unconnected ports that [fpp-check -u]
+(* [None] when ofpp reports the unconnected ports that [fpp-check -u]
    reports. *)
 let unconnected_disagreement t =
   match t.unconnected with
