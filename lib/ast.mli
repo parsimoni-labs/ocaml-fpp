@@ -702,6 +702,61 @@ val qual_ident_of_list : ident node list -> qual_ident
 
     @raise Invalid_argument if [ids] is empty. *)
 
+(** {1:map Traversal} *)
+
+type group =
+  [ `Component
+  | `Instance
+  | `Interface
+  | `Port
+  | `State_machine
+  | `System
+  | `Template
+  | `Type
+  | `Value ]
+(** The type for the name groups of the FPP specification, in which a use looks
+    its name up: [`Value] is that of constants, [`Instance] that of component
+    instances and topologies, [`Interface] that of port interfaces. *)
+
+(** The type for the scopes that the members of a definition are in: those of a
+    module, a component and a state machine, by name, and the body of an enum,
+    where its constants are in scope. *)
+type scope = Named of ident node | Enum of def_enum
+
+val scope_name : scope -> ident
+(** [scope_name s] is the name of the definition of [s]. *)
+
+type mapper = {
+  location : loc -> loc;  (** The location of every node. *)
+  expr : mapper -> expr node -> expr node;
+      (** Each expression of a slot, and each subexpression of those that
+          {!default_mapper} maps. *)
+  type_name : mapper -> type_name node -> type_name node;
+      (** Each type name, those of [sizeof] expressions included. *)
+  qual_ident : mapper -> group -> qual_ident node -> qual_ident node;
+      (** Each use of a name outside expressions and type names, with the name
+          group that it is in. *)
+  enter : mapper -> scope -> mapper;
+      (** The mapper of the members of a scope. *)
+  module_member : mapper -> module_member -> module_member;
+  component_member : mapper -> component_member -> component_member;
+  state_machine_member : mapper -> state_machine_member -> state_machine_member;
+  topology_member : mapper -> topology_member -> topology_member;
+}
+(** The type for mappers: a function for each kind of slot of a model, which
+    gets the mapper to map what the slot holds. A mapper visits the slots of a
+    node in source order. *)
+
+val default_mapper : mapper
+(** [default_mapper] rebuilds each node from what the mapper makes of its parts,
+    with its location mapped by {!field-location}, which is the identity. Its
+    {!field-enter} is the identity. *)
+
+val map_members :
+  mapper -> ('a -> 'a) -> 'a node annotated list -> 'a node annotated list
+(** [map_members m f ms] is [ms] with [f] on each member and [m.location] on its
+    location. *)
+
 (** {1:operands Operands} *)
 
 (** The type for the expressions and type names that a member holds. *)
@@ -713,8 +768,9 @@ type operand =
           scope: the value of a constant, or the default. *)
 
 val operands : module_member -> operand list
-(** [operands m] is the operands of [m], in source order. Those of a component
-    or a state machine are those of its specifiers, which are in its scope: the
+(** [operands m] is the operands of [m], in source order: the expressions and
+    type names that {!default_mapper} maps in [m]. Those of a component or a
+    state machine are those of its specifiers, which are in its scope: the
     operands of its definitions are those of the definitions. A module and a
     template expansion have none, a template has those of its parameters, and
     the parameter overrides of the instances of a topology, which are OCaml

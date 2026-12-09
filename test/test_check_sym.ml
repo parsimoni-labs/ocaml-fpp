@@ -149,16 +149,17 @@ let test_undefined_component_type () =
       "type T = M.X";
     ]
 
+(* The errors of [src], each at its line and column. *)
+let at src =
+  List.map
+    (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col, d.msg))
+    (errors src)
+
 (* A name is looked up in the name group of its use, wherever the use is, as
    fpp-check does: a symbol of that group but of another kind is misused, at
    the name, and a symbol of another group is not found, at the first name that
    is not defined, which the error names. *)
 let test_symbol_kinds () =
-  let at src =
-    List.map
-      (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col, d.msg))
-      (errors src)
-  in
   let check name expected src =
     Alcotest.(check (list (triple int int string))) name expected (at src)
   in
@@ -187,6 +188,15 @@ let test_symbol_kinds () =
   check "port as an interface"
     [ (2, 30, "undefined interface 'P'") ]
     "port P\npassive component C { import P }"
+
+(* The names of a member are checked in source order, so that its first error
+   is the one that fpp-check reports: the size of a struct member is before its
+   type. *)
+let test_source_order () =
+  Alcotest.(check (list (triple int int string)))
+    "struct member"
+    [ (1, 16, "undefined constant 'N'"); (1, 19, "undefined type 'T'") ]
+    (at "struct S { x: [N] T }")
 
 (* A cycle is reported once, at the definition in source order that leads to
    it, as fpp-check does. *)
@@ -304,6 +314,7 @@ let suite =
       Alcotest.test_case "undefined_type" `Quick test_undefined_type;
       Alcotest.test_case "undefined_sm_type" `Quick test_undefined_sm_type;
       Alcotest.test_case "symbol_kinds" `Quick test_symbol_kinds;
+      Alcotest.test_case "source_order" `Quick test_source_order;
       Alcotest.test_case "undefined_component_type" `Quick
         test_undefined_component_type;
       Alcotest.test_case "sm_state_type" `Quick test_sm_state_type;

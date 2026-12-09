@@ -6,20 +6,9 @@
 
     {1:kinds Symbol kinds} *)
 
-type group =
-  [ `Component
-  | `Instance
-  | `Interface
-  | `Port
-  | `State_machine
-  | `System
-  | `Template
-  | `Type
-  | `Value ]
-(** The type for the name groups of the FPP specification: a use looks its name
-    up in one of them, and a name is defined once in each. [`Instance] is the
-    group of component instances and topologies, [`Interface] that of port
-    interfaces. *)
+type group = Ast.group
+(** The type for the name groups: a use looks its name up in one of them, and a
+    name is defined once in each. *)
 
 (** The type for kinds of symbols of a translation unit. *)
 type symbol_kind =

@@ -72,336 +72,77 @@ let rec qi (r : renamer) inner g (q : qual_ident node) =
   in
   { q with data }
 
-let rec expr (r : renamer) inner (e : expr node) =
-  let ex = expr r inner in
-  let data =
-    match e.data with
-    | Ident id -> (
-        match r inner `Value id with
-        | Path p -> abs_expr id.loc p
-        | Expr a -> a.data
-        | Keep | Type_name _ | Qual _ -> e.data)
-    | Absolute_ident _ | Literal _ -> e.data
-    | Array es -> Array (List.map ex es)
-    | Binop (a, op, b) -> Binop (ex a, op, ex b)
-    | Dot (a, x) -> Dot (ex a, x)
-    | Paren a -> Paren (ex a)
-    | Sizeof t -> Sizeof (type_name r inner t)
-    | Struct ms ->
-        Struct
-          (List.map
-             (fun (m : struct_member node) ->
-               { m with data = { m.data with value = ex m.data.value } })
-             ms)
-    | Subscript (a, i) -> Subscript (ex a, ex i)
-    | Unop (op, a) -> Unop (op, ex a)
-  in
-  { e with data }
-
-and type_name r inner (t : type_name node) =
-  match t.data with
-  | Bool | Float _ | Int _ -> t
-  | String e -> { t with data = String (Option.map (expr r inner) e) }
-  | Qual ({ data = Unqualified id; _ } as q) -> (
-      match r inner `Type id with
-      | Type_name a -> a
-      | Path p -> { t with data = Qual { q with data = abs_qi id.loc p } }
-      | Keep | Expr _ | Qual _ -> t)
-  | Qual q -> { t with data = Qual (qi r inner `Type q) }
-
-let opt = Option.map
-let annotated f (pre, x, post) = (pre, f x, post)
-let map_node f (n : _ node) = { n with data = f n.data }
-
-let formal_params r inner ps =
-  List.map
-    (annotated
-       (map_node (fun (p : formal_param) ->
-            { p with type_ = type_name r inner p.type_ })))
-    ps
-
-let def_array r inner (a : def_array) =
-  {
-    a with
-    size = expr r inner a.size;
-    elt_type = type_name r inner a.elt_type;
-    default = opt (expr r inner) a.default;
-  }
-
-let def_struct r inner (s : def_struct) =
-  let member (m : struct_type_member) =
-    {
-      m with
-      type_ = type_name r inner m.type_;
-      size = opt (expr r inner) m.size;
-    }
-  in
-  {
-    s with
-    members = List.map (annotated (map_node member)) s.members;
-    default = opt (expr r inner) s.default;
-  }
-
-let def_enum r inner (e : def_enum) =
-  let inside = inner @ [ e.name.data ] in
-  let constant (c : def_enum_constant) =
-    { c with value = opt (expr r inside) c.value }
-  in
-  {
-    e with
-    type_ = opt (type_name r inner) e.type_;
-    constants = List.map (annotated (map_node constant)) e.constants;
-    default = opt (expr r inside) e.default;
-  }
-
-let def_state_machine r inner (sm : def_state_machine) =
-  let inner = inner @ [ sm.name.data ] in
-  let ty = opt (type_name r inner) in
-  let member : state_machine_member -> state_machine_member = function
-    | Def_alias_type t ->
-        Def_alias_type { t with type_ = type_name r inner t.type_ }
-    | Def_array a -> Def_array (def_array r inner a)
-    | Def_constant c -> Def_constant { c with value = expr r inner c.value }
-    | Def_enum e -> Def_enum (def_enum r inner e)
-    | Def_struct s -> Def_struct (def_struct r inner s)
-    | Def_action a -> Def_action { a with type_ = ty a.type_ }
-    | Def_guard g -> Def_guard { g with type_ = ty g.type_ }
-    | Def_signal s -> Def_signal { s with type_ = ty s.type_ }
-    | (Def_abs_type _ | Def_choice _ | Def_state _ | Initial _ | Include _) as m
-      ->
-        m
-  in
-  { sm with members = opt (List.map (annotated (map_node member))) sm.members }
-
-let port_instance r inner : spec_port_instance -> spec_port_instance = function
-  | General g ->
-      General
-        {
-          g with
-          size = opt (expr r inner) g.size;
-          port = opt (qi r inner `Port) g.port;
-          priority = opt (expr r inner) g.priority;
-        }
-  | Special s -> Special { s with priority = opt (expr r inner) s.priority }
-
-let spec_event r inner (e : spec_event) =
-  let exo = opt (expr r inner) in
-  let throttle (t : event_throttle) =
-    { count = expr r inner t.count; every = exo t.every }
-  in
-  {
-    e with
-    params = formal_params r inner e.params;
-    id = exo e.id;
-    throttle = opt throttle e.throttle;
-  }
-
-let spec_param r inner (p : spec_param) =
-  let exo = opt (expr r inner) in
-  {
-    p with
-    type_ = type_name r inner p.type_;
-    default = exo p.default;
-    id = exo p.id;
-    set_opcode = exo p.set_opcode;
-    save_opcode = exo p.save_opcode;
-  }
-
-let spec_tlm_channel r inner (t : spec_tlm_channel) =
-  let limit (k, e) = (k, expr r inner e) in
-  {
-    t with
-    type_ = type_name r inner t.type_;
-    id = opt (expr r inner) t.id;
-    low = List.map limit t.low;
-    high = List.map limit t.high;
-  }
-
-let component_member r inner : component_member -> component_member =
-  let ex = expr r inner and exo = opt (expr r inner) in
-  let ty = type_name r inner and params = formal_params r inner in
-  function
-  | Def_alias_type t -> Def_alias_type { t with type_ = ty t.type_ }
-  | Def_array a -> Def_array (def_array r inner a)
-  | Def_constant k -> Def_constant { k with value = ex k.value }
-  | Def_enum e -> Def_enum (def_enum r inner e)
-  | Def_state_machine sm -> Def_state_machine (def_state_machine r inner sm)
-  | Def_struct s -> Def_struct (def_struct r inner s)
-  | Spec_command k ->
-      Spec_command
-        {
-          k with
-          params = params k.params;
-          opcode = exo k.opcode;
-          priority = exo k.priority;
-        }
-  | Spec_container k ->
-      Spec_container
-        { k with id = exo k.id; default_priority = exo k.default_priority }
-  | Spec_event e -> Spec_event (spec_event r inner e)
-  | Spec_internal_port p ->
-      Spec_internal_port
-        { p with params = params p.params; priority = exo p.priority }
-  | Spec_param p -> Spec_param (spec_param r inner p)
-  | Spec_port_instance p -> Spec_port_instance (port_instance r inner p)
-  | Spec_record k -> Spec_record { k with type_ = ty k.type_; id = exo k.id }
-  | Spec_sm_instance s ->
-      Spec_sm_instance
-        {
-          s with
-          machine = qi r inner `State_machine s.machine;
-          priority = exo s.priority;
-        }
-  | Spec_tlm_channel t -> Spec_tlm_channel (spec_tlm_channel r inner t)
-  | Spec_import_interface q -> Spec_import_interface (qi r inner `Interface q)
-  | (Def_abs_type _ | Spec_port_matching _ | Spec_include _) as m -> m
-
-let def_component r inner (c : def_component) =
-  let inner = inner @ [ c.name.data ] in
-  let member = component_member r inner in
-  { c with members = List.map (annotated (map_node member)) c.members }
-
-let def_component_instance r inner (i : def_component_instance) =
-  let exo = opt (expr r inner) in
-  let init (s : spec_init) = { s with phase = expr r inner s.phase } in
-  {
-    i with
-    component = qi r inner `Component i.component;
-    base_id = expr r inner i.base_id;
-    queue_size = exo i.queue_size;
-    stack_size = exo i.stack_size;
-    priority = exo i.priority;
-    cpu = exo i.cpu;
-    init = List.map (annotated (map_node init)) i.init;
-  }
-
-let port_instance_id r inner (p : port_instance_id node) =
-  map_node
-    (fun (p : port_instance_id) ->
-      { p with component = qi r inner `Instance p.component })
-    p
-
-let connection r inner (c : connection) =
-  let exo = opt (expr r inner) in
-  {
-    c with
-    from_port = port_instance_id r inner c.from_port;
-    from_index = exo c.from_index;
-    to_port = port_instance_id r inner c.to_port;
-    to_index = exo c.to_index;
-  }
-
-let tlm_packet_set r inner (s : spec_tlm_packet_set) =
-  let inst = qi r inner `Instance in
-  let member : tlm_packet_set_member -> tlm_packet_set_member = function
-    | Packet p ->
-        Packet
-          {
-            p with
-            id = opt (expr r inner) p.id;
-            group = expr r inner p.group;
-            channels = List.map inst p.channels;
-          }
-    | Include _ as m -> m
-  in
-  {
-    s with
-    members = List.map (annotated (map_node member)) s.members;
-    omit = List.map inst s.omit;
-  }
-
-let topology_member r inner : topology_member -> topology_member =
-  let inst = qi r inner `Instance in
-  function
-  | Comp_instance c ->
-      Comp_instance
-        {
-          instance = inst c.instance;
-          params = List.map (fun (x, e) -> (x, expr r inner e)) c.params;
-        }
-  | Connection_graph (Direct d) ->
-      let connections =
-        List.map (annotated (map_node (connection r inner))) d.graph_connections
-      in
-      Connection_graph (Direct { d with graph_connections = connections })
-  | Connection_graph (Pattern p) ->
-      Connection_graph
-        (Pattern
-           {
-             p with
-             pattern_source = inst p.pattern_source;
-             pattern_targets = List.map inst p.pattern_targets;
-           })
-  | Port p -> Port { p with port = port_instance_id r inner p.port }
-  | Tlm_packet_set s -> Tlm_packet_set (tlm_packet_set r inner s)
-  | Top_import q -> Top_import (inst q)
-  | Include _ as m -> m
-
-let def_topology r inner (t : def_topology) =
-  (* Two instance parameters bound to one instance name it once. *)
+(* Two instance parameters bound to one instance name it once: of the members
+   [renamed] of a topology, those whose instance a renaming makes one that an
+   earlier member names. *)
+let distinct_instances members renamed =
   let seen = Hashtbl.create 8 in
   let instance_name (m : topology_member node) =
     match m.data with
     | Comp_instance c -> Some (string_of_qual_ident c.instance.data)
     | _ -> None
   in
-  let rename ((_, m, _) as ann) =
-    let ((_, m', _) as renamed) =
-      annotated (map_node (topology_member r inner)) ann
-    in
-    match (instance_name m, instance_name m') with
-    | Some before, Some after ->
-        if before <> after && Hashtbl.mem seen after then None
-        else (
-          Hashtbl.replace seen after ();
-          Some renamed)
-    | _ -> Some renamed
-  in
+  List.filter_map
+    (fun ((_, m, _), ((_, m', _) as renamed)) ->
+      match (instance_name m, instance_name m') with
+      | Some before, Some after ->
+          if before <> after && Hashtbl.mem seen after then None
+          else (
+            Hashtbl.replace seen after ();
+            Some renamed)
+      | _ -> Some renamed)
+    (List.combine members renamed)
+
+(* The mapper that renames the uses of names with [r], at the path [inner]
+   inside the members being renamed. Templates and expansions are renamed
+   where they are expanded. *)
+let rec mapper (r : renamer) inner =
   {
-    t with
-    implements = List.map (qi r inner `Interface) t.implements;
-    members = List.filter_map rename t.members;
+    default_mapper with
+    expr =
+      (fun m e ->
+        match e.data with
+        | Ident id -> (
+            match r inner `Value id with
+            | Path p -> { e with data = abs_expr id.loc p }
+            | Expr a -> { e with data = a.data }
+            | Keep | Type_name _ | Qual _ -> e)
+        | _ -> default_mapper.expr m e);
+    type_name =
+      (fun m t ->
+        match t.data with
+        | Qual ({ data = Unqualified id; _ } as q) -> (
+            match r inner `Type id with
+            | Type_name a -> a
+            | Path p -> { t with data = Qual { q with data = abs_qi id.loc p } }
+            | Keep | Expr _ | Qual _ -> t)
+        | _ -> default_mapper.type_name m t);
+    qual_ident = (fun _ g q -> qi r inner g q);
+    enter = (fun _ s -> mapper r (inner @ [ scope_name s ]));
+    module_member =
+      (fun m -> function
+        | (Def_module_template _ | Spec_loc _ | Spec_template_expand _) as d ->
+            d
+        | Def_topology t as d -> (
+            match default_mapper.module_member m d with
+            | Def_topology t' ->
+                Def_topology
+                  { t' with members = distinct_instances t.members t'.members }
+            | d' -> d')
+        | d -> default_mapper.module_member m d);
   }
 
-let def_interface r inner (i : def_interface) =
-  let member : interface_member -> interface_member = function
-    | Port_instance p -> Port_instance (port_instance r inner p)
-    | Import q -> Import (qi r inner `Interface q)
-  in
-  { i with members = List.map (annotated (map_node member)) i.members }
+let expr r inner e =
+  let m = mapper r inner in
+  m.expr m e
 
-let rec module_member r inner (m : module_member) : module_member =
-  match m with
-  | Def_alias_type t ->
-      Def_alias_type { t with type_ = type_name r inner t.type_ }
-  | Def_array a -> Def_array (def_array r inner a)
-  | Def_component c -> Def_component (def_component r inner c)
-  | Def_component_instance i ->
-      Def_component_instance (def_component_instance r inner i)
-  | Def_constant c -> Def_constant { c with value = expr r inner c.value }
-  | Def_enum e -> Def_enum (def_enum r inner e)
-  | Def_interface i -> Def_interface (def_interface r inner i)
-  | Def_module d ->
-      Def_module
-        { d with members = members r (inner @ [ d.name.data ]) d.members }
-  | Def_port p ->
-      Def_port
-        {
-          p with
-          params = formal_params r inner p.params;
-          return = opt (type_name r inner) p.return;
-        }
-  | Def_state_machine sm -> Def_state_machine (def_state_machine r inner sm)
-  | Def_struct s -> Def_struct (def_struct r inner s)
-  | Def_system s ->
-      Def_system { s with topology = qi r inner `Instance s.topology }
-  | Def_topology t -> Def_topology (def_topology r inner t)
-  | ( Def_abs_type _ | Def_module_template _ | Spec_include _ | Spec_loc _
-    | Spec_template_expand _ ) as m ->
-      m
+let type_name r inner t =
+  let m = mapper r inner in
+  m.type_name m t
 
-and members r inner ms =
-  List.map (annotated (map_node (module_member r inner))) ms
+let members r inner ms =
+  let m = mapper r inner in
+  map_members m (m.module_member m) ms
 
 type expansion = {
   at : string list; (* The module of the expansion. *)
@@ -570,8 +311,10 @@ let rec value full ~listed ~seen path (e : expr node) =
   match e.data with
   | Array es -> { e with data = Array (List.map v es) }
   | Struct ms ->
-      let member (m : struct_member) = { m with value = v m.value } in
-      { e with data = Struct (List.map (map_node member) ms) }
+      let member (m : struct_member node) =
+        { m with data = { m.data with value = v m.data.value } }
+      in
+      { e with data = Struct (List.map member ms) }
   | _ -> (
       match Option.bind (name_of e) (resolve_qi full path `Value) with
       | Some (p, { def = Constant_def c; loc; _ })
@@ -877,10 +620,13 @@ let check_expansion full p =
 
 (* The members [ms] of a template, copied into the expansion at [at]. *)
 let copy ~at ms =
-  let module C = Noloc.Map (struct
-    let loc l = { l with expanded_at = Some at }
-  end) in
-  List.map C.module_member ms
+  let m =
+    {
+      default_mapper with
+      location = (fun l -> { l with expanded_at = Some at });
+    }
+  in
+  map_members m (m.module_member m) ms
 
 (* The names of the constants that [ms] defines, in [listed]. *)
 let rec list_constants listed ms =
