@@ -306,13 +306,8 @@ let check_enum_def ~scope ~loc tu_env (e : Ast.def_enum) =
   let rep_type =
     match e.type_ with
     | Some t ->
-        if not (is_integer_type t.data) then
-          if not (is_integer_type_resolved tu_env t) then
-            [
-              error ~scope t.loc
-                (Fmt.str "enum rep type must be an integer type");
-            ]
-          else []
+        if not (is_integer_type_resolved tu_env t) then
+          [ error ~scope t.loc "enum rep type must be an integer type" ]
         else []
     | None -> []
   in

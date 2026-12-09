@@ -184,19 +184,15 @@ let absolutely full path : renamer =
 
 let absolute full path e = expr (absolutely full path) [] e
 
-(* The definition that [t] names at [path], aliases followed, with the module
-   that holds it. *)
-let rec named_type full path (t : type_name node) =
-  match t.data with
-  | Qual q -> (
-      match resolve_qi full path `Type q.data with
-      | Some (p, { def = Type_def (Alias_def t); _ }) ->
-          named_type full (parent p) t
-      | Some (p, { def = Type_def d; _ }) -> Some (parent p, d)
-      | Some _ | None -> None)
-  | Bool | Float _ | Int _ | String _ -> None
+(* The definition that [t] names at [path], aliases followed, with its full
+   name, unless [seen], the full names of the definitions being converted,
+   holds it: a type that contains itself, which {!Check_sym} reports. *)
+let named_type full ~seen path (t : type_name node) =
+  match Check_tu_env.underlying_type ~visited:seen (at full path) t.data with
+  | Defined { name; def; _ } -> Some (name, def)
+  | Primitive _ | Unknown_type -> None
 
-let rec default_value full path (t : type_name node) =
+let rec default_value full ~seen path (t : type_name node) =
   let lit l = Some (node t.loc (Literal l)) in
   match t.data with
   | Int _ -> lit (Int "0")
@@ -204,38 +200,41 @@ let rec default_value full path (t : type_name node) =
   | Bool -> lit (Bool false)
   | String _ -> lit (String "")
   | Qual _ -> (
-      match named_type full path t with
-      | Some (p, Struct_def s) -> (
+      match named_type full ~seen path t with
+      | Some (n, Struct_def s) -> (
+          let p = parent n in
           match s.default with
-          | Some d -> Some (convert full p t (absolute full p d))
-          | None -> Some (convert full p t (node t.loc (Struct []))))
-      | Some (p, Array_def a) -> (
+          | Some d -> Some (convert full ~seen p t (absolute full p d))
+          | None -> Some (convert full ~seen p t (node t.loc (Struct []))))
+      | Some (n, Array_def a) -> (
+          let p = parent n in
           match a.default with
-          | Some d -> Some (convert full p t (absolute full p d))
+          | Some d -> Some (convert full ~seen p t (absolute full p d))
           | None ->
+              let seen = n :: seen in
               Option.map
-                (fun v -> replicate full p a v)
-                (default_value full p a.elt_type))
-      | Some (p, Enum_def e) -> (
-          let inside = p @ [ e.name.data ] in
+                (fun v -> replicate full ~seen p a v)
+                (default_value full ~seen p a.elt_type))
+      | Some (n, Enum_def e) -> (
           match (e.default, e.constants) with
-          | Some d, _ -> Some (absolute full inside d)
+          | Some d, _ -> Some (absolute full n d)
           | None, (_, c, _) :: _ ->
-              Some (node t.loc (abs_expr t.loc (inside @ [ c.data.name.data ])))
+              Some (node t.loc (abs_expr t.loc (n @ [ c.data.name.data ])))
           | None, [] -> None)
       | Some _ | None -> None)
 
-and replicate full path (a : def_array) (v : expr node) =
+and replicate full ~seen path (a : def_array) (v : expr node) =
   match Ast.int_literal a.size with
   | Some n -> node v.loc (Array (List.init n (fun _ -> v)))
-  | None -> convert full path a.elt_type v
+  | None -> convert full ~seen path a.elt_type v
 
 (* [e] converted to [t]: a struct literal gets the members that it omits, with
    the default value of their type, and a scalar stands for an array of
    copies. *)
-and convert full path (t : type_name node) (e : expr node) =
-  match (named_type full path t, e.data) with
-  | Some (p, Struct_def s), Struct given ->
+and convert full ~seen path (t : type_name node) (e : expr node) =
+  match (named_type full ~seen path t, e.data) with
+  | Some (n, Struct_def s), Struct given ->
+      let p = parent n and seen = n :: seen in
       let find name =
         List.find_opt
           (fun (m : struct_member node) -> m.data.name.data = name)
@@ -259,7 +258,8 @@ and convert full path (t : type_name node) (e : expr node) =
                   {
                     g.data with
                     value =
-                      sized ~default:false (convert full p m.type_ g.data.value);
+                      sized ~default:false
+                        (convert full ~seen p m.type_ g.data.value);
                   };
               }
         | None ->
@@ -268,7 +268,7 @@ and convert full path (t : type_name node) (e : expr node) =
                 node e.loc
                   ({ name = m.name; value = sized ~default:true v }
                     : struct_member))
-              (default_value full p m.type_)
+              (default_value full ~seen p m.type_)
       in
       let known (g : struct_member node) =
         List.exists
@@ -278,10 +278,12 @@ and convert full path (t : type_name node) (e : expr node) =
       in
       let extra = List.filter (fun g -> not (known g)) given in
       { e with data = Struct (List.filter_map member s.members @ extra) }
-  | Some (p, Array_def a), Array es ->
-      { e with data = Array (List.map (convert full p a.elt_type) es) }
-  | Some (p, Array_def a), (Literal _ | Binop _ | Unop _) ->
-      replicate full p a (convert full p a.elt_type e)
+  | Some (n, Array_def a), Array es ->
+      let p = parent n and seen = n :: seen in
+      { e with data = Array (List.map (convert full ~seen p a.elt_type) es) }
+  | Some (n, Array_def a), (Literal _ | Binop _ | Unop _) ->
+      let p = parent n and seen = n :: seen in
+      replicate full ~seen p a (convert full ~seen p a.elt_type e)
   | _ -> e
 
 (* [e], at [path], with each name of a constant replaced by the value of the
@@ -325,7 +327,7 @@ let binding full ~listed ~def_at ~site (p : template_param node)
   match (p.data, a.data) with
   | Constant_param p, Constant_arg e ->
       let e = value full ~listed ~seen:[] site e in
-      Some (`Value, p.name.data, Expr (convert full def_at p.type_ e))
+      Some (`Value, p.name.data, Expr (convert full ~seen:[] def_at p.type_ e))
   | Type_param n, Type_arg t -> Some (`Type, n.data, Type_name t)
   | Instance_param p, Instance_arg q -> Some (`Instance, p.name.data, Qual q)
   | _ -> None
