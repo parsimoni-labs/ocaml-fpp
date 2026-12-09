@@ -990,7 +990,21 @@ let test_queues () =
   Alcotest.(check (list string))
     "queues"
     [ "M.Sub M.r Q 4 " ^ inputs; "T M.r Q 4 " ^ inputs; "T M.q Q 10 " ^ inputs ]
-    got
+    got;
+  (* fpp-check: invalid integer value -1: value may not be negative. *)
+  Alcotest.(check (list (option int)))
+    "invalid queue size" [ None ]
+    (List.map
+       (fun (q : Fpp.queue) -> q.queue_size)
+       (List.assoc "T"
+          (Fpp.queues
+             (parse
+                {|
+    port P
+    queued component Q { async input port a: P }
+    instance q: Q base id 0x100 queue size -1
+    topology T { instance q }
+  |}))))
 
 (* The synchronous port cycles that [src] warns of, each at its line and
    column. *)
@@ -1279,6 +1293,8 @@ let test_integer_values () =
     (packets "packet P1 group -1.5 { }");
   expect_error ~substr:"invalid integer value 2147483648: value out of range"
     (packets "packet P1 group 0x80000000 { }");
+  expect_error ~substr:"invalid integer value -4294967296: value out of range"
+    (packets "packet P1 group -0x100000000 { }");
   expect_no_errors (packets "packet P1 id 0x100000000 group 0 { }");
   expect_error ~substr:"invalid integer value -1: value may not be negative"
     (packets "packet P1 id -1.5 group 0 { }");
