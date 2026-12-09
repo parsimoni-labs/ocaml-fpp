@@ -7,13 +7,11 @@ type instance = {
       (** Its OCaml name: its own name, or its full name with [_] between its
           parts where another instance has an own name spelt the same. *)
   full : string;  (** Its full name. *)
+  module_ : string;  (** Its OCaml module. *)
+  var : string;  (** Its OCaml variable. *)
   def : Topology.instance_def;
 }
 (* An instance of the expanded topology. *)
-
-(* The module and the variable of the instance of OCaml name [name]. *)
-let module_name name = constructor_name name
-let var_name name = sanitize_ident name
 
 (* The value [v] of the first pre-annotation [@ ocaml.key v] of [pre]. *)
 let annotation key (pre : string list) =
@@ -90,9 +88,8 @@ let instance_param_annotations inst_annots inst_name =
     (fun (n, ci_params) ->
       if n = inst_name then
         List.iter
-          (fun ((name : Ast.ident Ast.node), (value : Ast.expr Ast.node)) ->
-            let param_name = snake_of_camel name.data in
-            Hashtbl.replace tbl param_name value)
+          (fun ((name : Ast.ident Ast.node), (e : Ast.expr Ast.node)) ->
+            Hashtbl.replace tbl (value [ name.data ]) e)
           ci_params)
     inst_annots;
   tbl
@@ -125,7 +122,7 @@ let constructor_port (comp : Ast.def_component) =
    [connect]. *)
 let method_name (comp : Ast.def_component) =
   match constructor_port comp with
-  | Some p -> sanitize_ident p.name.data
+  | Some p -> value [ p.name.data ]
   | None -> "connect"
 
 (* Whether the constructor of [comp] returns a value that is not a promise: a
@@ -221,7 +218,7 @@ let topo_sort_instances resolved connections =
 let conns_from inst_name port_name connections =
   List.filter
     (fun (c : Topology.connection) ->
-      c.from.instance = inst_name && snake_of_camel c.from.port = port_name)
+      c.from.instance = inst_name && value [ c.from.port ] = port_name)
     connections
 
 (* Compute unique target instances for an instance from its output port
@@ -249,12 +246,13 @@ let target_instances ?(runtime_only = false) inst_name
     let to_inst = c.to_.instance in
     if not (Hashtbl.mem seen to_inst) then (
       Hashtbl.add seen to_inst ();
-      if List.exists (fun i -> i.name = to_inst) sorted then
-        targets := to_inst :: !targets)
+      match List.find_opt (fun i -> i.name = to_inst) sorted with
+      | Some i -> targets := i :: !targets
+      | None -> ())
   in
   List.iter
     (fun (outp : Ast.port_instance_general) ->
-      let port_name = snake_of_camel outp.name.data in
+      let port_name = value [ outp.name.data ] in
       List.iter add_target (conns_from inst_name port_name connections))
     outputs;
   List.rev !targets
@@ -357,7 +355,7 @@ let cross_group_exports partitioned all_conns =
   let all_up_to =
     Array.init n (fun i ->
         List.concat_map
-          (fun (_, insts) -> List.map (fun i -> i.name) insts)
+          (fun (_, insts) -> insts)
           (List.filteri (fun j _ -> j <= i) partitioned))
   in
   List.mapi
@@ -374,7 +372,7 @@ let cross_group_exports partitioned all_conns =
             (fun later_name -> connection_targets later_name all_conns)
             later_inst_names
         in
-        List.filter (fun name -> List.mem name later_deps) all_up_to.(i))
+        List.filter (fun i -> List.mem i.name later_deps) all_up_to.(i))
     partitioned
 
 (* Whether a port is a dependency-only marker ([port Dep]). Dep ports model
@@ -417,7 +415,7 @@ let build_type_env tu =
 let interface_port env method_name pre (p : Ast.port_instance_general) =
   if p.kind <> Sync_input then None
   else
-    let fpp_name = sanitize_ident p.name.data in
+    let fpp_name = value [ p.name.data ] in
     if fpp_name = method_name || fpp_name = "connect" then None
     else
       let ot = annotation "type" pre in
@@ -537,11 +535,11 @@ let unconnected_input_ports i connections =
   in
   List.filter
     (fun (p : Ast.port_instance_general) ->
-      let port_name = snake_of_camel p.name.data in
+      let port_name = value [ p.name.data ] in
       not
         (List.exists
            (fun (c : Topology.connection) ->
-             c.to_.instance = i.name && snake_of_camel c.to_.port = port_name)
+             c.to_.instance = i.name && value [ c.to_.port ] = port_name)
            connections))
     input_ports
 
@@ -554,7 +552,7 @@ type setting = Override of Ast.expr Ast.node | Code of string
    [None], for a Cmdliner term with the default of [p]. *)
 let param_setting inst_annots inst_name (d : Topology.instance_def) idx
     (p : Ast.spec_param) =
-  let param_name = snake_of_camel p.name.data in
+  let param_name = value [ p.name.data ] in
   let annot_overrides = instance_param_annotations inst_annots inst_name in
   match Hashtbl.find_opt annot_overrides param_name with
   | Some v -> Some (Override v)
@@ -568,9 +566,6 @@ let setting_code ~type_env (d : Topology.instance_def) (p : Ast.spec_param) =
   | Override v -> override_code ~type_env d.comp_env p.type_.data v
   | Code c -> c
 
-(* The binding of a value whose OCaml name is [parts]. *)
-let param_binding parts = sanitize_ident (String.concat "_" parts)
-
 (* Emit the labelled arguments [args] that Runtime instances give a connect
    call: those that are not optional, each the value of the binding of its
    port, by [names]. The callee gives the optional ones their defaults. *)
@@ -578,8 +573,8 @@ let pp_runtime_labelled_args ppf ~names args =
   List.iter
     (fun (src, (id : Ast.ident Ast.node), optional) ->
       if not optional then
-        pf ppf " ~%s:(%s ())" (sanitize_ident id.data)
-          (param_binding (names src.name id.data)))
+        pf ppf " ~%s:(%s ())" (value [ id.data ])
+          (value (names src.name id.data)))
     args
 
 (* The argument that a parameter of an instance gives its constructor: the
@@ -638,12 +633,7 @@ let bindings inst_annots sorted connections non_rt =
 let binding_names bound =
   let q inst_name name = inst_name ^ "." ^ name in
   let parts = name_parts (List.map (fun b -> q b.inst.name b.id.data) bound) in
-  fun inst_name name -> List.map snake_of_camel (parts (q inst_name name))
-
-(* The command-line flag of a parameter whose OCaml name is [parts]: its parts
-   in kebab case, as a Mirage key is after its group. *)
-let param_flag parts =
-  String.map (fun c -> if c = '_' then '-' else c) (String.concat "_" parts)
+  fun inst_name name -> parts (q inst_name name)
 
 (* Emit the arguments of the parameters of the instance [inst], labelled or
    positional. *)
@@ -656,8 +646,7 @@ let pp_component_params ppf ~type_env ~names has_any_arg positional_params
         | Set s -> Some (setting_code ~type_env inst.def p s)
         | Omitted -> None
         | Term ->
-            Fmt.kstr Option.some "(%s ())"
-              (param_binding (names inst.name p.name.data))
+            Fmt.kstr Option.some "(%s ())" (value (names inst.name p.name.data))
       in
       Option.iter
         (fun code ->
@@ -668,8 +657,7 @@ let pp_component_params ppf ~type_env ~names has_any_arg positional_params
           else
             pf ppf " %s%s:%s"
               (if optional then "?" else "~")
-              (sanitize_ident p.name.data)
-              code)
+              (value [ p.name.data ]) code)
         code)
     (args inst_annots inst)
 
@@ -684,8 +672,8 @@ let pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params =
         then String.sub raw_name 1 (String.length raw_name - 1)
         else raw_name
       in
-      let param_name = sanitize_ident base_name in
-      let annot_name = snake_of_camel raw_name in
+      let param_name = value [ base_name ] in
+      let annot_name = value [ raw_name ] in
       match resolve_port_param_value inst_annots inst_name annot_name with
       | Some e ->
           has_any_arg := true;
@@ -701,7 +689,7 @@ let pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params =
    [let*] and the [in] that its caller adds. *)
 let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
   let inst_name = i.name and comp = i.def.comp in
-  let mod_name = module_name inst_name in
+  let mod_name = i.module_ in
   let method_name = method_name comp in
   let targets =
     target_instances ~runtime_only:true inst_name comp connections sorted
@@ -713,7 +701,7 @@ let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
   let config_ports =
     List.filter
       (fun (p : Ast.port_instance_general) ->
-        sanitize_ident p.name.data <> method_name)
+        value [ p.name.data ] <> method_name)
       config_ports
   in
   pf ppf "%s.%s" mod_name method_name;
@@ -726,12 +714,12 @@ let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
   List.iter
     (fun (p : Ast.port_instance_general) ->
       has_any_arg := true;
-      pf ppf " ~%s" (sanitize_ident p.name.data))
+      pf ppf " ~%s" (value [ p.name.data ]))
     config_ports;
   List.iter
     (fun target_inst ->
       has_any_arg := true;
-      pf ppf " %s" (var_name target_inst))
+      pf ppf " %s" target_inst.var)
     targets;
   List.iter (fun f -> f ()) (List.rev !positional_params);
   if not !has_any_arg then pf ppf " ()"
@@ -739,13 +727,13 @@ let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
 (* The instance names that later instances or the exports refer to. *)
 let group_used_vars exports insts all_conns sorted =
   let tbl = Hashtbl.create 8 in
-  List.iter (fun e -> Hashtbl.replace tbl e ()) exports;
+  List.iter (fun e -> Hashtbl.replace tbl e.name ()) exports;
   List.iter
     (fun i ->
       let targets =
         target_instances ~runtime_only:true i.name i.def.comp all_conns sorted
       in
-      List.iter (fun t -> Hashtbl.replace tbl t ()) targets)
+      List.iter (fun t -> Hashtbl.replace tbl t.name ()) targets)
     insts;
   tbl
 
@@ -756,10 +744,7 @@ let pp_group_let_chain ppf ~type_env ~names n need_tuple_return used_vars insts
     (fun k i ->
       let is_last = k = n - 1 in
       let sync = is_sync_return_method i.def.comp in
-      let var =
-        let v = var_name i.name in
-        if Hashtbl.mem used_vars i.name then v else "_" ^ v
-      in
+      let var = if Hashtbl.mem used_vars i.name then i.var else unused i.var in
       if is_last && not need_tuple_return then (
         pf ppf "@,  ";
         if sync then pf ppf "Lwt.return (";
@@ -776,7 +761,7 @@ let pp_group_let_chain ppf ~type_env ~names n need_tuple_return used_vars insts
     insts;
   if need_tuple_return then
     pf ppf "@,  Lwt.return (%s)"
-      (String.concat ", " (List.map var_name exports))
+      (String.concat ", " (List.map (fun i -> i.var) exports))
 
 (* Emit a lazy group binding. [prev_group] is the name and exports of the
    previous group (if any). [exports] lists instance names this group must
@@ -793,7 +778,7 @@ let pp_group_function ppf ~type_env ~names ~prev_group group_name insts
   let need_tuple_return =
     match exports with
     | [] -> false
-    | [ single ] -> single <> last_inst_name
+    | [ single ] -> single.name <> last_inst_name
     | _ -> true
   in
   if not needs_lwt_syntax then
@@ -812,10 +797,9 @@ let pp_group_function ppf ~type_env ~names ~prev_group group_name insts
     | None -> ()
     | Some (prev_name, prev_exports) -> (
         match prev_exports with
-        | [ name ] ->
-            pf ppf "@,  let* %s = Lazy.force %s in" (var_name name) prev_name
+        | [ name ] -> pf ppf "@,  let* %s = Lazy.force %s in" name.var prev_name
         | _ ->
-            let vars = List.map var_name prev_exports in
+            let vars = List.map (fun i -> i.var) prev_exports in
             pf ppf "@,  let* (%s) = Lazy.force %s in" (String.concat ", " vars)
               prev_name));
     let used_vars = group_used_vars exports insts all_conns sorted in
@@ -828,13 +812,13 @@ let pp_group_function ppf ~type_env ~names ~prev_group group_name insts
    [inst] for an [external param], or else one that reads the flag of the OCaml
    name of [p], with the value of its default. *)
 let pp_term ppf ~names inst (p : Ast.spec_param) =
-  let param_name = sanitize_ident p.name.data in
+  let param_name = value [ p.name.data ] in
   let parts = names inst.name p.name.data in
-  pf ppf "let %s =" (param_binding parts);
+  pf ppf "let %s =" (value parts);
   if p.external_ then
     let m =
       match Check_env.scope_of inst.def.comp_name with
-      | "" -> module_name inst.name
+      | "" -> inst.module_
       | prefix -> prefix
     in
     pf ppf " Mirage_runtime.register_arg @@@@ %s.%s" m param_name
@@ -845,7 +829,7 @@ let pp_term ppf ~names inst (p : Ast.spec_param) =
         p.default
     in
     pf ppf "@,  let doc = Cmdliner.Arg.info ~doc:%S [%S] in" param_name
-      (param_flag parts);
+      (flag parts);
     let conv = cmdliner_conv p.type_.data in
     match
       (p.type_.data, default, Option.bind default (literal p.type_.data))
@@ -870,7 +854,7 @@ let pp_module_aliases ppf all_conns module_break non_rt =
     (fun i ->
       let targets = target_instances i.name i.def.comp all_conns non_rt in
       if targets = [] then
-        let mod_name = module_name i.name in
+        let mod_name = i.module_ in
         let comp_name = i.def.comp_name in
         if String.contains comp_name '.' && comp_name <> mod_name then (
           module_break ();
@@ -881,8 +865,7 @@ let pp_module_aliases ppf all_conns module_break non_rt =
    it is in a module, [Instance_name.Make] otherwise. *)
 let functor_path i =
   let comp_name = i.def.comp_name in
-  if String.contains comp_name '.' then comp_name
-  else module_name i.name ^ ".Make"
+  if String.contains comp_name '.' then comp_name else i.module_ ^ ".Make"
 
 let pp_functor_applications ppf all_conns module_break non_rt =
   List.iter
@@ -890,8 +873,8 @@ let pp_functor_applications ppf all_conns module_break non_rt =
       let targets = target_instances i.name i.def.comp all_conns non_rt in
       if targets <> [] then (
         module_break ();
-        pf ppf "module %s = %s" (module_name i.name) (functor_path i);
-        List.iter (fun t -> pf ppf "(%s)" (module_name t)) targets))
+        pf ppf "module %s = %s" i.module_ (functor_path i);
+        List.iter (fun t -> pf ppf "(%s)" t.module_) targets))
     non_rt
 
 (* Emit [module type X = Sig.Path] for components with interface ports and an
@@ -906,7 +889,7 @@ let pp_derived_module_types ppf env module_break non_rt =
       | Some sig_path ->
           if ports = [] then ()
           else begin
-            let mod_type_name = module_name i.name in
+            let mod_type_name = i.module_ in
             module_break ();
             pf ppf "module type %s = %s" mod_type_name sig_path
           end)
@@ -931,7 +914,7 @@ type topology = {
    not named [Dataflow], by graph, in the order of their first connection. The
    [Dataflow] graphs model runtime callbacks, not functor dependencies. *)
 let construction_groups connections =
-  let graph (c : Topology.connection) = sanitize_ident c.graph in
+  let graph (c : Topology.connection) = value [ c.graph ] in
   let connections = List.filter (fun c -> graph c <> "dataflow") connections in
   let names =
     List.fold_left
@@ -952,18 +935,28 @@ let full_names (t : Topology.t) conns =
       conns
 
 (* The topology [t], whose connections are [conns], to generate with the OCaml
-   types [type_env] and the OCaml name [ocaml] of the full name of each
+   types [type_env] and the OCaml name [parts] of the full name of each
    instance, if it generates code: the values that it binds, and the topology
    with the OCaml names [names] of these values: its construction connections,
    its instances in dependency order, and those whose component is not
    [Runtime]. *)
-let topology ~type_env ~ocaml ((t : Topology.t), conns) =
+let topology ~type_env ~parts ((t : Topology.t), conns) =
+  let ocaml full = String.concat "_" (parts full) in
   let ctx = Topology.ctx t.env in
   let instances =
     List.filter_map
       (fun (full, _) ->
         match Topology.instance_def ctx full with
-        | Ok def -> Some { name = ocaml full; full; def }
+        | Ok def ->
+            let parts = parts full in
+            Some
+              {
+                name = ocaml full;
+                full;
+                module_ = module_ parts;
+                var = value parts;
+                def;
+              }
         | Error _ -> None)
       (Topology.instance_names t.members)
   in
@@ -1031,8 +1024,7 @@ let v tu defs =
       (first_of ~key:Fun.id
          (List.concat_map (fun (t, conns) -> full_names t conns) expanded))
   in
-  let ocaml full = String.concat "_" (parts full) in
-  let topologies = List.filter_map (topology ~type_env ~ocaml) expanded in
+  let topologies = List.filter_map (topology ~type_env ~parts) expanded in
   let bound =
     first_of
       ~key:(fun b -> (b.inst.full, b.id.data))
@@ -1068,17 +1060,15 @@ let errors t =
   in
   clashes ~scope:[] "name"
     (List.map
-       (fun i ->
-         (Fmt.str "instance '%s'" i.full, i.def.inst.name, var_name i.name))
+       (fun i -> (Fmt.str "instance '%s'" i.full, i.def.inst.name, i.var))
        instances)
   @ clashes ~scope:[]
       ~taken:
         (List.concat_map groups t.topologies
-        @ List.map (fun i -> var_name i.name) instances)
+        @ List.map (fun i -> i.var) instances)
       "name"
       (List.map
-         (fun b ->
-           (what b, b.id, param_binding (t.names b.inst.name b.id.data)))
+         (fun b -> (what b, b.id, value (t.names b.inst.name b.id.data)))
          t.bound)
 
 let pp_parameters ppf t =
@@ -1193,15 +1183,15 @@ let pp_mli_derived_sig r ppf (d : Topology.instance_def) =
 
 (* The return type of a connect/start call. [start] returns [unit]; [connect]
    returns the module's [t]. *)
-let mli_return_type inst_name (comp : Ast.def_component) =
-  let method_name = method_name comp in
-  if method_name = "start" then "unit" else module_name inst_name ^ ".t"
+let mli_return_type i =
+  let method_name = method_name i.def.comp in
+  if method_name = "start" then "unit" else i.module_ ^ ".t"
 
 (* Emit module declarations for non-runtime instances. *)
 let pp_mli_module_decls ppf r module_break =
   List.iter
     (fun i ->
-      let mod_name = module_name i.name in
+      let mod_name = i.module_ in
       let sig_path = import_sig_path i.def in
       let has_sig_module_type =
         sig_path <> None && interface_ports r.env i.def <> []
@@ -1228,24 +1218,18 @@ let pp_mli_module_decls ppf r module_break =
             pf ppf "module %s : %a" mod_name (pp_mli_derived_sig r) i.def)
     r.non_rt
 
-let export_return_type non_rt name =
-  match List.find_opt (fun i -> i.name = name) non_rt with
-  | Some i -> mli_return_type name i.def.comp
-  | None -> module_name name ^ ".t"
-
 (* The return type of a group binding. *)
-let group_return_type non_rt insts group_exports =
+let group_return_type insts group_exports =
   let last_inst_name =
     match List.rev insts with i :: _ -> i.name | [] -> ""
   in
   match group_exports with
   | ([] | [ _ ])
-    when group_exports = [] || List.hd group_exports = last_inst_name -> (
-      match List.rev insts with
-      | i :: _ -> mli_return_type i.name i.def.comp
-      | [] -> "unit")
+    when group_exports = [] || (List.hd group_exports).name = last_inst_name
+    -> (
+      match List.rev insts with i :: _ -> mli_return_type i | [] -> "unit")
   | _ ->
-      let types = List.map (export_return_type non_rt) group_exports in
+      let types = List.map mli_return_type group_exports in
       "(" ^ String.concat " * " types ^ ")"
 
 (* Emit [val] declarations for lazy group bindings. *)
@@ -1254,7 +1238,7 @@ let pp_mli_val_decls ppf non_rt groups all_conns =
   let exports = cross_group_exports partitioned all_conns in
   List.iter2
     (fun (gname, insts) group_exports ->
-      let ret_type = group_return_type non_rt insts group_exports in
+      let ret_type = group_return_type insts group_exports in
       pf ppf
         "@,\
          @,\

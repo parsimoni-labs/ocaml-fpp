@@ -47,14 +47,9 @@ type sm = {
   has_ctx : bool;
 }
 
-let leaf_ctor sm q =
-  String.concat "_" (List.map constructor_name (sm.leaf_parts q))
-
-let leaf_type sm q =
-  sanitize_ident (String.concat "_" (List.map snake_of_camel (sm.leaf_parts q)))
-
-let choice_fn sm q =
-  "enter_" ^ String.concat "_" (List.map snake_of_camel (sm.choice_parts q))
+let leaf_ctor sm q = module_ (sm.leaf_parts q)
+let leaf_type sm q = value (sm.leaf_parts q)
+let choice_fn sm q = value ("enter" :: sm.choice_parts q)
 
 let sm_of members =
   let actions = collect_actions members in
@@ -122,7 +117,7 @@ let errors (def : Ast.def_state_machine) =
         List.map (leaf leaf_type) sm.leaves
         @ List.map
             (fun (id : Ast.ident Ast.node) ->
-              (Fmt.str "type '%s'" id.data, id, sanitize_ident id.data))
+              (Fmt.str "type '%s'" id.data, id, value [ id.data ]))
             (type_defs members)
       in
       let fns =
@@ -145,7 +140,7 @@ let unchecked what =
   Fmt.invalid_arg "Gen_ml.pp: unchecked state machine, %s" what
 
 let pp_enum ppf (e : Ast.def_enum) =
-  let name = sanitize_ident e.name.data in
+  let name = value [ e.name.data ] in
   pf ppf "@,@,type %s =" name;
   List.iter
     (fun ann ->
@@ -154,24 +149,24 @@ let pp_enum ppf (e : Ast.def_enum) =
     e.constants
 
 let pp_struct_def ppf (s : Ast.def_struct) =
-  let name = sanitize_ident s.name.data in
+  let name = value [ s.name.data ] in
   pf ppf "@,@,type %s = {" name;
   List.iter
     (fun ann ->
       let (m : Ast.struct_type_member) = (Ast.unannotate ann).Ast.data in
       let t = ocaml_type_of_fpp_type m.type_.data in
       let t = match m.size with None -> t | Some _ -> t ^ " array" in
-      pf ppf "@,  %s : %s;" (sanitize_ident m.name.data) t)
+      pf ppf "@,  %s : %s;" (value [ m.name.data ]) t)
     s.members;
   pf ppf "@,}"
 
 let pp_array_def ppf (a : Ast.def_array) =
-  let name = sanitize_ident a.name.data in
+  let name = value [ a.name.data ] in
   let t = ocaml_type_of_fpp_type a.elt_type.data in
   pf ppf "@,@,type %s = %s array" name t
 
 let pp_alias_type_def ppf (a : Ast.def_alias_type) =
-  let name = sanitize_ident a.name.data in
+  let name = value [ a.name.data ] in
   let t = ocaml_type_of_fpp_type a.type_.data in
   pf ppf "@,@,type %s = %s" name t
 
@@ -203,10 +198,9 @@ let pp_signal_type ppf signals =
     List.iter
       (fun (s : Ast.def_signal) ->
         match s.type_ with
-        | None -> pf ppf "@,  | %s" (constructor_name s.name.data)
+        | None -> pf ppf "@,  | %s" (module_ [ s.name.data ])
         | Some tn ->
-            pf ppf "@,  | %s of %s"
-              (constructor_name s.name.data)
+            pf ppf "@,  | %s of %s" (module_ [ s.name.data ])
               (ocaml_type_of_fpp_type tn.data))
       signals)
 
@@ -221,7 +215,7 @@ let pp_actions_sig ppf actions =
           | None -> ""
           | Some tn -> " -> " ^ ocaml_type_of_fpp_type tn.data
         in
-        pf ppf "@,  val %s : ctx%s -> unit" (sanitize_ident a.name.data) extra)
+        pf ppf "@,  val %s : ctx%s -> unit" (value [ a.name.data ]) extra)
       actions;
     pf ppf "@,end")
 
@@ -236,7 +230,7 @@ let pp_guards_sig ppf guards =
           | None -> ""
           | Some tn -> " -> " ^ ocaml_type_of_fpp_type tn.data
         in
-        pf ppf "@,  val %s : ctx%s -> bool" (sanitize_ident g.name.data) extra)
+        pf ppf "@,  val %s : ctx%s -> bool" (value [ g.name.data ]) extra)
       guards;
     pf ppf "@,end")
 
@@ -304,14 +298,14 @@ let choice_needs_value sm c =
   in
   go [] c
 
-let value what = function Some v -> v | None -> unchecked what
+let signal_value what = function Some v -> v | None -> unchecked what
 
 let pp_actions ppf sm ~site ~sig_var ~indent acts =
   List.iter
     (fun (act : Ast.ident Ast.node) ->
-      let n = sanitize_ident act.data in
+      let n = value [ act.data ] in
       if is_typed sm.action_types act.data then
-        let v = value "a typed action without a value" sig_var in
+        let v = signal_value "a typed action without a value" sig_var in
         pf ppf "@,%sA.%s %s %s;" indent n (ctx_var site) v
       else pf ppf "@,%sA.%s %s;" indent n (ctx_var site))
     acts
@@ -331,7 +325,9 @@ let pp_enter ppf sm ~site ~sig_var ~indent n =
   match final with
   | q, Check_env.Choice c ->
       if choice_needs_value sm (q, c) then
-        let v = value "a choice that needs a value without one" sig_var in
+        let v =
+          signal_value "a choice that needs a value without one" sig_var
+        in
         pf ppf "@,%s%s %s %s" indent (choice_fn sm q) (ctx_var site) v
       else pf ppf "@,%s%s %s" indent (choice_fn sm q) (ctx_var site)
   | q, Check_env.State leaf ->
@@ -377,8 +373,8 @@ let pp_choice_fn ppf sm ~needs_rec ~first
   in
   let g = c.data.guard.data in
   if is_typed sm.guard_types g then
-    pf ppf "@,    if G.%s ctx v then (" (sanitize_ident g)
-  else pf ppf "@,    if G.%s ctx then (" (sanitize_ident g);
+    pf ppf "@,    if G.%s ctx v then (" (value [ g ])
+  else pf ppf "@,    if G.%s ctx then (" (value [ g ]);
   body c.data.if_;
   pf ppf "@,    else (";
   body c.data.else_
@@ -400,11 +396,9 @@ let pp_guarded ppf sm ~sig_var ~source guarded unguarded =
       let g = Option.get tr.guard in
       let kw = if i = 0 then "if" else "else if" in
       if is_typed sm.guard_types g.data then
-        let v = value "a typed guard without a value" sig_var in
-        pf ppf "@,        %s G.%s t.ctx %s then begin" kw
-          (sanitize_ident g.data) v
-      else
-        pf ppf "@,        %s G.%s t.ctx then begin" kw (sanitize_ident g.data);
+        let v = signal_value "a typed guard without a value" sig_var in
+        pf ppf "@,        %s G.%s t.ctx %s then begin" kw (value [ g.data ]) v
+      else pf ppf "@,        %s G.%s t.ctx then begin" kw (value [ g.data ]);
       pp_transition ppf sm ~sig_var ~source t;
       pf ppf "@,        end")
     guarded;
@@ -424,11 +418,9 @@ let handles transitions (s : Ast.def_signal) =
 (* Emit the match case for signal [s] in the leaf state [source], whose
    transitions triggered by [s] are [matching]. *)
 let pp_signal_case ppf sm ~source (s : Ast.def_signal) matching =
-  let sig_ctor = constructor_name s.name.data in
+  let sig_ctor = module_ [ s.name.data ] in
   let sig_var =
-    match s.type_ with
-    | None -> None
-    | Some _ -> Some (sanitize_ident s.name.data)
+    match s.type_ with None -> None | Some _ -> Some (value [ s.name.data ])
   in
   let sig_pat =
     match sig_var with None -> sig_ctor | Some v -> Fmt.str "%s %s" sig_ctor v

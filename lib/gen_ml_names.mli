@@ -4,14 +4,31 @@
     identifiers, module names and type expressions used by {!Gen_ml_sm} and
     {!Gen_ml_topology}. This module is internal to the [fpp] library. *)
 
-val snake_of_camel : string -> string
-(** [snake_of_camel s] is [s] in lowercase with an underscore before each
-    uppercase letter except the first, e.g. ["DoorOpen"] becomes ["door_open"].
-*)
+(** {1:idents Identifiers}
 
-val constructor_name : string -> string
-(** [constructor_name s] is [s] with its first letter capitalised, for use as an
-    OCaml constructor or module name. *)
+    Each OCaml name of the generated code is spelt from the parts of a name, FPP
+    identifiers, by one of these rules. *)
+
+val value : string list -> string
+(** [value parts] is the OCaml value name of [parts]: each part in snake case,
+    with an underscore before each uppercase letter but the first, joined by
+    [_], prefixed with [_] when it starts with a digit and suffixed with [_]
+    when it is an OCaml keyword, e.g. [["tlsPort"]] gives ["tls_port"] and
+    [["open"]] gives ["open_"]. *)
+
+val unused : string -> string
+(** [unused v] is the value name [v] prefixed with [_], for a value that is not
+    used. *)
+
+val module_ : string list -> string
+(** [module_ parts] is the OCaml module or constructor name of [parts]: joined
+    by [_], with the first letter capitalised, e.g. [["M"; "ethernet"]] gives
+    ["M_ethernet"]. *)
+
+val flag : string list -> string
+(** [flag parts] is the command-line flag of [parts]: each part in snake case,
+    joined by [-] in place of each underscore, e.g. [["left"; "gain"]] gives
+    ["left-gain"]. *)
 
 (** {1:types Types} *)
 
@@ -21,8 +38,8 @@ val ocaml_type_of_fpp_type :
     [int] for an integer type of at most 32 bits, as MirageOS takes them,
     [int64] for a 64-bit one, [float], [bool] and [string]. Qualified names
     found in [type_env] (default [[]]) map to the associated OCaml type; other
-    qualified names map to a module path ending in the type name as
-    {!sanitize_ident} spells it. *)
+    qualified names map to a module path ending in the {!value} of the type
+    name. *)
 
 val cmdliner_conv : Ast.type_name -> string
 (** [cmdliner_conv tn] is the name of the [Cmdliner.Arg] converter of the values
@@ -32,13 +49,6 @@ val literal : Ast.type_name -> Check_tu_env.eval_result -> string option
 (** [literal tn v] is the OCaml literal of [v], a value of [tn], in the OCaml
     type of [tn], or a string literal for a named type. It is [None] when [v] is
     not a value of that OCaml type. *)
-
-(** {1:idents Identifiers} *)
-
-val sanitize_ident : string -> string
-(** [sanitize_ident name] is the snake-case form of [name], prefixed with [_]
-    when it starts with a digit and suffixed with [_] when it is an OCaml
-    keyword. *)
 
 (** {1:spellings Spellings} *)
 
