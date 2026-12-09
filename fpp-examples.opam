@@ -86,6 +86,7 @@ depends: [
   "rresult"
   "sexplib0"
   "chamelon-unix"
+  "ocamlfind" {with-test}
   "odoc" {with-doc}
 ]
 build: [
