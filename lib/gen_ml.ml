@@ -47,7 +47,9 @@ let pp_topology = Gen_ml_topology.pp_topology
 let topology_active_instance_names =
   Gen_ml_topology.topology_active_instance_names
 
-let pp_topology_module_types = Gen_ml_topology.pp_topology_module_types
+let has_module_types = Gen_ml_topology.has_module_types
+let pp_module_types = Gen_ml_topology.pp_module_types
+let pp_mli_module_types = Gen_ml_topology.pp_mli_module_types
 let pp_topology_mli = Gen_ml_topology.pp_topology_mli
 
 let pp_entry_point ppf ~target ~topo_name names =

@@ -55,9 +55,6 @@ let selected tu ~sm_name ~topologies =
       (Fpp.Gen_ml.topologies tu defs) )
 
 let gen_ml_topologies ppf ~target { wrap; group; topos; _ } =
-  List.iter (Fpp.Gen_ml.pp_topology_module_types ppf) topos;
-  Fpp.Gen_ml.pp_parameters ppf group;
-  List.iter (pp_topology ~wrap ppf) topos;
   let entry_names =
     List.concat_map
       (fun t ->
@@ -70,18 +67,25 @@ let gen_ml_topologies ppf ~target { wrap; group; topos; _ } =
           (Fpp.Gen_ml.topology_active_instance_names t))
       topos
   in
+  if entry_names <> [] || Fpp.Gen_ml.has_module_types group then
+    Fpp.Gen_ml.pp_module_types ppf group;
+  Fpp.Gen_ml.pp_parameters ppf group;
+  List.iter (pp_topology ~wrap ppf) topos;
   let topo_name = String.concat "+" (List.map Fpp.Gen_ml.topology_name topos) in
   Fpp.Gen_ml.pp_entry_point ppf ~target ~topo_name entry_names
 
-let gen_mli_topologies ppf { wrap; topos; _ } =
+let gen_mli_topologies ppf { wrap; group; topos; _ } =
+  if wrap then Fpp.Gen_ml.pp_mli_module_types ppf group;
   List.iter
     (fun t ->
       pp_module ~wrap ~opening:": sig"
         (Fpp.Gen_ml.topology_name t)
-        Fpp.Gen_ml.pp_topology_mli ppf t)
+        (Fpp.Gen_ml.pp_topology_mli ?types:(if wrap then None else Some group))
+        ppf t)
     topos
 
 let gen_ml_all ppf { sms; wrap; group; topos } =
+  if Fpp.Gen_ml.has_module_types group then Fpp.Gen_ml.pp_module_types ppf group;
   List.iter
     (fun (sm : Fpp.Ast.def_state_machine) ->
       pp_module ~wrap ~opening:"= struct" sm.name.data Fpp.Gen_ml.pp ppf sm)
