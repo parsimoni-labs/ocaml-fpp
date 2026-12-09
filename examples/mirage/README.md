@@ -165,8 +165,8 @@ left out.
 
 Other module names and signatures come from the FPP structure:
 
-- An instance name gives the OCaml module name, capitalized: `instance ethernet` gives `Ethernet`.
-- A component path gives the functor path: `instance ipv4: Static_ipv4.Make` gives `Static_ipv4.Make(...)`.
+- An instance name gives the OCaml module name, capitalized: `instance ethernet` gives `Ethernet`. An instance defined in a module gets its full name, with `__` for each dot: `M.ethernet` gives `M__ethernet`.
+- The full name of a component gives the functor path: `instance ipv4: Static_ipv4.Make` gives `Static_ipv4.Make(...)`.
 - `import Mirage_block.S` gives `module type Ramdisk = Mirage_block.S`.
 - An unqualified component gives `Instance_name.Make`.
 

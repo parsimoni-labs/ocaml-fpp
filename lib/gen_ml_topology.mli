@@ -1,10 +1,11 @@
 (** Topology to OCaml code generation.
 
-    [Gen_ml_topology] generates OCaml from FPP topologies, and the matching
-    [.mli]. A leaf instance becomes a module alias and an instance with output
-    connections a functor application. An unresolved component parameter becomes
-    a Cmdliner registration, and each connection group a lazy binding. This
-    module is internal to the [fpp] library; {!Gen_ml} re-exports it. *)
+    [Gen_ml_topology] generates OCaml from the expansions of FPP topologies by
+    {!Topology}, and the matching [.mli]. A leaf instance becomes a module alias
+    and an instance with output connections a functor application. An unresolved
+    component parameter becomes a Cmdliner registration, and each connection
+    group a lazy binding. This module is internal to the [fpp] library;
+    {!Gen_ml} re-exports it. *)
 
 (** {1:gen Code generation} *)
 
@@ -27,9 +28,6 @@ val topology_has_output : Ast.translation_unit -> Ast.def_topology -> bool
 (** [topology_has_output tu topo] is [true] iff an instance of [topo] resolves
     to a component that is not named [Runtime], that is iff {!pp_topology}
     formats something. *)
-
-val topology_is_fully_bound : Ast.translation_unit -> Ast.def_topology -> bool
-(** [topology_is_fully_bound tu topo] is [topology_has_output tu topo]. *)
 
 val topology_active_instance_names :
   Ast.translation_unit -> Ast.def_topology -> (string * string) list
