@@ -13,12 +13,26 @@ val constructor_name : string -> string
 (** [constructor_name s] is [s] with its first letter capitalised, for use as an
     OCaml constructor or module name. *)
 
+(** {1:types Types} *)
+
 val ocaml_type_of_fpp_type :
   ?type_env:(string * string) list -> Ast.type_name -> string
-(** [ocaml_type_of_fpp_type ~type_env tn] is the OCaml type expression for [tn].
-    Qualified names found in [type_env] (default [[]]) map to the associated
-    OCaml type; other qualified names map to a module path ending in the
-    snake-case type name. *)
+(** [ocaml_type_of_fpp_type ~type_env tn] is the OCaml type expression for [tn]:
+    [int] for an integer type of at most 32 bits, as MirageOS takes them,
+    [int64] for a 64-bit one, [float], [bool] and [string]. Qualified names
+    found in [type_env] (default [[]]) map to the associated OCaml type; other
+    qualified names map to a module path ending in the snake-case type name. *)
+
+val cmdliner_conv : Ast.type_name -> string
+(** [cmdliner_conv tn] is the name of the [Cmdliner.Arg] converter of the values
+    of [tn]: that of its OCaml type, and [string] for a named type. *)
+
+val literal : Ast.type_name -> Check_tu_env.eval_result -> string option
+(** [literal tn v] is the OCaml literal of [v], a value of [tn], in the OCaml
+    type of [tn], or a string literal for a named type. It is [None] when [v] is
+    not a value of that OCaml type. *)
+
+(** {1:idents Identifiers} *)
 
 val sanitize_ident : string -> string
 (** [sanitize_ident name] is the snake-case form of [name], prefixed with [_]

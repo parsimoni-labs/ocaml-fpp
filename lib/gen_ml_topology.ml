@@ -45,51 +45,30 @@ let import_sig_path (d : Topology.instance_def) =
       | _ -> None)
     d.comp.members
 
-(* The FPP float literal [s] as an OCaml float literal: the shortest decimal
-   that reads back as the same float, with a [.] when it has no exponent. A
-   binary64 float needs at most 17 significant digits. *)
-let ocaml_float s =
-  let x = float_of_string s in
-  let rec shortest digits =
-    let t = Fmt.str "%.*g" digits x in
-    if digits >= 17 || float_of_string t = x then t else shortest (digits + 1)
-  in
-  if not (Float.is_finite x) then "infinity"
-  else
-    let t = shortest 1 in
-    if String.exists (fun c -> c = '.' || c = 'e') t then t else t ^ "."
-
-(* The OCaml literal of [v], a value of the type [tn], if it
-   has one in the converter of [tn]. *)
-let default_literal (tn : Ast.type_name) (v : Check_tu_env.eval_result) =
-  let signed negative s = if negative then "(" ^ s ^ ")" else s in
-  let float f = signed (f < 0.) (Fmt.kstr ocaml_float "%.17g" f) in
-  match (tn, v) with
-  | Int (I64 | U64), Int n -> Some (signed (n < 0) (Fmt.str "%dL" n))
-  | Int _, Int n -> Some (signed (n < 0) (string_of_int n))
-  | Float _, Int n -> Some (float (Float.of_int n))
-  | Float _, Float f -> Some (float f)
-  | Bool, Bool b -> Some (string_of_bool b)
-  | (String _ | Qual _), String s -> Fmt.kstr Option.some "%S" s
-  | _ -> None
-
 (* The OCaml code of the override [instance i(p = e)] of a parameter [p] of
    the type [tn]. {!Topology} gives [e] as the literal of its value when it has
    one, so that [e] has the same value in any scope [env], and leaves a name
    that names no FPP constant: the OCaml value that it stands for, as in
-   [p = None].
+   [p = None]. A string of a named type that [type_env] maps to an OCaml [M.t]
+   is the argument of [M.of_string_exn].
 
    @raise Invalid_argument when OCaml cannot write the value in [tn]. *)
-let override_code env (tn : Ast.type_name) (e : Ast.expr Ast.node) =
+let override_code ~type_env env (tn : Ast.type_name) (e : Ast.expr Ast.node) =
   match e.data with
   | Ident id -> id.data
   | _ -> (
       let v, _ = Check_tu_env.eval_expr ~scope:[] env e in
-      match default_literal tn v with
-      | Some code -> code
-      | None ->
+      match (literal tn v, tn, v) with
+      | None, _, _ ->
           Fmt.invalid_arg "%a: OCaml cannot write the value %a in the type %a"
-            Ast.pp_loc e.loc Print.pp_expr e.data Print.pp_type_name tn)
+            Ast.pp_loc e.loc Print.pp_expr e.data Print.pp_type_name tn
+      | Some code, Qual qi, String _ -> (
+          match List.assoc_opt (Ast.string_of_qual_ident qi.data) type_env with
+          | Some t when String.ends_with ~suffix:".t" t ->
+              let m = String.sub t 0 (String.length t - 2) in
+              Fmt.str "(%s.of_string_exn %s)" m code
+          | _ -> code)
+      | Some code, _, _ -> code)
 
 (* The instances of the expanded topology [members], by full name, each with
    its parameter overrides [instance i(p = v)]. *)
@@ -182,15 +161,6 @@ let init_spec_overrides (d : Topology.instance_def) =
       | None -> ())
     d.inst.init;
   tbl
-
-(* Map an FPP type to its Cmdliner converter name. *)
-let cmdliner_conv_of_fpp_type (tn : Ast.type_name) =
-  match tn with
-  | Bool -> "bool"
-  | Int (I8 | I16 | I32 | U8 | U16 | U32) -> "int"
-  | Int (I64 | U64) -> "int64"
-  | Float (F32 | F64) -> "float"
-  | String _ | Qual _ -> "string"
 
 (* The labelled arguments that Runtime instances give [inst_name]: the port of
    each connection from a Runtime instance to [inst_name], with whether it is
@@ -591,8 +561,9 @@ let param_setting inst_annots inst_name (d : Topology.instance_def) idx
       Option.map (fun c -> Code c) (Hashtbl.find_opt init_overrides idx)
 
 (* The OCaml code of the setting of the parameter [p] of the instance [d]. *)
-let setting_code (d : Topology.instance_def) (p : Ast.spec_param) = function
-  | Override v -> override_code d.comp_env p.type_.data v
+let setting_code ~type_env (d : Topology.instance_def) (p : Ast.spec_param) =
+  function
+  | Override v -> override_code ~type_env d.comp_env p.type_.data v
   | Code c -> c
 
 (* Resolve the source instance variable for a runtime labelled argument
@@ -605,28 +576,6 @@ let resolve_runtime_arg_source inst_name arg connections =
         Some (var_name c.from.instance)
       else None)
     connections
-
-(* Wrap a string literal value with the appropriate conversion for an external
-   type. For example, if the param type is [Cidr] with
-   [@ ocaml.type Ipaddr.V4.Prefix.t], wraps ["10.0.0.2/24"] as
-   [(Ipaddr.V4.Prefix.of_string_exn "10.0.0.2/24")]. Returns [code] unchanged
-   for primitive types or non-string values. *)
-let wrap_typed_value ~type_env (ep : effective_param) code =
-  match ep.type_.data with
-  | Ast.Qual qi ->
-      if String.starts_with ~prefix:"\"" code then
-        let type_name = Ast.string_of_qual_ident qi.data in
-        match List.assoc_opt type_name type_env with
-        | Some ocaml_type when String.length ocaml_type > 2 ->
-            let prefix =
-              if String.ends_with ~suffix:".t" ocaml_type then
-                String.sub ocaml_type 0 (String.length ocaml_type - 2)
-              else ocaml_type
-            in
-            Fmt.str "(%s.of_string_exn %s)" prefix code
-        | _ -> code
-      else code
-  | _ -> code
 
 (* Emit runtime labelled arguments on a connect call. Required arguments are
    emitted as [~arg:(inst__arg ())], referencing the Cmdliner-registered term.
@@ -678,15 +627,15 @@ let param_flag parts =
   String.map (fun c -> if c = '_' then '-' else c) (String.concat "_" parts)
 
 (* Emit component params as labelled or positional arguments. *)
-let pp_component_params ppf ~names has_any_arg positional_params inst_annots
-    inst_name def params =
+let pp_component_params ppf ~type_env ~names has_any_arg positional_params
+    inst_annots inst_name def params =
   List.iteri
     (fun i ((p : Ast.spec_param), positional, optional) ->
       let param_name = snake_of_camel p.name.data in
       let prefix = if optional then "?" else "~" in
       match param_setting inst_annots inst_name def i p with
       | Some s ->
-          let code = setting_code def p s in
+          let code = setting_code ~type_env def p s in
           has_any_arg := true;
           if positional then
             positional_params :=
@@ -719,8 +668,9 @@ let pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params =
       match resolve_port_param_value inst_annots inst_name annot_name with
       | Some e ->
           has_any_arg := true;
-          let code = override_code (fst port_params) ep.type_.data e in
-          let code = wrap_typed_value ~type_env ep code in
+          let code =
+            override_code ~type_env (fst port_params) ep.type_.data e
+          in
           if ep.labeled then pf ppf " ~%s:%s" param_name code
           else pf ppf " %s" code
       | None -> ())
@@ -750,8 +700,8 @@ let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
   pp_runtime_labelled_args ppf inst_name rt_args connections;
   let has_any_arg = ref (rt_args <> []) in
   let positional_params = ref [] in
-  pp_component_params ppf ~names has_any_arg positional_params inst_annots
-    inst_name i.def params;
+  pp_component_params ppf ~type_env ~names has_any_arg positional_params
+    inst_annots inst_name i.def params;
   pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params;
   List.iter
     (fun (p : Ast.port_instance_general) ->
@@ -866,10 +816,8 @@ let pp_one_cmdliner_term ppf ~env ~names ~inst (p : Ast.spec_param) =
   pf ppf "@,let %s =" binding;
   pf ppf "@,  let doc = Cmdliner.Arg.info ~doc:%S [%S] in" param_name
     (param_flag parts);
-  let conv = cmdliner_conv_of_fpp_type p.type_.data in
-  match
-    (p.type_.data, default, Option.bind default (default_literal p.type_.data))
-  with
+  let conv = cmdliner_conv p.type_.data in
+  match (p.type_.data, default, Option.bind default (literal p.type_.data)) with
   | Bool, (None | Some (Bool false)), _ ->
       pf ppf "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & flag doc)"
   | _, _, Some literal ->

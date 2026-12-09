@@ -458,11 +458,11 @@ Struct types used by signals and actions
   >   let ctx = A.{ last = None } in
   >   let m = S.create ctx in
   >   assert (S.state m = State Idle);
-  >   let r1 : reading = { temp = 25l; pressure = 1013l } in
+  >   let r1 : reading = { temp = 25; pressure = 1013 } in
   >   let m = S.step m (Sample r1) in
   >   assert (S.state m = State Active);
   >   assert (ctx.last = Some r1);
-  >   let r2 : reading = { temp = 200l; pressure = 900l } in
+  >   let r2 : reading = { temp = 200; pressure = 900 } in
   >   let m = S.step m (Sample r2) in
   >   assert (S.state m = State Idle);
   >   assert (ctx.last = Some r2);
@@ -539,21 +539,21 @@ Topology: typed port wiring compiles and field access works
   $ ofpp to-ml t.fpp > sm.ml
   $ cat >> sm.ml <<'IMPL'
   > module MyConsumer = struct
-  >   type t = { mutable last : int32 }
+  >   type t = { mutable last : int }
   >   let in_ t v = t.last <- v; true
-  >   let connect () = { last = 0l }
+  >   let connect () = { last = 0 }
   > end
   > module MyProducer = struct
   >   type t = MyConsumer.t
   >   let connect consumer =
-  >     ignore (MyConsumer.in_ consumer 42l : bool);
+  >     ignore (MyConsumer.in_ consumer 42 : bool);
   >     consumer
   > end
   > module A = Make (MyConsumer) (MyProducer)
   > let () =
   >   let consumer = MyConsumer.connect () in
   >   let app = A.main consumer in
-  >   assert (app.consumer.last = 42l);
+  >   assert (app.consumer.last = 42);
   >   print_endline "typed_topo: OK"
   > IMPL
   $ compile && run && echo "typed_topo_compile: OK"
@@ -651,7 +651,7 @@ Full pipeline: SM + topology wiring
   > EOF
   $ ofpp to-ml t.fpp > sm.ml
   $ cat >> sm.ml <<'IMPL'
-  > let send_data = ref (fun (_ : int32) (_ : int32) -> ())
+  > let send_data = ref (fun (_ : int) (_ : int) -> ())
   > module MyLogger = struct
   >   type t = { mutable count : int }
   >   let alert t msg =
@@ -662,10 +662,10 @@ Full pipeline: SM + topology wiring
   > module MyFilter = struct
   >   type t = { logger : MyLogger.t }
   >   let data t temp pressure =
-  >     if temp > 100l then
-  >       MyLogger.alert t.logger (Printf.sprintf "Temp %ld exceeds limit" temp);
-  >     if pressure < 900l then
-  >       MyLogger.alert t.logger (Printf.sprintf "Pressure %ld below min" pressure)
+  >     if temp > 100 then
+  >       MyLogger.alert t.logger (Printf.sprintf "Temp %d exceeds limit" temp);
+  >     if pressure < 900 then
+  >       MyLogger.alert t.logger (Printf.sprintf "Pressure %d below min" pressure)
   >   let connect logger = { logger }
   > end
   > module MySensor = struct
@@ -678,7 +678,7 @@ Full pipeline: SM + topology wiring
   > module SensorActions = struct
   >   type ctx = {
   >     mutable idx : int;
-  >     readings : (int32 * int32) array;
+  >     readings : (int * int) array;
   >   }
   >   let sample ctx =
   >     let temp, pressure = ctx.readings.(ctx.idx) in
@@ -692,10 +692,10 @@ Full pipeline: SM + topology wiring
   >   let ctx : SensorActions.ctx =
   >     { idx = 0;
   >       readings = [|
-  >         (25l, 1013l);
-  >         (150l, 1000l);
-  >         (30l, 850l);
-  >         (200l, 800l);
+  >         (25, 1013);
+  >         (150, 1000);
+  >         (30, 850);
+  >         (200, 800);
   >       |] }
   >   in
   >   let fsm = Fsm.create ctx in
