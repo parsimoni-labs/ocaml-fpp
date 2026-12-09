@@ -133,13 +133,6 @@ let module_env root path = List.fold_left enter_module root path
    around it, innermost first. *)
 let scope_of full = List.rev (String.split_on_char '.' full)
 
-(* The definition whose full name is [full], with the scope of the names that
-   it uses. Each module of [full] must exist, and the definition must be in the
-   last one, not in a module around it. *)
-let lookup root field full =
-  let ids = List.map (Ast.node Ast.dummy_loc) (String.split_on_char '.' full) in
-  find root field (Ast.qual_ident_of_list ids)
-
 let int_exn ~what env (e : Ast.expr Ast.node) =
   match eval_int env e with
   | Some n -> n
@@ -337,7 +330,7 @@ let typedefs t tys =
   go [] (List.rev (List.fold_left named [] tys))
 
 let port_def t name =
-  match lookup t.root (fun env -> env.port_defs) name with
+  match Topology.definition t.root (fun env -> env.port_defs) name with
   | None -> None
   | Some (env, (p : Ast.def_port)) -> (
       let scope = List.tl (scope_of name) in
@@ -349,53 +342,39 @@ let port_def t name =
       with Invalid _ -> None)
 
 let constant t name =
-  match lookup t.root (fun env -> env.constants) name with
+  match Topology.definition t.root (fun env -> env.constants) name with
   | None -> None
   | Some (env, (c : Ast.def_constant)) -> eval_int env c.value
 
-let input_kind : Ast.special_input_kind -> Ast.general_port_kind = function
-  | Async -> Async_input
-  | Guarded -> Guarded_input
-  | Sync -> Sync_input
-
+(* The ports of [comp], defined in [env], each as the general port it stands
+   for. *)
 let ports env (comp : Ast.def_component) =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_port_instance (General g) ->
+      | Ast.Spec_port_instance p ->
+          let (g : Ast.port_instance_general), special =
+            match p with
+            | General g -> (g, None)
+            | Special s -> (Check_env.general_of_special s, Some s.kind)
+          in
           let size =
-            match g.size with
-            | None -> 1
-            | Some e -> int_exn ~what:"port size" env e
+            match port_size env g with
+            | Some n -> n
+            | None ->
+                fail_invalid "%a: port size is not an integer constant"
+                  Ast.pp_loc g.name.loc
+          in
+          let port_type (qi : Ast.qual_ident Ast.node) =
+            Ast.string_of_qual_ident qi.data
           in
           Some
             {
               name = g.name.data;
               kind = g.kind;
-              special = None;
-              port_type =
-                Option.map
-                  (fun (qi : Ast.qual_ident Ast.node) ->
-                    Ast.string_of_qual_ident qi.data)
-                  g.port;
+              special;
+              port_type = Option.map port_type g.port;
               size;
-            }
-      | Ast.Spec_port_instance (Special s) ->
-          (* A command recv port is an input without a kind, sync in the
-             generated code; the other special ports without one are outputs. *)
-          let kind =
-            match (s.input_kind, s.kind) with
-            | Some k, _ -> input_kind k
-            | None, Command_recv -> Sync_input
-            | None, _ -> Output
-          in
-          Some
-            {
-              name = s.name.data;
-              kind;
-              special = Some s.kind;
-              port_type = Some (Check_env.special_port_type s.kind);
-              size = 1;
             }
       | _ -> None)
     comp.members
@@ -506,9 +485,7 @@ let state_machines t ~component cenv (comp : Ast.def_component) =
                 Option.map
                   (int_exn ~what:"state machine priority" cenv)
                   s.priority;
-              (* FPP: an instance with no queue full behavior asserts *)
-              queue_full =
-                (match s.queue_full with Some q -> q.data | None -> Assert);
+              queue_full = Topology.queue_full s.queue_full;
               signals = signals t machine env d;
             }
       | _ -> None)
@@ -607,7 +584,7 @@ let check_numbers (cs : Topology.connection list) =
 
 let v (tu : Ast.translation_unit) name =
   let root = build_tu_env tu.tu_members in
-  match lookup root (fun env -> env.topologies) name with
+  match Topology.definition root (fun env -> env.topologies) name with
   | None -> Fmt.kstr Result.error "%s: no such topology" name
   | Some (env, topo) -> (
       let ctx = Topology.ctx root in
