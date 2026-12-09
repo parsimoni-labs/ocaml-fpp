@@ -455,19 +455,12 @@ and expand_parts ctx env members =
 
 (** The topologies of a translation unit, with their full name and scope. *)
 let topologies root (tu : Ast.translation_unit) =
-  let rec walk ~path env members =
-    List.concat_map
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Def_topology t -> [ (path ^ t.name.data, env, t) ]
-        | Ast.Def_module m ->
-            let name = m.name.data in
-            let path = path ^ name ^ "." in
-            walk ~path (enter_module env name) m.members
-        | _ -> [])
-      members
+  let topology ~scope env (n : Ast.module_member Ast.node) =
+    match n.data with
+    | Ast.Def_topology t -> [ (qualified scope t.name.data, env, t) ]
+    | _ -> []
   in
-  walk ~path:"" root (merge_modules tu.tu_members)
+  in_scopes topology ~scope:[] root (merge_modules tu.tu_members)
 
 let expand_all (tu : Ast.translation_unit) =
   let root = build_tu_env tu.tu_members in

@@ -203,16 +203,8 @@ let merge tus =
 let unannotate_node (_, node, _) = node.Ast.data
 
 (* The values that [f] finds in [members] and in their modules. *)
-let rec collect f members =
-  List.concat_map
-    (fun ann ->
-      match f (unannotate_node ann) with
-      | Some x -> [ x ]
-      | None -> (
-          match unannotate_node ann with
-          | Ast.Def_module m -> collect f m.Ast.members
-          | _ -> []))
-    members
+let collect f members =
+  List.filter_map (fun (_, m) -> f (unannotate_node m)) (Ast.in_modules members)
 
 let components tu =
   collect
