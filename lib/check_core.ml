@@ -172,9 +172,6 @@ let verify_target ~sm env (qi : Ast.qual_ident Ast.node) =
     let name = Ast.string_of_qual_ident qi.data in
     [ error ~scope:sm qi.loc (Fmt.str "undefined state or choice '%s'" name) ]
 
-let indefinite_article word =
-  match word.[0] with 'a' | 'e' | 'i' | 'o' | 'u' -> "an" | _ -> "a"
-
 (* The hint for an undefined [name] of kind [expected]: the other kind that
    [name] has in [env], when there is exactly one. *)
 let hint_kind env name ~expected =
@@ -195,7 +192,7 @@ let hint_kind env name ~expected =
   in
   match candidates with
   | [ kind ] ->
-      Fmt.str " (%s %s '%s' exists)" (indefinite_article kind) kind name
+      Fmt.str " (%s %s '%s' exists)" (Check_tu_env.article kind) kind name
   | _ -> ""
 
 let verify_action ~sm env (id : Ast.ident Ast.node) =
@@ -516,22 +513,6 @@ let rec validate_state_initial_scope ~sm names ~scope (st : Ast.def_state) =
   in
   self_diags @ nested
 
-let string_of_type_name (tn : Ast.type_name) =
-  match tn with
-  | Ast.Bool -> "bool"
-  | Ast.Int Ast.I8 -> "I8"
-  | Ast.Int Ast.I16 -> "I16"
-  | Ast.Int Ast.I32 -> "I32"
-  | Ast.Int Ast.I64 -> "I64"
-  | Ast.Int Ast.U8 -> "U8"
-  | Ast.Int Ast.U16 -> "U16"
-  | Ast.Int Ast.U32 -> "U32"
-  | Ast.Int Ast.U64 -> "U64"
-  | Ast.Float Ast.F32 -> "F32"
-  | Ast.Float Ast.F64 -> "F64"
-  | Ast.String _ -> "string"
-  | Ast.Qual qi -> Ast.string_of_qual_ident qi.data
-
 let equal_expr (a : Ast.expr Ast.node) (b : Ast.expr Ast.node) =
   match (a.data, b.data) with
   | Ast.Literal a, Ast.Literal b -> a = b
@@ -652,19 +633,16 @@ let verify_type ~sm ~tu_env ~context_type what types (id : Ast.ident Ast.node) =
       match context_type with
       | None ->
           [
-            error ~scope:sm id.loc
-              (Fmt.str "typed %s '%s' (%s) used in untyped context" what id.data
-                 (string_of_type_name t.data));
+            errorf ~scope:sm id.loc "typed %s '%s' (%a) used in untyped context"
+              what id.data Check_tu_env.pp_type_name t.data;
           ]
       | Some ctx ->
           if converts ~tu_env ctx t.data then []
           else
             [
-              error ~scope:sm id.loc
-                (Fmt.str "%s '%s' type %s does not match context type %s" what
-                   id.data
-                   (string_of_type_name t.data)
-                   (string_of_type_name ctx));
+              errorf ~scope:sm id.loc
+                "%s '%s' type %a does not match context type %a" what id.data
+                Check_tu_env.pp_type_name t.data Check_tu_env.pp_type_name ctx;
             ])
   | _ -> []
 
@@ -723,8 +701,9 @@ let typed_element_checks ~sm ~tu_env env members =
   let choice_diags =
     List.map
       (fun ((c : Ast.def_choice Ast.node), a, b) ->
-        errorf ~scope:sm c.loc "incompatible types at choice '%s': %s vs %s"
-          c.data.name.data (string_of_type_name a) (string_of_type_name b))
+        errorf ~scope:sm c.loc "incompatible types at choice '%s': %a vs %a"
+          c.data.name.data Check_tu_env.pp_type_name a Check_tu_env.pp_type_name
+          b)
       clashes
   in
   let choice ~scope c =

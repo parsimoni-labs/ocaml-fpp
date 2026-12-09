@@ -377,19 +377,8 @@ let check_enum_mixed_values ~scope ~loc (e : Ast.def_enum) =
   then [ error ~scope loc "enum constants must be all explicit or all implied" ]
   else []
 
-(* The type of the value [v], as fpp-check spells it. *)
-let string_of_value_type = function
-  | Int _ -> "Integer"
-  | Float _ -> "F64"
-  | Bool _ -> "bool"
-  | String _ -> "string"
-  | Enum { name; _ } -> "enum " ^ name
-  | Array _ -> "an array"
-  | Struct _ -> "a struct"
-  | Unknown -> "an expression"
-
-(* The default of [e] is an expression of the type [e]: one of its constants,
-   in the scope of [e], or else a constant of [e] resolved in [tu_env]. *)
+(* The default of [e] is one of its constants, named in the scope of [e], or
+   else a value that converts to [e]. *)
 let check_enum_default ~scope tu_env (e : Ast.def_enum) =
   let rec strip (d : Ast.expr Ast.node) =
     match d.data with Ast.Paren inner -> strip inner | _ -> d
@@ -397,23 +386,12 @@ let check_enum_default ~scope tu_env (e : Ast.def_enum) =
   match e.default with
   | None -> []
   | Some d -> (
-      let err fmt = Fmt.kstr (fun m -> [ error ~scope d.loc m ]) fmt in
-      match ((strip d).data, fst (eval_typed ~scope tu_env d)) with
-      | Ast.Ident id, _ when enum_has_constant e id.data -> []
-      | _, Enum { at; _ } when at = e.name.loc -> []
-      | _, Enum { name; _ } ->
-          err "cannot convert enum %s to enum %s in enum default" name
-            e.name.data
-      | _, _ -> (
-          match Ast.qual_ident_of_expr (strip d) with
-          | Some qi
-            when Option.is_none (find tu_env (fun env -> env.constants) qi) ->
-              err "enum default '%s' is not a valid enumerator"
-                (Ast.string_of_qual_ident qi)
-          | _ ->
-              let v, _ = eval_typed ~scope tu_env d in
-              err "cannot convert %s to enum %s in enum default"
-                (string_of_value_type v) e.name.data))
+      match (strip d).data with
+      | Ast.Ident id when enum_has_constant e id.data -> []
+      | _ -> (
+          match check_names ~scope tu_env d with
+          | [] -> check_default ~scope tu_env (Enum_def e) d
+          | undefined -> undefined))
 
 let check_enum_def ~scope ~loc tu_env (e : Ast.def_enum) =
   let empty =

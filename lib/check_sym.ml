@@ -1,43 +1,6 @@
 open Check_env
 open Check_tu_env
 
-let article kind =
-  match (string_of_symbol_kind kind).[0] with
-  | 'a' | 'e' | 'i' | 'o' | 'u' -> "an"
-  | _ -> "a"
-
-let check_as_constant ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Constant ] tu_env qi.data with
-  | Some (Constant, _) -> []
-  | Some (Type, _) ->
-      [
-        error ~scope qi.loc
-          (Fmt.str "'%s' is a type, not a constant"
-             (Ast.string_of_qual_ident qi.data));
-      ]
-  | Some (kind, _) ->
-      [
-        error ~scope qi.loc
-          (Fmt.str "'%s' is %s %s, not a constant"
-             (Ast.string_of_qual_ident qi.data)
-             (article kind)
-             (string_of_symbol_kind kind));
-      ]
-  | None -> []
-
-let check_as_component ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Component ] tu_env qi.data with
-  | Some (Component, _) -> []
-  | Some (kind, _) ->
-      [
-        error ~scope qi.loc
-          (Fmt.str "'%s' is %s %s, not a component"
-             (Ast.string_of_qual_ident qi.data)
-             (article kind)
-             (string_of_symbol_kind kind));
-      ]
-  | None -> []
-
 let check_params ~scope tu_env (params : Ast.formal_param_list) =
   List.concat_map
     (fun ann ->
@@ -73,19 +36,6 @@ let check_component_member ~scope tu_env : Ast.component_member -> _ = function
   | Spec_record r -> check_type_name ~scope tu_env r.type_
   | _ -> []
 
-let rec check_expr_symbol_kinds ~scope tu_env (e : Ast.expr Ast.node) =
-  match e.data with
-  | Ast.Ident id ->
-      check_as_constant ~scope tu_env (Ast.node id.loc (Ast.Unqualified id))
-  | Ast.Absolute_ident id ->
-      check_as_constant ~scope tu_env (Ast.node id.loc (Ast.Absolute id))
-  | Ast.Paren inner -> check_expr_symbol_kinds ~scope tu_env inner
-  | Ast.Unop (_, inner) -> check_expr_symbol_kinds ~scope tu_env inner
-  | Ast.Binop (l, _, r) ->
-      check_expr_symbol_kinds ~scope tu_env l
-      @ check_expr_symbol_kinds ~scope tu_env r
-  | _ -> []
-
 (* The specifiers of a component are checked in its scope, and its definitions
    as those of any scope. *)
 let check_symbol_kinds ~scope tu_env (n : Ast.module_member Ast.node) =
@@ -93,8 +43,8 @@ let check_symbol_kinds ~scope tu_env (n : Ast.module_member Ast.node) =
   | ( Ast.Def_alias_type _ | Ast.Def_array _ | Ast.Def_enum _ | Ast.Def_struct _
     | Ast.Def_port _ ) as d ->
       check_def_types ~scope tu_env d
-  | Ast.Def_constant c -> check_expr_symbol_kinds ~scope tu_env c.value
-  | Ast.Def_component_instance i -> check_as_component ~scope tu_env i.component
+  | Ast.Def_component_instance i ->
+      check_symbol_as Component ~scope tu_env i.component
   | Ast.Def_component c ->
       let scope = scope @ [ (`Component, c.name.data) ] in
       let inside = enter_module tu_env c.name.data in

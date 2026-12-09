@@ -311,8 +311,20 @@ let test_enum_constant_scope () =
     enum E { A = c }
   |}
 
+(* The default of an enum converts to it as any value converts to a type, and
+   fpp-check words its errors so. *)
 let test_enum_bad_default () =
-  expect_error ~substr:"not a valid enumerator" {| enum E { A, B } default C |}
+  let check default expected =
+    Alcotest.(check (list string))
+      default expected
+      (List.map
+         (fun (d : Fpp.Check.diagnostic) -> d.msg)
+         (errors ("enum E { A, B } default " ^ default)))
+  in
+  check "C" [ "undefined constant 'C'" ];
+  check "1" [ "cannot convert Integer to enum E" ];
+  check "[1, 2]" [ "cannot convert [2] Integer to enum E" ];
+  check "{ x = 1 }" [ "cannot convert { x: Integer } to enum E" ]
 
 (* An enum default is an expression of the enum type: one of its constants, or
    a constant whose value is one, resolved from the scope of the enum. *)
@@ -396,12 +408,12 @@ let test_constant_undefined_ref () =
 (* In [q.x], [q] names a constant if [q.x] names none: a type or a component
    has no members to select. *)
 let test_constant_undefined_member () =
-  expect_error ~substr:"undefined symbol 'E.X'"
+  expect_error ~substr:"undefined constant 'E.X'"
     {|
     enum E { A }
     constant a = E.X
   |};
-  expect_error ~substr:"undefined symbol 'C.d'"
+  expect_error ~substr:"undefined constant 'C.d'"
     {|
     passive component C { constant c = 1 }
     constant a = C.d
@@ -430,8 +442,8 @@ let test_state_enum_constants () =
     |}
       use
   in
-  expect_error ~substr:"undefined symbol 'SM.State.X'" (sm "SM.State.X");
-  expect_error ~substr:"undefined symbol 'SM.State.S1'" (sm "SM.State.S1");
+  expect_error ~substr:"undefined constant 'SM.State.X'" (sm "SM.State.X");
+  expect_error ~substr:"undefined constant 'SM.State.S1'" (sm "SM.State.S1");
   expect_no_errors (sm "SM.State.S1_S2");
   expect_no_errors (sm "SM.State.__FPRIME_UNINITIALIZED");
   expect_no_errors (sm "SM.State.S3\n array A = [2] SM.State default a");

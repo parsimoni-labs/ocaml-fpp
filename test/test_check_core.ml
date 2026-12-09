@@ -660,7 +660,7 @@ let test_qualified_mismatch () =
   |}
 
 let test_qualified_not_a_type () =
-  expect_error ~substr:"'M.K' is a constant, not a type"
+  expect_error ~substr:"undefined type 'M.K'"
     {|
     module M {
       constant K = 1
@@ -881,7 +881,7 @@ let test_state_machine_definitions () =
   in
   Alcotest.(check (list string))
     "its definitions"
-    [ "undefined type 'Missing'"; "undefined symbol 'undefined_k'" ]
+    [ "undefined type 'Missing'"; "undefined constant 'undefined_k'" ]
     errors
 
 let suite =

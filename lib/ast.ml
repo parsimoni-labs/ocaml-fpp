@@ -512,6 +512,40 @@ let rec is_absolute = function
   | Absolute _ -> true
   | Qualified (q, _) -> is_absolute q.data
 
+let string_of_type_int = function
+  | I8 -> "I8"
+  | I16 -> "I16"
+  | I32 -> "I32"
+  | I64 -> "I64"
+  | U8 -> "U8"
+  | U16 -> "U16"
+  | U32 -> "U32"
+  | U64 -> "U64"
+
+let string_of_special_port_kind = function
+  | Command_recv -> "command recv"
+  | Command_reg -> "command reg"
+  | Command_resp -> "command resp"
+  | Event -> "event"
+  | Param_get -> "param get"
+  | Param_set -> "param set"
+  | Product_get -> "product get"
+  | Product_recv -> "product recv"
+  | Product_request -> "product request"
+  | Product_send -> "product send"
+  | Telemetry -> "telemetry"
+  | Text_event -> "text event"
+  | Time_get -> "time get"
+
+let string_of_graph_pattern_kind : graph_pattern_kind -> string = function
+  | Command -> "command"
+  | Event -> "event"
+  | Health -> "health"
+  | Param -> "param"
+  | Telemetry -> "telemetry"
+  | Text_event -> "text event"
+  | Time -> "time"
+
 let string_of_qual_ident qi =
   String.concat "." (List.map unnode (list_of_qual_ident qi))
 

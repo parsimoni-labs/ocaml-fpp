@@ -358,7 +358,7 @@ let test_implements () =
       ("port 'r' does not match", "I", "output port r: serial");
       ("port 'x' is missing", "I", "output port r: P\n output port x: P");
       ("undefined interface 'J'", "J", "");
-      ("'P' is a port, not an interface", "I, P", "");
+      ("undefined interface 'P'", "I, P", "");
     ]
 
 (* An instance argument of a template implements the interface of its

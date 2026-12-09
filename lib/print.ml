@@ -84,16 +84,6 @@ let literal ppf : literal -> unit = function
 
 let comma ppf () = Fmt.string ppf ", "
 
-let int_type = function
-  | I8 -> "I8"
-  | I16 -> "I16"
-  | I32 -> "I32"
-  | I64 -> "I64"
-  | U8 -> "U8"
-  | U16 -> "U16"
-  | U32 -> "U32"
-  | U64 -> "U64"
-
 (* An operand whose precedence is below [p] is parenthesised; a tree read by
    the parser never needs it, since its parentheses are [Paren] nodes. *)
 let rec expr_at p ppf e =
@@ -131,7 +121,7 @@ and pp_type_name ppf : type_name -> unit = function
   | Bool -> Fmt.string ppf "bool"
   | Float F32 -> Fmt.string ppf "F32"
   | Float F64 -> Fmt.string ppf "F64"
-  | Int t -> Fmt.string ppf (int_type t)
+  | Int t -> Fmt.string ppf (string_of_type_int t)
   | String None -> Fmt.string ppf "string"
   | String (Some e) -> Fmt.pf ppf "string size %a" pp_expr_node e
   | Qual q -> qi ppf q
@@ -267,21 +257,6 @@ let general_kind : general_port_kind -> string = function
   | Sync_input -> "sync input"
   | Output -> "output"
 
-let special_kind : special_port_kind -> string = function
-  | Command_recv -> "command recv"
-  | Command_reg -> "command reg"
-  | Command_resp -> "command resp"
-  | Event -> "event"
-  | Param_get -> "param get"
-  | Param_set -> "param set"
-  | Product_get -> "product get"
-  | Product_recv -> "product recv"
-  | Product_request -> "product request"
-  | Product_send -> "product send"
-  | Telemetry -> "telemetry"
-  | Text_event -> "text event"
-  | Time_get -> "time get"
-
 let port_instance ppf : spec_port_instance -> unit = function
   | General g ->
       Fmt.pf ppf "%s port %a: %a%a%a%a" (general_kind g.kind) id g.name
@@ -296,7 +271,8 @@ let port_instance ppf : spec_port_instance -> unit = function
         | Some Async -> "async "
         | Some Guarded -> "guarded "
         | Some Sync -> "sync ")
-        (special_kind s.kind) id s.name priority s.priority qf s.queue_full
+        (string_of_special_port_kind s.kind)
+        id s.name priority s.priority qf s.queue_full
 
 let actions ppf = function
   | [] -> Fmt.string ppf "{ }"
@@ -486,15 +462,6 @@ let connection _ ppf (c : connection node) =
     port_instance_id c.from_port pp_index c.from_index port_instance_id
     c.to_port pp_index c.to_index
 
-let pattern_kind : graph_pattern_kind -> string = function
-  | Command -> "command"
-  | Event -> "event"
-  | Health -> "health"
-  | Param -> "param"
-  | Telemetry -> "telemetry"
-  | Text_event -> "text event"
-  | Time -> "time"
-
 (* Telemetry channels are not comma-separated in a packet or an omit list. *)
 let channels ind ppf qs = block (fun _ -> qi) ind ppf qs
 
@@ -519,7 +486,7 @@ let topology_member_node ind ppf (m : topology_member node) =
         g.graph_connections
   | Connection_graph (Pattern p) ->
       Fmt.pf ppf "%s connections instance %a"
-        (pattern_kind p.pattern_kind)
+        (string_of_graph_pattern_kind p.pattern_kind)
         qi p.pattern_source;
       if p.pattern_targets <> [] then
         Fmt.pf ppf " { %a }" (Fmt.list ~sep:comma qi) p.pattern_targets

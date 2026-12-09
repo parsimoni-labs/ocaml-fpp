@@ -96,12 +96,7 @@ let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)
     =
   let comp_diags =
     match component tu_env i.component with
-    | None ->
-        [
-          error ~scope i.component.loc
-            (Fmt.str "undefined component '%s'"
-               (Ast.string_of_qual_ident i.component.data));
-        ]
+    | None -> []
     | Some comp -> check_kind_props ~scope ~loc i comp.kind
   in
   let phase_diags = check_duplicate_init_phases ~scope tu_env i.init in
@@ -204,10 +199,10 @@ let check_member_refs ~scope tu_env members =
       let n = Ast.unannotate ann in
       match n.Ast.data with
       | Ast.Comp_instance ci -> (
-          match check_symbol_as_instance ~scope tu_env ci.instance with
+          match check_symbol_as Instance ~scope tu_env ci.instance with
           | [] -> check_not_deployment ~scope ~loc:n.loc tu_env ci.instance
           | diags -> diags)
-      | Ast.Top_import qi -> check_symbol_as_topology ~scope tu_env qi
+      | Ast.Top_import qi -> check_symbol_as Topology ~scope tu_env qi
       | _ -> [])
     members
 
@@ -232,15 +227,6 @@ let check_duplicate_topo_instances ~scope members =
       | _ -> [])
     members
 
-let string_of_pattern_kind = function
-  | Ast.Command -> "command"
-  | Event -> "event"
-  | Health -> "health"
-  | Param -> "param"
-  | Telemetry -> "telemetry"
-  | Text_event -> "text event"
-  | Time -> "time"
-
 let check_duplicate_patterns ~scope members =
   let seen = Hashtbl.create 8 in
   List.concat_map
@@ -248,7 +234,7 @@ let check_duplicate_patterns ~scope members =
       let n = Ast.unannotate ann in
       match n.Ast.data with
       | Ast.Connection_graph (Pattern p) -> (
-          let kind_str = string_of_pattern_kind p.pattern_kind in
+          let kind_str = Ast.string_of_graph_pattern_kind p.pattern_kind in
           match Hashtbl.find_opt seen kind_str with
           | Some (prev_loc : Ast.loc) ->
               [
@@ -334,26 +320,11 @@ let check_source_port ?(dir = `In) ~scope loc comp port_type_name pattern_name =
     ]
   else []
 
-let string_of_special_kind = function
-  | Ast.Command_recv -> "command recv"
-  | Command_reg -> "command reg"
-  | Command_resp -> "command resp"
-  | Event -> "event"
-  | Param_get -> "param get"
-  | Param_set -> "param set"
-  | Product_get -> "product get"
-  | Product_recv -> "product recv"
-  | Product_request -> "product request"
-  | Product_send -> "product send"
-  | Telemetry -> "telemetry"
-  | Text_event -> "text event"
-  | Time_get -> "time get"
-
 let check_target_special ~scope loc comp kind pattern_name =
   if not (has_special_port_kind comp kind) then
     [
       errorf ~scope loc "%s pattern target has no %s port" pattern_name
-        (string_of_special_kind kind);
+        (Ast.string_of_special_port_kind kind);
     ]
   else []
 
@@ -1322,7 +1293,7 @@ let check_implements ~scope tu_env (x : Topology.t) =
   let ports = topology_ports x in
   List.concat_map
     (fun (q : Ast.qual_ident Ast.node) ->
-      match check_symbol_as_interface ~scope tu_env q with
+      match check_symbol_as Interface ~scope tu_env q with
       | [] ->
           List.map
             (fun (name, problem, (loc : Ast.loc)) ->
@@ -1455,7 +1426,7 @@ let run ~scope ~unconnected ~sync_cycle tu_env members =
               errorf ~scope n.loc "'%s' is not a deployment topology"
                 (Ast.string_of_qual_ident qi.data);
             ]
-        | _ -> check_symbol_as_topology ~scope env qi)
+        | _ -> check_symbol_as Topology ~scope env qi)
     | _ -> []
   in
   in_scopes instance ~scope tu_env members

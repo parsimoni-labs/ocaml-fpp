@@ -213,10 +213,12 @@ let test_string_concat () =
   expect_error ~substr:"invalid arithmetic operation on string type"
     {| constant s = "a" + 1 |}
 
+(* fpp-check names the type of the value that does not convert. *)
 let test_binop_not_numeric () =
-  expect_error ~substr:"cannot convert a struct to a numeric or string type"
+  expect_error
+    ~substr:"cannot convert { x: Integer } to a numeric or string type"
     {| constant a = { x = 1 } + { x = 2 } |};
-  expect_error ~substr:"cannot convert an array to a numeric or string type"
+  expect_error ~substr:"cannot convert [2] Integer to a numeric or string type"
     {| constant a = [ 1, 2 ] + [ 3, 4 ] |};
   expect_error ~substr:"cannot convert bool to a numeric or string type"
     {| constant a = true + false |}

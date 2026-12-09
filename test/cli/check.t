@@ -140,8 +140,8 @@ An error outside a state machine names no state machine.
   > module M { constant j = undefined_j }
   > EOF
   $ ofpp check scopes.fpp
-  ✗ scopes.fpp:1:14: error: undefined symbol 'undefined_k'
-  ✗ scopes.fpp:2:25: error: undefined symbol 'undefined_j'
+  ✗ scopes.fpp:1:14: error: undefined constant 'undefined_k'
+  ✗ scopes.fpp:2:25: error: undefined constant 'undefined_j'
   
   ✗ 1/1 file failed
   [1]

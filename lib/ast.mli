@@ -663,6 +663,19 @@ and def_module = {
 type translation_unit = { tu_members : module_member node annotated list }
 (** The type for translation units. *)
 
+(** {1:kw Keywords} *)
+
+val string_of_type_int : type_int -> string
+(** [string_of_type_int t] is the keyword of [t], such as ["U32"]. *)
+
+val string_of_special_port_kind : special_port_kind -> string
+(** [string_of_special_port_kind k] is the keywords of [k], such as
+    ["command recv"]. *)
+
+val string_of_graph_pattern_kind : graph_pattern_kind -> string
+(** [string_of_graph_pattern_kind k] is the keywords of [k], such as
+    ["text event"]. *)
+
 (** {1:qual Qualified identifiers} *)
 
 val list_of_qual_ident : qual_ident -> ident node list
