@@ -206,9 +206,11 @@ The example uses three mechanisms for configuration:
 
 A `param` that no override or init spec sets is a command-line option of
 the unikernel, named after the parameter in kebab case: `param tlsPort`
-gives `--tls-port`. When several instances of the topology have a parameter
-of that name, the option of each starts with the name of its instance, as a
-Mirage key starts with its group: `--left-gain` and `--right-gain`.
+gives `--tls-port`. When several instances of the topologies generated
+together have a parameter of that name, the option of each starts with the
+name of its instance, as a Mirage key starts with its group: `--left-gain`
+and `--right-gain`. An instance that several of these topologies share has
+one option.
 
 ### F Prime param protocol
 

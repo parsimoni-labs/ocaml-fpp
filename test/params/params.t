@@ -164,3 +164,47 @@ name of the instance, a dash and the name of the parameter
   $ ocamlfind ocamlopt -package cmdliner,mirage-runtime,lwt.unix -linkpkg left.ml right.ml params.ml main.ml -o params.exe 2>&1 && ./params.exe
   left 2
   right 3
+
+The topologies generated together register the flag of a parameter once,
+and name it across them: an instance that two topologies share has one flag
+  $ cat > params.fpp <<EOF
+  > passive component Mixer {
+  >   param gain: F64 default 1.0
+  > }
+  > passive component Tuner {
+  >   param gain: F64 default 1.0
+  > }
+  > instance mixer: Mixer base id 0x100
+  > instance tuner: Tuner base id 0x200
+  > topology A {
+  >   instance mixer
+  > }
+  > topology B {
+  >   instance mixer
+  >   instance tuner
+  > }
+  > EOF
+  $ ofpp to-ml --topologies A,B -o both.ml params.fpp
+  $ grep -o 'Arg.info ~doc:"[a-z]*" \[[^]]*\]' both.ml
+  Arg.info ~doc:"gain" ["mixer-gain"]
+  Arg.info ~doc:"gain" ["tuner-gain"]
+  $ ofpp to-ml params.fpp > params.ml
+  $ cat > mixer.ml <<'IMPL'
+  > let connect ~gain = Printf.printf "mixer %g\n" gain; Lwt.return ()
+  > IMPL
+  $ cat > tuner.ml <<'IMPL'
+  > let connect ~gain = Printf.printf "tuner %g\n" gain; Lwt.return ()
+  > IMPL
+  $ cat > main.ml <<'IMPL'
+  > let () =
+  >   Mirage_runtime.with_argv
+  >     (Mirage_runtime.runtime_args ())
+  >     "params"
+  >     [| "params"; "--mixer-gain=2"; "--tuner-gain=3" |];
+  >   Lwt_main.run (Lazy.force Params.A.connect);
+  >   Lwt_main.run (Lazy.force Params.B.connect)
+  > IMPL
+  $ ocamlfind ocamlopt -package cmdliner,mirage-runtime,lwt.unix -linkpkg mixer.ml tuner.ml params.ml main.ml -o params.exe 2>&1 && ./params.exe
+  mixer 2
+  mixer 2
+  tuner 3

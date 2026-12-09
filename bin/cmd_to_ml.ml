@@ -27,10 +27,11 @@ let trim_trailing_newlines s =
 
 (* What [run] generates from [tu]: the state machines and the topologies
    that its options select, whether each is in a module named after it, and
-   the selected topologies that generate code. *)
+   the selected topologies, together and those that generate code. *)
 type selected = {
   sms : Fpp.Ast.def_state_machine list;
   wrap : bool;
+  group : Fpp.Gen_ml.topologies;
   topos : Fpp.Gen_ml.topology list;
 }
 
@@ -40,14 +41,17 @@ let selected tu ~sm_name ~topologies =
     else Common.state_machines ~names:(Option.to_list sm_name) tu
   in
   let defs = Common.topologies ~names:topologies tu in
+  let group = Fpp.Gen_ml.topologies tu defs in
   {
     sms;
     wrap = List.length sms + List.length defs > 1;
-    topos = Fpp.Gen_ml.topologies tu defs;
+    group;
+    topos = Fpp.Gen_ml.topology_list group;
   }
 
-let gen_ml_topologies ppf ~target { wrap; topos; _ } =
+let gen_ml_topologies ppf ~target { wrap; group; topos; _ } =
   List.iter (Fpp.Gen_ml.pp_topology_module_types ppf) topos;
+  Fpp.Gen_ml.pp_parameters ppf group;
   List.iter (pp_topology ~wrap ppf) topos;
   let entry_names =
     List.concat_map
@@ -72,11 +76,12 @@ let gen_mli_topologies ppf { wrap; topos; _ } =
         Fpp.Gen_ml.pp_topology_mli ppf t)
     topos
 
-let gen_ml_all ppf { sms; wrap; topos } =
+let gen_ml_all ppf { sms; wrap; group; topos } =
   List.iter
     (fun (sm : Fpp.Ast.def_state_machine) ->
       pp_module ~wrap ~opening:"= struct" sm.name.data Fpp.Gen_ml.pp ppf sm)
     sms;
+  Fpp.Gen_ml.pp_parameters ppf group;
   List.iter (pp_topology ~wrap ppf) topos
 
 let gen_ml_for_tu ppf ~target ~topologies sel =
@@ -130,8 +135,7 @@ let sm_errors tu sel =
 (* The errors that keep [run] from generating OCaml: those of {!sm_errors},
    then those that keep the generator from binding the parameters of the
    topologies of [sel]. *)
-let errors tu sel =
-  sm_errors tu sel @ List.concat_map Fpp.Gen_ml.topology_errors sel.topos
+let errors tu sel = sm_errors tu sel @ Fpp.Gen_ml.topology_errors sel.group
 
 let run ~output ~sm_name ~target ~topologies files =
   match Common.parse_files files with

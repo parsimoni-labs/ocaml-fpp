@@ -9,34 +9,46 @@
 
 (** {1:topologies Topologies} *)
 
+type t
+(** The type for topologies generated together. *)
+
 type topology
 (** The type for topologies to generate OCaml from, expanded. *)
 
-val topologies : Ast.translation_unit -> Ast.def_topology list -> topology list
-(** [topologies tu defs] is the expansion of each topology of [defs], defined in
-    [tu], that generates code: one with an instance whose component is not named
-    [Runtime]. *)
+val v : Ast.translation_unit -> Ast.def_topology list -> t
+(** [v tu defs] is the topologies [defs] of [tu], generated together. *)
+
+val topologies : t -> topology list
+(** [topologies t] is the expansion of each topology of [t] that generates code:
+    one with an instance whose component is not named [Runtime]. *)
 
 val name : topology -> string
 (** [name t] is the name of [t], as defined. *)
 
 (** {1:gen Code generation} *)
 
-val errors : topology -> Check.diagnostic list
-(** [errors t] is why {!pp_topology} cannot generate OCaml for [t], which FPP
+val errors : t -> Check.diagnostic list
+(** [errors t] is why {!pp_parameters} cannot generate OCaml for [t], which FPP
     accepts: each parameter bound to the same name as one before it, or as an
-    instance or a group binding of [t]. A parameter is bound to its own name in
-    snake case, or to the names of its instance and its own, joined by [_],
-    where another parameter of [t] has a name that is spelt the same in OCaml.
-*)
+    instance or a group binding of a topology of [t]. The parameters bound to
+    terms are those of the topologies of [t] that are not optional and that no
+    override or init spec sets, once each. A parameter is bound to its own name
+    in snake case, or to the names of its instance and its own, joined by [_],
+    where another of them has a name that is spelt the same in OCaml. *)
+
+val pp_parameters : t Fmt.t
+(** [pp_parameters] formats the terms that the parameters of the topologies are
+    bound to, each registered once under its flag: its OCaml name in kebab case.
+    They must come before {!pp_topology}.
+
+    @raise Invalid_argument on topologies that have errors in {!errors}. *)
 
 val pp_topology : topology Fmt.t
-(** [pp_topology] formats a topology as OCaml code. The topology must have no
-    errors in {!errors}.
+(** [pp_topology] formats a topology as OCaml code.
 
     @raise Invalid_argument
-      on a topology that has errors in {!errors}, and when OCaml cannot write
-      the value of an override [instance i(p = v)] in the type of [p]. *)
+      when OCaml cannot write the value of an override [instance i(p = v)] in
+      the type of [p]. *)
 
 val pp_topology_module_types : topology Fmt.t
 (** [pp_topology_module_types] formats [module type X = P] for each instance [X]
