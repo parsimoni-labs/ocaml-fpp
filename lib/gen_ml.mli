@@ -43,7 +43,8 @@ val pp : Ast.def_state_machine Fmt.t
 
 (** The type for the units of a file. *)
 type unit_ =
-  | Sm of Ast.def_state_machine
+  | Sm of { module_ : string; def : Ast.def_state_machine }
+      (** The state machine [def], in the module [module_] when wrapped. *)
   | Topology of Gen_ml_topology.topology
 
 type entry = {

@@ -702,6 +702,7 @@ type group = { name : string; body : body; result : result }
 
 type topology = {
   name : string;
+  module_ : string;
   instances : instance list;
   groups : group list;
   let_syntax : bool;
@@ -1105,6 +1106,7 @@ let topology ~type_env ~names ((t : Topology.t), non_rt, construction) =
   let groups = groups ~plan non_rt construction in
   ( {
       name = t.topo.name.data;
+      module_ = module_ [ t.topo.name.data ];
       instances = List.map (fun (_, (i, _)) -> i) plans;
       groups;
       let_syntax =
@@ -1302,11 +1304,12 @@ let pp_group ppf { name; body; result = returns } =
       ])
     ppf ()
 
-let pp_topology ppf { name; instances; groups; let_syntax } =
+let pp_topology ppf { name; module_; instances; groups; let_syntax } =
   Fmt.Dump.(
     record
       [
         field "name" (Fun.const name) string;
+        field "module_" (Fun.const module_) string;
         field "instances" (Fun.const instances) (list pp_instance);
         field "groups" (Fun.const groups) (list pp_group);
         field "let_syntax" (Fun.const let_syntax) Fmt.bool;
