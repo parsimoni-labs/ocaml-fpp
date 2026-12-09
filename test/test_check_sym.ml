@@ -199,6 +199,99 @@ let cycle_at line src () =
   in
   Alcotest.(check (list int)) "lines of cycle errors" [ line ] lines
 
+(* As in fpp-check, each name of an expression or of a type name is checked
+   where it occurs: in a specifier of a component, of an instance or of a
+   topology, in an interface, a port, a state machine or a template
+   parameter. *)
+let test_specifier_names () =
+  let src ?(member = "") ?(instance = "") ?(topology = "") ?(top = "") () =
+    Fmt.str
+      "type FwSizeStoreType = U16\n\
+       state machine S\n\
+       port P\n\
+       active component C {\n\
+      \  async input port p: P\n\
+      \  output port o: [2] P\n\
+      \  %s\n\
+       }\n\
+       instance c: C base id 0x100%s\n\
+       topology T {\n\
+      \  instance c\n\
+      \  %s\n\
+       }\n\
+       %s"
+      member instance topology top
+  in
+  let undefined src =
+    List.filter_map
+      (fun (d : Fpp.Check.diagnostic) ->
+        if msg_contains ~substr:"undefined" d.msg then
+          Some (d.loc.line, d.loc.col, d.msg)
+        else None)
+      (errors src)
+  in
+  let check src (line, col) =
+    Alcotest.(check (list (triple int int string)))
+      src
+      [ (line, col, "undefined constant 'V'") ]
+      (undefined src)
+  in
+  let member text col = check (src ~member:text ()) (7, col) in
+  member "async input port q: P priority V" 34;
+  member "async input port q: [V] P" 24;
+  member "async command c opcode V" 26;
+  member "async command c priority V" 28;
+  member "sync command c(a: string size V)" 33;
+  member {|event E severity activity low id V format ""|} 36;
+  member {|event E severity activity low format "" throttle V|} 52;
+  member
+    {|event E severity activity low format "" throttle 3 every { seconds = V }|}
+    72;
+  member "telemetry T: U32 id V" 23;
+  member "telemetry T: U32 low { yellow V }" 33;
+  member "telemetry T: U32 high { red V }" 31;
+  member "telemetry T: string size V" 28;
+  member "param Q: U32 id V" 19;
+  member "param Q: U32 default V" 24;
+  member "param Q: U32 set opcode V" 27;
+  member "param Q: U32 save opcode V" 28;
+  member "param Q: string size V" 24;
+  member "internal port i(a: string size V) priority 1" 34;
+  member "internal port i priority V" 28;
+  member "product container K id V" 26;
+  member "product container K default priority V" 40;
+  member "product record R: U32 id V" 28;
+  member "state machine instance m: S priority V" 40;
+  let instance text col = check (src ~instance:text ()) (9, col) in
+  instance " queue size V" 40;
+  instance " stack size V" 40;
+  instance " priority V" 38;
+  instance " cpu V" 33;
+  let topology text col = check (src ~topology:text ()) (12, col) in
+  topology "connections X { c.o[V] -> c.p }" 23;
+  topology "connections X { c.o -> c.p[V] }" 30;
+  let top text col = check (src ~top:text ()) (14, col) in
+  top "interface I { sync input port i: [V] P }" 35;
+  top "interface I { sync input port i: P priority V }" 45;
+  top "port Q(a: string size V)" 23;
+  top "port Q -> string size V" 23;
+  top "state machine M { signal s: string size V\n initial enter A\n state A }"
+    41;
+  top "module template M(constant c: string size V) { }" 43;
+  Alcotest.(check (list (triple int int string)))
+    "template parameter type"
+    [ (2, 33, "undefined type 'X'") ]
+    (undefined "module N { }\nmodule template M(constant c: N.X) { }")
+
+(* As in fpp-check, the constants of an enum are in scope in its default. *)
+let test_enum_default_scope () =
+  Alcotest.(check (list (pair int int)))
+    "errors"
+    [ (1, 39) ]
+    (List.map
+       (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col))
+       (errors "enum E { A = 1, B = A + 1 } default A + 1"))
+
 let suite =
   ( "check_sym",
     [
@@ -214,6 +307,8 @@ let suite =
       Alcotest.test_case "undefined_component_type" `Quick
         test_undefined_component_type;
       Alcotest.test_case "sm_state_type" `Quick test_sm_state_type;
+      Alcotest.test_case "specifier_names" `Quick test_specifier_names;
+      Alcotest.test_case "enum_default_scope" `Quick test_enum_default_scope;
       Alcotest.test_case "self_referencing_constant" `Quick
         test_self_referencing_constant;
       Alcotest.test_case "scoped_cycles" `Quick test_scoped_cycles;
