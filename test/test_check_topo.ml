@@ -72,7 +72,7 @@ let test_passive_cannot_have_priority () =
 (* {1 Base ID validation} *)
 
 let test_negative_base_id () =
-  expect_error ~substr:"negative base ID"
+  expect_error ~substr:"invalid integer value -1: value may not be negative"
     {|
     passive component C { }
     instance c: C base id -1
@@ -98,6 +98,29 @@ let test_id_range_largest_id () =
   in
   expect_error ~substr:"conflicts with 'c1'" (instances 0x110);
   expect_no_errors (instances 0x111)
+
+(* As fpp-check, the identifiers of every instance of the model are checked,
+   in a module too. *)
+let test_id_conflicts_in_module () =
+  Alcotest.(check (list string))
+    "errors"
+    [
+      "10:12: component instance 'c2' base ID 0x110 conflicts with 'c1' (at \
+       <string>:9:12)";
+    ]
+    (Fmt.kstr error_lines
+       {|%s
+passive component C {
+  command recv port cmdIn
+  command reg port cmdRegOut
+  command resp port cmdResponseOut
+  sync command A opcode 0x10
+}
+module M {
+  instance c1: C base id 0x100
+  instance c2: C base id 0x110
+}|}
+       framework)
 
 (* {1 Topology duplicate detection} *)
 
@@ -1162,18 +1185,21 @@ let test_integer_values () =
     Fmt.str "deployment topology T { telemetry packets P { %s } }" ps
   in
   expect_no_errors (instance "1.5");
-  expect_error ~substr:"negative base ID -1" (instance "-1.5");
-  expect_error ~substr:"negative base ID -2147483648" (instance "-1e10");
+  expect_error ~substr:"invalid integer value -1: value may not be negative"
+    (instance "-1.5");
+  expect_error
+    ~substr:"invalid integer value -2147483648: value may not be negative"
+    (instance "-1e10");
   expect_no_errors (instance "0x100000000");
   expect_no_errors (connections "a.out[1.5] -> b.in[0]");
   expect_no_errors (connections "a.out[-0.5] -> b.in[0]");
-  expect_error ~substr:"negative port number -1"
+  expect_error ~substr:"invalid integer value -1: value may not be negative"
     (connections "a.out[-1.5] -> b.in[0]");
   expect_error ~substr:"port index 2 on 'a.out'"
     (connections "a.out[2.5] -> b.in[0]");
   expect_error ~substr:"port index 2147483647 on 'a.out'"
     (connections "a.out[1e10] -> b.in[0]");
-  expect_error ~substr:"port number 4294967296 out of range"
+  expect_error ~substr:"invalid integer value 4294967296: value out of range"
     (connections "a.out[0x100000000] -> b.in[0]");
   expect_error ~substr:"duplicate output connection on a.out[1]"
     (connections "a.out[1] -> b.in[0]\n a.out[1.5] -> b.in[1]");
@@ -1184,15 +1210,15 @@ let test_integer_values () =
   expect_error ~substr:"duplicate init phase 2147483647"
     (instance ~init:{|phase 1e10 "a"
  phase 0x7FFFFFFF "b"|} "0x100");
-  expect_error ~substr:"init phase 4294967296 out of range"
+  expect_error ~substr:"invalid integer value 4294967296: value out of range"
     (instance ~init:{|phase 0x100000000 "a"|} "0x100");
   expect_no_errors (packets "packet P1 group 1e10 { }");
-  expect_error ~substr:"packet group level must be non-negative"
+  expect_error ~substr:"invalid integer value -1: value may not be negative"
     (packets "packet P1 group -1.5 { }");
-  expect_error ~substr:"packet group level 2147483648 out of range"
+  expect_error ~substr:"invalid integer value 2147483648: value out of range"
     (packets "packet P1 group 0x80000000 { }");
   expect_no_errors (packets "packet P1 id 0x100000000 group 0 { }");
-  expect_error ~substr:"packet ID must be non-negative"
+  expect_error ~substr:"invalid integer value -1: value may not be negative"
     (packets "packet P1 id -1.5 group 0 { }");
   expect_error ~substr:"duplicate packet ID 1"
     (packets "packet P1 id 1 group 0 { }\n packet P2 id 1.5 group 0 { }")
@@ -1323,8 +1349,10 @@ let test_instance_attributes () =
   check "queue size 1 stack size 1/0" [ "3:55: division by zero in constant" ];
   check "queue size 1 priority 1/0" [ "3:53: division by zero in constant" ];
   check "queue size 1 cpu 1/0" [ "3:48: division by zero in constant" ];
-  check "queue size -1" [ "3:40: queue size must be non-negative" ];
-  check "queue size 1 stack size -1" [ "3:53: stack size must be non-negative" ];
+  check "queue size -1"
+    [ "3:40: invalid integer value -1: value may not be negative" ];
+  check "queue size 1 stack size -1"
+    [ "3:53: invalid integer value -1: value may not be negative" ];
   check "queue size true" [ "3:40: queue size must be a numeric expression" ];
   check "queue size 1 cpu \"a\"" [ "3:46: cpu must be a numeric expression" ]
 
@@ -1351,6 +1379,8 @@ let suite =
       Alcotest.test_case "passive_cannot_have_priority" `Quick
         test_passive_cannot_have_priority;
       Alcotest.test_case "negative_base_id" `Quick test_negative_base_id;
+      Alcotest.test_case "id_conflicts_in_module" `Quick
+        test_id_conflicts_in_module;
       Alcotest.test_case "id_range_largest_id" `Quick test_id_range_largest_id;
       Alcotest.test_case "duplicate_topology_members" `Quick
         test_duplicate_topology_members;

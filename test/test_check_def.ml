@@ -172,7 +172,30 @@ let test_array_with_default () =
 (* {1 Array fail cases} *)
 
 let test_array_negative_size () =
-  expect_error ~substr:"must be positive" {| array A = [-1] U32 |}
+  expect_error ~substr:"invalid array size -1" {| array A = [-1] U32 |}
+
+(* As fpp-check, the size of an array, of a struct member or of a port array
+   is a positive 32-bit integer, by one rule. *)
+let test_array_sizes () =
+  let check name expected src =
+    Alcotest.(check (list string)) name expected (error_lines src)
+  in
+  check "array zero" [ "1:12: invalid array size 0" ] "array A = [0] U32";
+  check "array too large"
+    [ "1:12: invalid integer value 2147483648: value out of range" ]
+    "array A = [0x80000000] U32";
+  check "member zero" [ "1:16: invalid array size 0" ] "struct S { x: [0] U32 }";
+  check "member too large"
+    [ "1:16: invalid integer value 2147483648: value out of range" ]
+    "struct S { x: [0x80000000] U32 }";
+  let port size =
+    Fmt.str "port P\npassive component C { output port p: [%s] P }" size
+  in
+  check "port zero" [ "2:39: invalid array size 0" ] (port "0");
+  check "port negative" [ "2:39: invalid array size -1" ] (port "-1");
+  check "port too large"
+    [ "2:39: invalid integer value 2147483648: value out of range" ]
+    (port "0x80000000")
 
 let test_array_format_not_integer () =
   expect_error ~substr:"string is not an integer type"
@@ -387,12 +410,11 @@ let test_string_negative_size () =
 let test_float_sizes_and_values () =
   let string_size s = Fmt.str "%s\narray A = [3] string size %s" framework s in
   expect_no_errors {| array A = [2.5] U8 |};
-  expect_error ~substr:"array size must be positive (got 0)"
-    {| array A = [0.5] U8 |};
-  expect_error ~substr:"array size must be positive (got -2147483648)"
+  expect_error ~substr:"invalid array size 0" {| array A = [0.5] U8 |};
+  expect_error ~substr:"invalid array size -2147483648"
     {| array A = [-1e10] U8 |};
   expect_no_errors {| struct S { x: [1.5] U8 } |};
-  expect_error ~substr:"must be positive (got 0)" {| struct S { x: [0.5] U8 } |};
+  expect_error ~substr:"invalid array size 0" {| struct S { x: [0.5] U8 } |};
   expect_no_errors (string_size "1e10");
   expect_no_errors (string_size "-0.5");
   expect_error ~substr:"invalid string size -1" (string_size "-1.5");
@@ -637,6 +659,7 @@ let suite =
       Alcotest.test_case "array_valid" `Quick test_array_valid;
       Alcotest.test_case "array_with_default" `Quick test_array_with_default;
       Alcotest.test_case "array_negative_size" `Quick test_array_negative_size;
+      Alcotest.test_case "array_sizes" `Quick test_array_sizes;
       Alcotest.test_case "array_format_not_integer" `Quick
         test_array_format_not_integer;
       Alcotest.test_case "array_format_escapes" `Quick test_array_format_escapes;
