@@ -1,9 +1,3 @@
 (executable
  (name sync_upstream)
- (modules sync_upstream)
  (libraries fmt unix))
-
-(executable
- (name topologies)
- (modules topologies)
- (libraries fpp))
