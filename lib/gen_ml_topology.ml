@@ -171,10 +171,12 @@ let formals env (params : Ast.formal_param_list) =
           [ { fpp_name = name; type_ = fp.type_; labeled = not positional } ])
     params
 
-(* The role of a port of a component:
+(* The role of a port of a component, its own or one that it imports from an
+   interface:
 
    - the constructor port, its first sync or async input port of its own, with
-     the formals of its port type, defined in [env];
+     the formals of its port type, defined in [env]: the input ports of an
+     interface are those of its module type;
    - an output port of a component that is not [Runtime], a dependency, only
      of the functor when its name starts with [_];
    - an output port of a [Runtime] component, an argument that its
@@ -225,7 +227,6 @@ let roles ~type_env (d : Topology.instance_def) =
         match Option.bind g.port (port_def p.env) with
         | Some (env, pd) -> Constructor { env; formals = formals env pd.params }
         | None -> Constructor { env = p.env; formals = [] })
-    | _ when p.import <> None && g.kind = Output -> Marker
     | _, Output when runtime ->
         Runtime_arg { optional = has_annotation "optional" p.pre }
     | _, Output ->
@@ -425,8 +426,8 @@ let targets ?(values = false) instances i =
     i.deps
 
 (* Topologically sort instances: instances with no dependencies first, then
-   those that depend only on already-placed instances. Falls back to input
-   order when no strict ordering is possible. *)
+   those that depend only on already-placed instances; and those that cannot
+   be placed, which depend on a cycle. *)
 let topo_sort_instances instances =
   let placed = ref [] in
   let remaining = ref instances in
@@ -448,7 +449,30 @@ let topo_sort_instances instances =
       !remaining;
     remaining := !new_remaining
   done;
-  !placed @ !remaining
+  (!placed, !remaining)
+
+(* The errors of the instances of [unplaced] that depend on themselves, each
+   through the first instance that it depends on in its cycle. *)
+let cycle_errors unplaced =
+  let deps i =
+    List.filter_map
+      (fun d -> List.find_opt (fun j -> j.full = d.target) unplaced)
+      i.deps
+  in
+  let rec reaches seen target j =
+    j.full = target
+    || (not (List.mem j.full seen))
+       && List.exists (reaches (j.full :: seen) target) (deps j)
+  in
+  List.filter_map
+    (fun i ->
+      Option.map
+        (fun j ->
+          err i.def.inst.name.loc
+            "instance '%s' depends on itself through instance '%s'" i.full
+            j.full)
+        (List.find_opt (reaches [] i.full) (deps i)))
+    unplaced
 
 (* Assign each instance to its earliest connection group, or to a synthetic
    group named after its constructor if it appears in no group. *)
@@ -1050,12 +1074,13 @@ let instances ~def ~type_env ~parts ((t : Topology.t), conns) =
   let instances, runtime_errors =
     List.split (List.map (connect instances connections) instances)
   in
-  ( (match
-       topo_sort_instances (List.filter (fun i -> not i.runtime) instances)
-     with
+  let placed, unplaced =
+    topo_sort_instances (List.filter (fun i -> not i.runtime) instances)
+  in
+  ( (match placed @ unplaced with
     | [] -> None
     | non_rt -> Some (t, non_rt, construction)),
-    List.concat runtime_errors )
+    List.concat runtime_errors @ cycle_errors unplaced )
 
 (* The root module of the OCaml path [p]. *)
 let root p =
