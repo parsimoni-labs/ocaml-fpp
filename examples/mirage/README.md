@@ -156,7 +156,7 @@ left out.
 
 | FPP annotation | Effect | Example |
 |---|---|---|
-| `@ ocaml.type T` on a top-level abstract type, enum or struct | The FPP type is the OCaml type `T` | `@ ocaml.type Ipaddr.V4.Prefix.t` on `type Cidr` |
+| `@ ocaml.type T` on an abstract type, enum or struct, in a module or not | The FPP type is the OCaml type `T` wherever it is used | `@ ocaml.type Ipaddr.V4.Prefix.t` on `type Cidr` |
 | `@ ocaml.type T` on a `sync input port` | The port is a value of type `T` in the module type | |
 | `@ ocaml.name n` on such a port | The value is called `n` | |
 | `@ ocaml.sig P` on an `import` | The module type is `P` | `@ ocaml.sig Cohttp_lwt.S.Client` on `import Cohttp_mirage.Client.S` |
