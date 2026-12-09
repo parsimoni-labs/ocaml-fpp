@@ -146,17 +146,17 @@ let component_params (comp : Ast.def_component) =
       | _ -> None)
     comp.members
 
-(* The init specifiers of [ci] by phase: phase [n] is the OCaml code of the
-   parameter at index [n], from 0. *)
-let init_spec_overrides (ci : Ast.def_component_instance) =
+(* The init specifiers of the instance [d] by the value of their phase: phase
+   [n] is the OCaml code of the parameter at index [n], from 0. *)
+let init_spec_overrides (d : Topology.instance_def) =
   let tbl = Hashtbl.create 4 in
   List.iter
     (fun ann ->
       let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
-      match Ast.int_literal si.phase with
+      match Check_tu_env.eval_int d.inst_env si.phase with
       | Some n -> Hashtbl.replace tbl n si.code.data
       | None -> ())
-    ci.init;
+    d.inst.init;
   tbl
 
 (* Map an FPP type to its Cmdliner converter name. *)
@@ -580,14 +580,14 @@ let unconnected_input_ports i connections =
 (* The value of the parameter [p], at index [idx], of the instance [inst_name]:
    its override [instance inst_name(p = v)], or else the code of the init phase
    [idx], or else [None], for a Cmdliner term with the default of [p]. *)
-let resolve_param_value inst_annots inst_name (ci : Ast.def_component_instance)
-    idx (p : Ast.spec_param) =
+let resolve_param_value inst_annots inst_name (d : Topology.instance_def) idx
+    (p : Ast.spec_param) =
   let param_name = snake_of_camel p.name.data in
   let annot_overrides = instance_param_annotations inst_annots inst_name in
   match Hashtbl.find_opt annot_overrides param_name with
   | Some v -> Some v
   | None ->
-      let init_overrides = init_spec_overrides ci in
+      let init_overrides = init_spec_overrides d in
       Hashtbl.find_opt init_overrides idx
 
 (* Resolve the source instance variable for a runtime labelled argument
@@ -645,13 +645,13 @@ let param_binding_name ~base_id param_name = param_name ^ "_" ^ base_id
 
 (* Emit component params as labelled or positional arguments. *)
 let pp_component_params ppf has_any_arg positional_params ~base_id inst_annots
-    inst_name ci params =
+    inst_name def params =
   List.iteri
     (fun i ((p : Ast.spec_param), positional, optional) ->
       let param_name = snake_of_camel p.name.data in
       let binding = param_binding_name ~base_id param_name in
       let prefix = if optional then "?" else "~" in
-      match resolve_param_value inst_annots inst_name ci i p with
+      match resolve_param_value inst_annots inst_name def i p with
       | Some code ->
           has_any_arg := true;
           if positional then
@@ -716,7 +716,7 @@ let pp_instance_expr ppf ~type_env i connections sorted inst_annots =
   let positional_params = ref [] in
   let base_id = instance_base_id ci in
   pp_component_params ppf has_any_arg positional_params ~base_id inst_annots
-    inst_name ci params;
+    inst_name i.def params;
   pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params;
   List.iter
     (fun (p : Ast.port_instance_general) ->
@@ -877,7 +877,7 @@ let pp_external_param_terms ppf inst_annots non_rt =
         (fun i ((p : Ast.spec_param), _positional, optional) ->
           if
             p.external_
-            && resolve_param_value inst_annots inst.name ci i p = None
+            && resolve_param_value inst_annots inst.name inst.def i p = None
             && not optional
           then
             pp_one_external_param ppf ~base_id ~inst_name:inst.name
@@ -897,7 +897,7 @@ let pp_param_cmdliner_terms ppf inst_annots non_rt =
         (fun i ((p : Ast.spec_param), _positional, optional) ->
           if
             (not p.external_)
-            && resolve_param_value inst_annots inst.name ci i p = None
+            && resolve_param_value inst_annots inst.name inst.def i p = None
             && not optional
           then pp_one_cmdliner_term ppf ~base_id p)
         params)
