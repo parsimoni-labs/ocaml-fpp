@@ -43,13 +43,8 @@ type action =
    members being renamed. *)
 type renamer = string list -> group -> ident node -> action
 
-let abs_expr loc = function
-  | [] -> invalid_arg "Expand.abs_expr"
-  | x :: rest ->
-      List.fold_left
-        (fun e y -> Dot (node loc e, node loc y))
-        (Absolute_ident (node loc x))
-        rest
+(* The absolute name [p], at [loc], as an expression. *)
+let abs_expr loc p = expr_of_qual_ident (qual_ident_of_path loc p)
 
 let rec qi (r : renamer) inner g (q : qual_ident node) =
   let data =
