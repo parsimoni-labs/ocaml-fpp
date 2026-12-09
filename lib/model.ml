@@ -431,10 +431,10 @@ let check_numbers (cs : Topology.connection list) =
     cs
 
 let v (tu : Ast.translation_unit) name =
-  let root = build_tu_env tu.tu_members in
+  let ctx = Topology.of_translation_unit tu in
+  let root = Topology.root ctx in
   match Topology.definition `Instance root name with
   | Some (env, { def = Topology_def topo; _ }) -> (
-      let ctx = Topology.ctx root in
       let scope =
         let ms, t = Ast.split_name name in
         List.map (fun m -> (`Module, m)) ms @ [ (`Topology, t) ]

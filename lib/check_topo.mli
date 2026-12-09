@@ -31,22 +31,20 @@ val check_instance_arg :
     implement [interface]: each port of the interface is a port of the instance
     of the same kind, type and size, as in an [implements] clause. *)
 
-val unconnected :
-  Check_tu_env.tu_env ->
-  Ast.module_member Ast.node Ast.annotated list ->
-  (string * string list) list
-(** [unconnected env members] is the full name of each topology of [members],
-    with the ports that fpp-check [-u] reports as unconnected in it: those with
-    a direction of its instances that no connection, direct or from a pattern,
-    goes from or to. *)
+val unconnected : Ast.translation_unit -> (string * string list) list
+(** [unconnected tu] is the full name of each topology of [tu], with the ports
+    that fpp-check [-u] reports as unconnected in it: those with a direction of
+    its instances that no connection, direct or from a pattern, goes from or to.
+*)
 
 val run :
   scope:Check_env.scope ->
   unconnected:Check_env.level ->
   sync_cycle:Check_env.level ->
-  Check_tu_env.tu_env ->
+  Topology.ctx ->
   Ast.module_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
-(** [run ~scope ~unconnected ~sync_cycle env members] is the diagnostics of the
-    component instances and topologies of [members]. [unconnected] and
-    [sync_cycle] are the levels of the two topology analyses. *)
+(** [run ~scope ~unconnected ~sync_cycle ctx members] is the diagnostics of the
+    component instances and topologies of [members], whose names and expansions
+    are those of [ctx]. [unconnected] and [sync_cycle] are the levels of the two
+    topology analyses. *)
