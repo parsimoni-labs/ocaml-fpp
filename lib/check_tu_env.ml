@@ -808,17 +808,18 @@ let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
   | Ast.Literal (Ast.Bool b) -> (Bool b, [])
   | Ast.Paren inner -> eval_typed ~scope tu_env inner
   | Ast.Sizeof t -> (
-      match (t.data, numeric t.data) with
-      | _, Some (_, bits) -> (Int (bits / 8), [])
-      | Bool, None -> (Int 1, [])
-      | Qual qi, None when not (displayable ~visited:[] tu_env t.data) ->
+      match t.data with
+      | Qual qi when not (displayable ~visited:[] tu_env t.data) ->
           ( Unknown,
             [
               errorf ~scope t.loc
                 "size of type '%s' is not known: it is not displayable"
                 (Ast.string_of_qual_ident qi.data);
             ] )
-      | _, None -> (Unknown, []))
+      | tn -> (
+          match serialized_size tu_env tn with
+          | Some n -> (Int n, [])
+          | None -> (Unknown, [])))
   | Ast.Unop (Ast.Minus, inner) -> (
       let v, diags = eval_typed ~scope tu_env inner in
       match v with
@@ -873,6 +874,64 @@ let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
       let av, ad = eval_typed ~scope tu_env arr in
       let iv, id = eval_typed ~scope tu_env idx in
       eval_subscript_access ~scope av iv arr.loc idx.loc (ad @ id)
+
+(* FPP spec "Serialized Sizes": the serialized size of the type [tn], named in
+   [tu_env], if its sizes have values. A string type stores its length in the
+   framework type [FwSizeStoreType], and has [FW_FIXED_LENGTH_STRING_SIZE]
+   characters when it has no size. A type whose size is being computed has
+   none, as it is in a cycle that {!Check_sym} reports. *)
+and serialized_size tu_env (tn : Ast.type_name) =
+  let framework = Ast.qual_ident_of_path Ast.dummy_loc in
+  match tn with
+  | Ast.Int _ | Ast.Float _ ->
+      Option.map (fun (_, bits) -> bits / 8) (numeric tn)
+  | Ast.Bool -> Some 1
+  | Ast.String size ->
+      let length =
+        serialized_size tu_env
+          (Ast.Qual (Ast.node Ast.dummy_loc (framework string_length_type)))
+      in
+      let chars =
+        match size with
+        | Some e -> size_value tu_env e
+        | None -> (
+            match find `Value tu_env (framework string_size_default) with
+            | Some (env, { def = Constant_def c; _ }) ->
+                int_of_value (fst (eval_constant ~scope:[] env c))
+            | _ -> None)
+      in
+      Option.bind length (fun l -> Option.map (( + ) l) chars)
+  | Ast.Qual qi -> (
+      match find `Type tu_env qi.data with
+      | Some (env, { def = Type_def def; loc; _ })
+        when not (Hashtbl.mem eval_visiting loc) ->
+          Hashtbl.replace eval_visiting loc ();
+          let size = type_def_size env def in
+          Hashtbl.remove eval_visiting loc;
+          size
+      | _ -> None)
+
+and type_def_size env = function
+  | Abstract_def -> None
+  | Alias_def t -> serialized_size env t.data
+  | Array_def a ->
+      Option.bind (size_value env a.size) (fun n ->
+          Option.map (( * ) n) (serialized_size env a.elt_type.data))
+  | Enum_def e ->
+      serialized_size env
+        (Option.fold ~none:(Ast.Int I32) ~some:(fun t -> t.Ast.data) e.type_)
+  | Struct_def s ->
+      List.fold_left
+        (fun acc ann ->
+          let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
+          let n = Option.fold ~none:(Some 1) ~some:(size_value env) m.size in
+          match (acc, n, serialized_size env m.type_.data) with
+          | Some acc, Some n, Some size -> Some (acc + (n * size))
+          | _ -> None)
+        (Some 0) s.members
+
+(* The value of the size [e], in [env]. *)
+and size_value env e = int_of_value (fst (eval_typed ~scope:[] env e))
 
 and eval_constant ~scope tu_env (c : Ast.def_constant) =
   let key = c.name.loc in

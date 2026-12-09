@@ -6,7 +6,7 @@ type use = { kind : symbol_kind; name : string list; why : string }
 let of_type_name : Ast.type_name -> _ = function
   | Ast.String size ->
       let store =
-        { kind = Type; name = [ "FwSizeStoreType" ]; why = "a string type" }
+        { kind = Type; name = string_length_type; why = "a string type" }
       in
       if Option.is_some size then [ store ]
       else
@@ -14,7 +14,7 @@ let of_type_name : Ast.type_name -> _ = function
           store;
           {
             kind = Constant;
-            name = [ "FW_FIXED_LENGTH_STRING_SIZE" ];
+            name = string_size_default;
             why = "a string type with no size";
           };
         ]
