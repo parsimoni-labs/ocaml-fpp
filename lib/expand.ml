@@ -600,9 +600,6 @@ let absolutely full path : renamer =
 
 let absolute full path e = expr (absolutely full path) [] e
 
-let int_literal (e : expr node) =
-  match e.data with Literal (Int s) -> int_of_string_opt s | _ -> None
-
 (* The definition that [t] names at [path], aliases followed, with the module
    that holds it. *)
 let rec named_type full path (t : type_name node) =
@@ -644,7 +641,7 @@ let rec default_value full path (t : type_name node) =
       | Some _ | None -> None)
 
 and replicate full path (a : def_array) (v : expr node) =
-  match int_literal a.size with
+  match Ast.int_literal a.size with
   | Some n -> node v.loc (Array (List.init n (fun _ -> v)))
   | None -> convert full path a.elt_type v
 
@@ -662,7 +659,7 @@ and convert full path (t : type_name node) (e : expr node) =
       let member (_, (m : struct_type_member node), _) =
         let m = m.data in
         let sized ~default v =
-          match (Option.bind m.size int_literal, v.data) with
+          match (Option.bind m.size Ast.int_literal, v.data) with
           | Some n, Literal _ -> node v.loc (Array (List.init n (fun _ -> v)))
           | Some n, _ when default ->
               node v.loc (Array (List.init n (fun _ -> v)))

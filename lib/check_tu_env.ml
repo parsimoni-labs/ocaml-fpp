@@ -416,8 +416,6 @@ let check_symbol_as kind ~scope tu_env (qi : Ast.qual_ident Ast.node) =
               (Ast.string_of_qual_ident qi.data);
           ])
 
-let check_symbol_as_instance = check_symbol_as Instance
-
 let check_type_name ~scope tu_env (tn : Ast.type_name Ast.node) =
   match tn.data with
   | Ast.Qual qi -> check_symbol_as Type ~scope tu_env qi
@@ -780,7 +778,7 @@ let eval_binop ~scope loc op ((_, lv) as l)
 let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
   match e.data with
   | Ast.Literal (Ast.Int s) -> (
-      match int_of_string_opt s with
+      match Ast.int_literal e with
       | Some n -> (Int n, [])
       | None ->
           ( Unknown,

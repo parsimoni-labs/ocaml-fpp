@@ -89,11 +89,6 @@ let interface_members env qi =
   in
   go [] env qi
 
-let interface_ports env qi =
-  List.map
-    (fun (_, (n : _ Ast.node), _) -> (n.loc, n.data))
-    (interface_members env qi)
-
 let resolve_component env (comp : Ast.def_component) =
   let comp_members =
     List.concat_map
@@ -104,9 +99,9 @@ let resolve_component env (comp : Ast.def_component) =
             [ (pre, { n with data }, post) ]
         | Ast.Spec_import_interface qi ->
             List.map
-              (fun (loc, p) ->
-                ([], Ast.node loc (Ast.Spec_port_instance p), []))
-              (interface_ports env qi)
+              (fun (_, (n : _ Ast.node), _) ->
+                ([], { n with data = Ast.Spec_port_instance n.data }, []))
+              (interface_members env qi)
         | _ -> [ member ])
       comp.members
   in
@@ -161,7 +156,7 @@ let pp ppf t =
     Fmt.(list ~sep:nop instance)
     (instance_names t.members)
 
-let connected_instances members =
+let connection_ends members =
   let name (p : Ast.port_instance_id Ast.node) =
     Ast.string_of_qual_ident p.data.component.data
   in
@@ -236,7 +231,7 @@ let port_of_topology ctx error ~inner loc name port =
 (** [defined env error qi] is [true] iff [qi] names an instance or a topology.
     It reports to [error] what [qi] names otherwise. *)
 let defined env error (qi : Ast.qual_ident Ast.node) =
-  match check_symbol_as_instance ~scope:[] env qi with
+  match check_symbol_as Instance ~scope:[] env qi with
   | [] -> true
   | ds ->
       List.iter (fun (d : diagnostic) -> error d.loc d.msg) ds;
@@ -401,8 +396,7 @@ let instance_env ctx members own =
             components = SMap.add full comp env.components;
           })
     { ctx.root with instances = SMap.empty }
-    (instance_names members |> List.map fst
-    |> List.append (connected_instances own))
+    (instance_names members |> List.map fst |> List.append (connection_ends own))
 
 let rec expand ctx full env (topo : Ast.def_topology) =
   match Hashtbl.find_opt ctx.expanded full with
@@ -518,10 +512,7 @@ type item = {
     which order the connections; [num] are those assigned so far. [ends] are the
     locations of its two ends. *)
 
-let int_of_index (e : Ast.expr Ast.node option) =
-  match e with
-  | Some { Ast.data = Ast.Literal (Ast.Int s); _ } -> int_of_string_opt s
-  | _ -> None
+let int_of_index e = Option.bind e Ast.int_literal
 
 let direct_items members =
   let ends (p : Ast.port_instance_id Ast.node) =
@@ -961,6 +952,12 @@ let numbered env members =
 
 let connections env members = fst (numbered env members)
 let connection_errors env members = snd (numbered env members)
+
+let connected_instances t conns =
+  let connected (name, _) =
+    List.exists (fun c -> c.from.instance = name || c.to_.instance = name) conns
+  in
+  List.filter connected (instances t)
 
 type async_kind = Port | Command | Internal | State_machine
 

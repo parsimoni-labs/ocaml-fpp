@@ -692,6 +692,10 @@ val qual_ident_of_expr : expr node -> qual_ident option
 (** [qual_ident_of_expr e] is the qualified identifier that [e] spells, if [e]
     is a name or a chain of member selections on one. *)
 
+val int_literal : expr node -> int option
+(** [int_literal e] is the value of [e] if it is an integer literal that an
+    [int] holds. *)
+
 val qual_ident_of_list : ident node list -> qual_ident
 (** [qual_ident_of_list ids] is the qualified identifier whose identifiers are
     [ids], outermost first.

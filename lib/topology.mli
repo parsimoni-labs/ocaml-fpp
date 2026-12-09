@@ -76,13 +76,6 @@ val interface_members :
 (** [interface_members env qi] is the ports of the interface [qi] and of those
     that it imports, with their annotations and full names for their types. *)
 
-val interface_ports :
-  Check_tu_env.tu_env ->
-  Ast.qual_ident Ast.node ->
-  (Ast.loc * Ast.spec_port_instance) list
-(** [interface_ports env qi] is {!interface_members}, without the annotations.
-*)
-
 val resolve_component :
   Check_tu_env.tu_env -> Ast.def_component -> Ast.def_component
 (** [resolve_component env comp] is [comp], defined in the scope [env], with its
@@ -132,6 +125,11 @@ val connection_errors :
     several, as fpp-check words it; and what prevents matched numbering: a
     connection with no match or several, numbers that differ or are taken, no
     number left. *)
+
+val connected_instances :
+  t -> connection list -> (string * Ast.def_component) list
+(** [connected_instances t conns] is the instances of [t], as {!instances}, that
+    a connection of [conns] goes from or to. *)
 
 (** {1:queues Message queues} *)
 

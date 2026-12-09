@@ -256,12 +256,6 @@ let part_of (t : Topology.t) name =
       else None)
     t.parts
 
-let connected_instances (conns : Topology.connection list) =
-  List.fold_left
-    (fun acc (c : Topology.connection) ->
-      SSet.add c.from.instance (SSet.add c.to_.instance acc))
-    SSet.empty conns
-
 let emit_instances ppf ~ind instances =
   List.iter
     (fun (n, (comp : Ast.def_component)) ->
@@ -302,10 +296,7 @@ let pp_topology tu ppf (topo : Ast.def_topology) =
   | None -> ()
   | Some t ->
       let conns = Topology.connections t.env t.members in
-      let connected = connected_instances conns in
-      let instances =
-        List.filter (fun (n, _) -> SSet.mem n connected) (Topology.instances t)
-      in
+      let instances = Topology.connected_instances t conns in
       let in_part part = List.filter (fun (n, _) -> part_of t n = part) in
       edges := [];
       pp_topo_preamble ppf topo.name.data;
