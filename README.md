@@ -186,7 +186,8 @@ imported topology as a cluster.
 
 Without `-o`, the DOT text goes to stdout. With `-o`, a `.svg`, `.png` or
 `.pdf` file is rendered through `dot`, and any other file gets the DOT
-text. `--sm` and `--topology` select one state machine or one topology.
+text. `--sm` and `--topology` select one state machine or one topology;
+`-o` needs one when the files hold several diagrams.
 
 ```
 ofpp dot model.fpp                    # DOT text to stdout
