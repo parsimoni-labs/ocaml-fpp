@@ -135,15 +135,25 @@ val resolve_name :
     [scope], with its qualified name. It is looked up in [scope], then in the
     states around it. *)
 
+val resolve_target :
+  sm_names ->
+  scope:string ->
+  Ast.qual_ident Ast.node ->
+  (string * sm_node, Ast.ident Ast.node) result
+(** [resolve_target names ~scope qi] is what the transition target [qi] means
+    inside [scope]: its first name as {!resolve_name} resolves it, from the
+    state machine itself if [qi] is absolute, then each next name inside the
+    state before it. It is [Error id] with the first name [id] that names
+    nothing, located at the dot of an absolute [qi] for its first name, as
+    fpp-check reports it. *)
+
 val target_node :
   sm_names ->
   scope:string ->
   Ast.qual_ident Ast.node ->
   (string * sm_node) option
-(** [target_node names ~scope qi] is what the transition target [qi] means
-    inside [scope]: its first name as {!resolve_name} resolves it, from the
-    state machine itself if [qi] is absolute, then each next name inside the
-    state before it. *)
+(** [target_node names ~scope qi] is {!resolve_target} without the name that
+    names nothing. *)
 
 val choice_transitions : Ast.def_choice -> Ast.transition_expr Ast.node list
 (** [choice_transitions c] is the branches of [c]. *)

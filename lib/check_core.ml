@@ -90,13 +90,10 @@ let validate_initials ~sm ~sm_loc names =
       (nodes names)
 
 let verify_target ~sm env ~scope (qi : Ast.qual_ident Ast.node) =
-  match target_node env.names ~scope qi with
-  | Some _ -> []
-  | None ->
-      [
-        errorf ~scope:sm qi.loc "undefined state or choice '%s'"
-          (target_name qi);
-      ]
+  match resolve_target env.names ~scope qi with
+  | Ok _ -> []
+  | Error id ->
+      [ errorf ~scope:sm id.loc "undefined state or choice '%s'" id.data ]
 
 (* The hint for an undefined [name] of kind [expected]: the other kind that
    [name] has in [env], inside [scope], when there is exactly one. *)
