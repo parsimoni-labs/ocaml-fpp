@@ -5,7 +5,13 @@ open Test_helpers
 
 (* {1 Helpers} *)
 
-let topologies tu = Fpp.Gen_ml.topologies tu (Fpp.topologies tu)
+(* The topologies of [tu], generated together, and why they cannot be. *)
+let generated tu = Fpp.Gen_ml.topologies tu (Fpp.topologies tu)
+
+let topologies tu =
+  match generated tu with
+  | Ok t -> t
+  | Error ds -> Alcotest.failf "%a" Fmt.(list Fpp.Check.pp_diagnostic) ds
 
 (* The parameters of the topologies of [s], then each topology. *)
 let render_topo s =
@@ -387,7 +393,7 @@ let test_instance_clashes () =
     [ "instance 'aB' and instance 'a_b' have the same OCaml name a_b" ]
     (List.map
        (fun (d : Fpp.Check.diagnostic) -> d.msg)
-       (Fpp.Gen_ml.topology_errors (topologies tu)))
+       (match generated tu with Ok _ -> [] | Error ds -> ds))
 
 (* A pattern connects special ports, which are ports like the others: the
    instance that a time get port reaches is an argument of its functor and its

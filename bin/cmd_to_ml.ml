@@ -35,19 +35,24 @@ type selected = {
   topos : Fpp.Gen_ml.topology list;
 }
 
+(* What [run] generates from [tu], or why the generator cannot generate the
+   selected topologies. *)
 let selected tu ~sm_name ~topologies =
   let sms =
     if topologies <> [] then []
     else Common.state_machines ~names:(Option.to_list sm_name) tu
   in
   let defs = Common.topologies ~names:topologies tu in
-  let group = Fpp.Gen_ml.topologies tu defs in
-  {
-    sms;
-    wrap = List.length sms + List.length defs > 1;
-    group;
-    topos = Fpp.Gen_ml.topology_list group;
-  }
+  ( sms,
+    Result.map
+      (fun group ->
+        {
+          sms;
+          wrap = List.length sms + List.length defs > 1;
+          group;
+          topos = Fpp.Gen_ml.topology_list group;
+        })
+      (Fpp.Gen_ml.topologies tu defs) )
 
 let gen_ml_topologies ppf ~target { wrap; group; topos; _ } =
   List.iter (Fpp.Gen_ml.pp_topology_module_types ppf) topos;
@@ -118,39 +123,31 @@ let mli_text sel topologies =
   let text = if text = "" then empty_mli_doc topologies else text in
   trim_trailing_newlines (ocamlformat_disabled_after_doc text)
 
-(* The errors that ofpp check reports in the state machines of [sel], which
+(* The errors that ofpp check reports in the state machines [sms], which
    the generator requires to have none, then those that keep the generator from
    spelling their states, choices and types in OCaml. *)
-let sm_errors tu sel =
+let sm_errors tu sms =
   let config =
     Fpp.Check.config ~warning_spec:[ Fpp.Check.Disable_all ] ~error_spec:[]
   in
   match
     Fpp.Check.state_machines config tu
-      (List.map (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data) sel.sms)
+      (List.map (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data) sms)
   with
-  | [] -> List.concat_map Fpp.Gen_ml.errors sel.sms
+  | [] -> List.concat_map Fpp.Gen_ml.errors sms
   | errors -> errors
-
-(* The errors that keep [run] from generating OCaml: those of {!sm_errors},
-   then those that keep the generator from binding the parameters of the
-   topologies of [sel]. *)
-let errors tu sel = sm_errors tu sel @ Fpp.Gen_ml.topology_errors sel.group
 
 let run ~output ~sm_name ~target ~topologies files =
   match Common.parse_files files with
   | None -> 1
   | Some tu -> (
       let tu = Fpp.expand tu in
-      let sel = selected tu ~sm_name ~topologies in
-      match errors tu sel with
-      | _ :: _ as errors ->
-          List.iter
-            (fun d ->
-              Fmt.epr "%a %a@." Common.pp_err () Fpp.Check.pp_diagnostic d)
-            errors;
-          1
-      | [] -> (
+      let sms, sel = selected tu ~sm_name ~topologies in
+      let errors =
+        sm_errors tu sms @ match sel with Error ds -> ds | Ok _ -> []
+      in
+      match (errors, sel) with
+      | [], Ok sel -> (
           let output =
             if topologies <> [] && output = None then Some "main.ml" else output
           in
@@ -167,7 +164,13 @@ let run ~output ~sm_name ~target ~topologies files =
               | Some path when topologies <> [] ->
                   Common.write_file (mli_path_of path) (mli_text sel topologies)
               | _ -> ());
-              0))
+              0)
+      | errors, _ ->
+          List.iter
+            (fun d ->
+              Fmt.epr "%a %a@." Common.pp_err () Fpp.Check.pp_diagnostic d)
+            errors;
+          1)
 
 let topologies_t =
   let parse s =

@@ -104,7 +104,7 @@ An override that OCaml cannot write in the type of its parameter is an error
   > }
   > EOF
   $ ofpp to-ml params.fpp
-  ✗ params.fpp:6:26: OCaml cannot write the value "high" in the type U32
+  ✗ params.fpp:6:26: error: OCaml cannot write the value "high" in the type U32
   [1]
 
 A parameter is bound to its own name, or to the names of its instance and its

@@ -2,6 +2,12 @@ open Gen_ml_names
 
 let pf = Fmt.pf
 
+(* The error at [loc] whose message [fmt] formats. *)
+let err loc fmt =
+  Fmt.kstr
+    (fun msg -> Error { Check.severity = `Error; loc; scope = []; msg })
+    fmt
+
 (* The value [v] of the first pre-annotation [@ ocaml.key v] of [pre]. *)
 let annotation key (pre : string list) =
   let prefix = "ocaml." ^ key ^ " " in
@@ -41,25 +47,22 @@ let import_sig_path (d : Topology.instance_def) =
    one, so that [e] has the same value in any scope [env], and leaves a name
    that names no FPP constant: the OCaml value that it stands for, as in
    [p = None]. A string of a named type that [type_env] maps to an OCaml [M.t]
-   is the argument of [M.of_string_exn].
-
-   @raise Invalid_argument when OCaml cannot write the value in [tn]. *)
+   is the argument of [M.of_string_exn]. It is [None] when OCaml cannot write
+   the value in [tn]. *)
 let override_code ~type_env env (tn : Ast.type_name) (e : Ast.expr Ast.node) =
   match e.data with
-  | Ident id -> id.data
+  | Ident id -> Some id.data
   | _ -> (
       let v, _ = Check_tu_env.eval_expr ~scope:[] env e in
       match (literal tn v, tn, v) with
-      | None, _, _ ->
-          Fmt.invalid_arg "%a: OCaml cannot write the value %a in the type %a"
-            Ast.pp_loc e.loc Print.pp_expr e.data Print.pp_type_name tn
+      | None, _, _ -> None
       | Some code, Qual qi, String _ -> (
           match List.assoc_opt (Ast.string_of_qual_ident qi.data) type_env with
           | Some t when String.ends_with ~suffix:".t" t ->
               let m = String.sub t 0 (String.length t - 2) in
-              Fmt.str "(%s.of_string_exn %s)" m code
-          | _ -> code)
-      | Some code, _, _ -> code)
+              Fmt.kstr Option.some "(%s.of_string_exn %s)" m code
+          | _ -> Some code)
+      | Some code, _, _ -> Some code)
 
 (* A component named [Runtime] (possibly nested in a module, e.g.
    [Stacks.Runtime]) is a runtime config provider. Its output ports model
@@ -227,7 +230,7 @@ let roles ~type_env (d : Topology.instance_def) =
 type dep = { target : string; functor_only : bool }
 (* A dependency of an instance on the instance of full name [target]. *)
 
-type instance = {
+type inst = {
   name : string;
       (** Its OCaml name: its own name, or its full name with [_] between its
           parts where another instance has an own name spelt the same. *)
@@ -255,11 +258,11 @@ type instance = {
           of the connections of its dependency ports, in the order of its ports
           and of the connections, once each, only of the functor when each
           connection to the target is. *)
-  runtime_args : (instance * Ast.ident Ast.node * bool) list;
+  runtime_args : (inst * Ast.ident Ast.node * bool) list;
       (** The arguments that [Runtime] instances give it: the instance and its
           port of each connection to it, with whether it is optional. *)
 }
-(* An instance of the expanded topology. *)
+(* An instance of the expanded topology, as the builder sees it. *)
 
 (* The members of [xs] whose [key] is not that of one before them. *)
 let first_of ~key xs =
@@ -516,68 +519,6 @@ let cross_group_exports partitioned =
           all_up_to.(i))
     partitioned
 
-(* What a group binding returns: the value of its last instance, or a tuple of
-   values that later groups take. *)
-type result = Last of instance | Tuple of instance list
-
-(* An instance that a group binding starts before its result, bound to
-   [binder]. *)
-type step = { binder : string; instance : instance }
-
-(* The body of a group binding: the call of its one instance, or a chain that
-   takes the values of the previous group binding, [import], with its name,
-   and starts its [steps] before its result. *)
-type body =
-  | Call
-  | Chain of { import : (string * instance list) option; steps : step list }
-
-type group = { name : string; body : body; result : result }
-(* A lazy group binding. *)
-
-(* The group bindings of the instances [non_rt] with the construction
-   connections [construction], in order: each chains with the previous one
-   when it takes its values. *)
-let groups non_rt construction =
-  let partitioned = partition_instances_by_group non_rt construction in
-  let exports = cross_group_exports partitioned in
-  let group (import, groups) (name, insts) exports =
-    let last = List.nth insts (List.length insts - 1) in
-    let result =
-      match exports with
-      | [] -> Last last
-      | [ e ] when e.full = last.full -> Last last
-      | es -> Tuple es
-    in
-    let body =
-      match (import, insts) with
-      | None, [ _ ] -> Call
-      | _ ->
-          let used i =
-            List.exists (fun e -> e.full = i.full) exports
-            || List.exists
-                 (fun j ->
-                   List.exists
-                     (fun d -> d.target = i.full && not d.functor_only)
-                     j.deps)
-                 insts
-          in
-          let steps =
-            List.filter_map
-              (fun i ->
-                match result with
-                | Last l when l.full = i.full -> None
-                | _ ->
-                    let binder = if used i then i.var else unused i.var in
-                    Some { binder; instance = i })
-              insts
-          in
-          Chain { import; steps }
-    in
-    let import = if exports = [] then None else Some (name, exports) in
-    (import, { name; body; result } :: groups)
-  in
-  List.rev (snd (List.fold_left2 group (None, []) partitioned exports))
-
 (* The [param] specifiers of [comp], each with whether it is annotated
    [@ ocaml.positional] and whether it is annotated [@ ocaml.optional]. *)
 let component_params (comp : Ast.def_component) =
@@ -624,31 +565,14 @@ let param_setting i idx (p : Ast.spec_param) =
       let init_overrides = init_spec_overrides i.def in
       Option.map (fun c -> Code c) (Hashtbl.find_opt init_overrides idx)
 
-(* The OCaml code of the setting of the parameter [p] of the instance [d]. *)
-let setting_code ~type_env (d : Topology.instance_def) (p : Ast.spec_param) =
-  function
-  | Override v -> override_code ~type_env d.comp_env p.type_.data v
-  | Code c -> c
-
-(* Emit the labelled arguments [args] that Runtime instances give a connect
-   call: those that are not optional, each the value of the binding of its
-   port, by [names]. The callee gives the optional ones their defaults. *)
-let pp_runtime_labelled_args ppf ~names args =
-  List.iter
-    (fun ((src : instance), (id : Ast.ident Ast.node), optional) ->
-      if not optional then
-        pf ppf " ~%s:(%s ())" (value [ id.data ])
-          (value (names src.name id.data)))
-    args
-
 (* The argument that a parameter of an instance gives its constructor: the
    code of its setting, none for an optional parameter with no setting, or else
    the value of the term that the generated code binds to it. *)
-type arg = Set of setting | Omitted | Term
+type given = Set of setting | Omitted | Term
 
 (* The parameters of the instance [inst], each with whether it is positional,
    whether it is optional and its argument. *)
-let args inst =
+let param_args inst =
   List.mapi
     (fun i ((p : Ast.spec_param), positional, optional) ->
       let arg =
@@ -664,7 +588,7 @@ let args inst =
    parameter [id] of the instance [inst], or the argument that the Runtime
    instance [inst] gives on its port [id]. *)
 type binding = {
-  inst : instance;
+  inst : inst;
   id : Ast.ident Ast.node;
   param : Ast.spec_param option;  (** The parameter, for a term. *)
 }
@@ -680,7 +604,7 @@ let bindings non_rt =
           match arg with
           | Term -> Some { inst; id = p.name; param = Some p }
           | Set _ | Omitted -> None)
-        (args inst))
+        (param_args inst))
     non_rt
   @ List.concat_map
       (fun inst ->
@@ -699,202 +623,284 @@ let binding_names bound =
   let parts = name_parts (List.map (fun b -> q b.inst.name b.id.data) bound) in
   fun inst_name name -> parts (q inst_name name)
 
-(* Emit the arguments of the parameters of the instance [inst], labelled or
-   positional. *)
-let pp_component_params ppf ~type_env ~names has_any_arg positional_params inst
-    =
-  List.iter
-    (fun ((p : Ast.spec_param), positional, optional, arg) ->
-      let code =
-        match arg with
-        | Set s -> Some (setting_code ~type_env inst.def p s)
-        | Omitted -> None
-        | Term ->
-            Fmt.kstr Option.some "(%s ())" (value (names inst.name p.name.data))
-      in
-      Option.iter
-        (fun code ->
-          has_any_arg := true;
-          if positional then
-            positional_params :=
-              (fun () -> pf ppf " %s" code) :: !positional_params
-          else
-            pf ppf " %s%s:%s"
-              (if optional then "?" else "~")
-              (value [ p.name.data ]) code)
-        code)
-    (args inst)
+(* {1:plan Plan} *)
 
-(* Emit the overridden formals of the constructor port of [inst]. *)
-let pp_port_params ppf ~type_env has_any_arg inst =
-  let env, formals = inst.formals in
-  List.iter
-    (fun (ep : formal) ->
-      let raw_name = ep.fpp_name in
-      let base_name =
-        if (not ep.labeled) && String.length raw_name > 0 && raw_name.[0] = '_'
-        then String.sub raw_name 1 (String.length raw_name - 1)
-        else raw_name
-      in
-      let param_name = value [ base_name ] in
-      match override inst raw_name with
-      | Some e ->
-          has_any_arg := true;
-          let code = override_code ~type_env env ep.type_.data e in
-          if ep.labeled then pf ppf " ~%s:%s" param_name code
-          else pf ppf " %s" code
-      | None -> ())
-    formals
+type value = Unit | T
+type definition = Given | Alias of string | Apply of string * string list
 
-(* Emit the connect expression [Mod.method args] of an instance, without the
-   [let*] and the [in] that its caller adds. *)
-let pp_instance_expr ppf ~type_env ~names ~instances i =
-  pf ppf "%s.%s" i.module_ i.constructor;
-  pp_runtime_labelled_args ppf ~names i.runtime_args;
-  let has_any_arg = ref (i.runtime_args <> []) in
-  let positional_params = ref [] in
-  pp_component_params ppf ~type_env ~names has_any_arg positional_params i;
-  pp_port_params ppf ~type_env has_any_arg i;
-  List.iter
-    (fun target_inst ->
-      has_any_arg := true;
-      pf ppf " %s" target_inst.var)
-    (targets ~values:true instances i);
-  List.iter (fun f -> f ()) (List.rev !positional_params);
-  if not !has_any_arg then pf ppf " ()"
+type signature =
+  | Undeclared
+  | Alias_of of string
+  | Named
+  | Path of string
+  | Sig of { abstract_t : bool; vals : (string * string) list }
 
-(* Emit the call of [i] as a promise. *)
-let pp_promise ppf ~type_env ~names ~instances i =
-  if i.sync then pf ppf "Lwt.return (";
-  pp_instance_expr ppf ~type_env ~names ~instances i;
-  if i.sync then pf ppf ")"
+type arg =
+  | Labelled of string * string
+  | Optional of string * string
+  | Positional of string
 
-(* Emit the result [r] of a group binding. *)
-let pp_result ppf ~type_env ~names ~instances = function
-  | Last i -> pp_promise ppf ~type_env ~names ~instances i
-  | Tuple is ->
-      pf ppf "Lwt.return (%s)"
-        (String.concat ", " (List.map (fun i -> i.var) is))
+type instance = {
+  full : string;
+  module_ : string;
+  var : string;
+  definition : definition;
+  signature : signature;
+  constructor : string;
+  sync : bool;
+  value : value;
+  args : arg list;
+}
 
-(* Emit the lazy group binding [g]. Each group is a [lazy] value that
-   memoises its result, so forcing it multiple times is safe. *)
-let pp_group ppf ~type_env ~names ~instances g =
-  pf ppf "@,@,let %s = lazy (" g.name;
-  (match g.body with
-  | Call -> ()
-  | Chain { import; steps } ->
-      (match import with
-      | None -> ()
-      | Some (prev, [ i ]) -> pf ppf "@,  let* %s = Lazy.force %s in" i.var prev
-      | Some (prev, is) ->
-          pf ppf "@,  let* (%s) = Lazy.force %s in"
-            (String.concat ", " (List.map (fun i -> i.var) is))
-            prev);
-      List.iter
-        (fun { binder; instance = i } ->
-          pf ppf "@,  let%s %s = " (if i.sync then "" else "*") binder;
-          pp_instance_expr ppf ~type_env ~names ~instances i;
-          pf ppf " in")
-        steps;
-      pf ppf "@,  ");
-  pp_result ppf ~type_env ~names ~instances g.result;
-  pf ppf ")"
+type step = { binder : string; instance : instance }
+type result = Last of instance | Tuple of instance list
 
-(* Emit the registration of the term that the generated code binds to the
-   parameter [p] of the instance [inst]: the Cmdliner term of the module of
-   [inst] for an [external param], or else one that reads the flag of the OCaml
-   name of [p], with the value of its default. *)
-let pp_term ppf ~names (inst : instance) (p : Ast.spec_param) =
-  let param_name = value [ p.name.data ] in
-  let parts = names inst.name p.name.data in
-  pf ppf "let %s =" (value parts);
-  if p.external_ then
-    let m =
-      match Check_env.scope_of inst.def.comp_name with
-      | "" -> inst.module_
-      | prefix -> prefix
-    in
-    pf ppf " Mirage_runtime.register_arg @@@@ %s.%s" m param_name
-  else
-    let default =
-      Option.map
-        (fun e -> fst (Check_tu_env.eval_expr ~scope:[] inst.def.comp_env e))
-        p.default
-    in
-    pf ppf "@,  let doc = Cmdliner.Arg.info ~doc:%S [%S] in" param_name
-      (flag parts);
-    let conv = cmdliner_conv p.type_.data in
-    match
-      (p.type_.data, default, Option.bind default (literal p.type_.data))
-    with
-    | Bool, (None | Some (Bool false)), _ ->
-        pf ppf "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & flag doc)"
-    | _, _, Some literal ->
-        pf ppf
-          "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & opt %s %s doc)"
-          conv literal
-    | _ ->
-        (* A parameter with no default, or one that OCaml cannot write in its
-           converter, is required on the command line. *)
-        pf ppf
-          "@,\
-          \  Mirage_runtime.register_arg Cmdliner.Arg.(required & opt (some \
-           %s) None doc)"
-          conv
+type body =
+  | Call
+  | Chain of { import : (string * string list) option; steps : step list }
 
-let pp_module_aliases ppf module_break non_rt =
-  List.iter
-    (fun i ->
-      if i.deps = [] then
-        let mod_name = i.module_ in
-        let comp_name = i.def.comp_name in
-        if String.contains comp_name '.' && comp_name <> mod_name then (
-          module_break ();
-          pf ppf "module %s = %s" mod_name comp_name))
-    non_rt
-
-(* The functor path of a non-leaf instance: the full name of its component when
-   it is in a module, [Instance_name.Make] otherwise. *)
-let functor_path i =
-  let comp_name = i.def.comp_name in
-  if String.contains comp_name '.' then comp_name else i.module_ ^ ".Make"
-
-let pp_functor_applications ppf module_break non_rt =
-  List.iter
-    (fun i ->
-      if i.deps <> [] then (
-        module_break ();
-        pf ppf "module %s = %s" i.module_ (functor_path i);
-        List.iter (fun t -> pf ppf "(%s)" t.module_) (targets non_rt i)))
-    non_rt
-
-(* Emit [module type X = Sig.Path] for components with interface ports and an
-   [import] declaration. The import path is used directly as the OCaml module
-   type path. *)
-let pp_derived_module_types ppf module_break non_rt =
-  List.iter
-    (fun i ->
-      match import_sig_path i.def with
-      | None -> ()
-      | Some sig_path ->
-          if i.operations = [] then ()
-          else begin
-            module_break ();
-            pf ppf "module type %s = %s" i.module_ sig_path
-          end)
-    non_rt
+type group = { name : string; body : body; result : result }
 
 type topology = {
-  topo : Ast.def_topology;
-  type_env : (string * string) list;
-  non_rt : instance list;
+  name : string;
+  module_types : (string * string) list;
+  instances : instance list;
   groups : group list;
-  let_syntax : bool;  (** Whether a group binding is a chain. *)
-  names : string -> string -> string list;
-      (** The OCaml name of each value that the generated code binds, by the
-          OCaml name of its instance and its own name, across the topologies
-          generated together. *)
+  let_syntax : bool;
 }
+
+type arg_spec =
+  | Switch
+  | Default of { conv : string; default : string }
+  | Required of { conv : string }
+
+type source =
+  | External of { home : string; key : string }
+  | Flag of { doc : string; flag : string; spec : arg_spec }
+
+type term = { binding : string; source : source }
+type t = { terms : term list; topologies : topology list }
+
+(* {1:builder Builder} *)
+
+(* The group bindings of the instances [non_rt] with the construction
+   connections [construction], in order, with [plan] the plan of each
+   instance: each chains with the previous one when it takes its values. *)
+let groups ~plan non_rt construction =
+  let partitioned = partition_instances_by_group non_rt construction in
+  let exports = cross_group_exports partitioned in
+  let group (import, groups) (name, (insts : inst list)) exports =
+    let last = List.nth insts (List.length insts - 1) in
+    let result =
+      match exports with
+      | [] -> Last (plan last)
+      | [ (e : inst) ] when e.full = last.full -> Last (plan last)
+      | es -> Tuple (List.map plan es)
+    in
+    let body =
+      match (import, insts) with
+      | None, [ _ ] -> Call
+      | _ ->
+          let used (i : inst) =
+            List.exists (fun (e : inst) -> e.full = i.full) exports
+            || List.exists
+                 (fun j ->
+                   List.exists
+                     (fun d -> d.target = i.full && not d.functor_only)
+                     j.deps)
+                 insts
+          in
+          let steps =
+            List.filter_map
+              (fun (i : inst) ->
+                match result with
+                | Last l when l.full = i.full -> None
+                | _ ->
+                    let binder = if used i then i.var else unused i.var in
+                    Some { binder; instance = plan i })
+              insts
+          in
+          Chain { import; steps }
+    in
+    let import =
+      if exports = [] then None
+      else Some (name, List.map (fun (e : inst) -> e.var) exports)
+    in
+    (import, { name; body; result } :: groups)
+  in
+  List.rev (snd (List.fold_left2 group (None, []) partitioned exports))
+
+(* The module that implements [i] and the name of the component of [i] in
+   it: the module of the full name of the component, or the module of [i]
+   itself, whose functor is [Make], for a component that no module holds. *)
+let implementation (i : inst) =
+  match Check_env.scope_of i.def.comp_name with
+  | "" -> (i.module_, "Make")
+  | scope -> (scope, i.def.comp.name.data)
+
+let value_of (i : inst) = if i.constructor = "start" then Unit else T
+
+(* The definition and the signature of the module of [i], among [instances],
+   whose component imports the interface [P] annotated as the module type of
+   [P] when it has operations. *)
+let definition instances (i : inst) =
+  match targets instances i with
+  | [] when String.contains i.def.comp_name '.' && i.def.comp_name <> i.module_
+    ->
+      Alias i.def.comp_name
+  | [] -> Given
+  | ts ->
+      let home, name = implementation i in
+      Apply (home ^ "." ^ name, List.map (fun (t : inst) -> t.module_) ts)
+
+let signature (i : inst) definition =
+  match (definition, import_sig_path i.def) with
+  | Given, _ -> Undeclared
+  | _, Some _ when i.operations <> [] -> Named
+  | _, Some sp -> Path sp
+  | Alias p, None -> Alias_of p
+  | _, None ->
+      Sig
+        {
+          abstract_t = value_of i = T && i.operations <> [];
+          vals = i.operations;
+        }
+
+(* The argument [a] of the call of [i] that takes the binding of the value
+   [id] of [inst]. *)
+let binding_arg ~names (inst : inst) id =
+  "(" ^ value (names inst.name id) ^ " ())"
+
+(* The code of the override [e] of a value of the type [tn], defined in [env],
+   or the error that OCaml cannot write it in [tn]. *)
+let override_arg ~type_env env tn (e : Ast.expr Ast.node) =
+  match override_code ~type_env env tn e with
+  | Some code -> Ok code
+  | None ->
+      err e.loc "OCaml cannot write the value %a in the type %a" Print.pp_expr
+        e.data Print.pp_type_name tn
+
+(* The arguments of the parameters of [i] that have one, each with whether it
+   is positional. *)
+let param_call_args ~type_env ~names (i : inst) =
+  List.filter_map
+    (fun ((p : Ast.spec_param), positional, optional, given) ->
+      let code =
+        match given with
+        | Set (Override v) ->
+            Some (override_arg ~type_env i.def.comp_env p.type_.data v)
+        | Set (Code c) -> Some (Ok c)
+        | Omitted -> None
+        | Term -> Some (Ok (binding_arg ~names i p.name.data))
+      in
+      let label = value [ p.name.data ] in
+      Option.map
+        (fun code ->
+          ( positional,
+            Result.map
+              (fun c ->
+                if positional then Positional c
+                else if optional then Optional (label, c)
+                else Labelled (label, c))
+              code ))
+        code)
+    (param_args i)
+
+(* The arguments of the overridden formals of the constructor port of [i]. *)
+let formal_call_args ~type_env (i : inst) =
+  let env, formals = i.formals in
+  List.filter_map
+    (fun (f : formal) ->
+      Option.map
+        (fun e ->
+          Result.map
+            (fun c ->
+              if f.labeled then Labelled (value [ f.fpp_name ], c)
+              else Positional c)
+            (override_arg ~type_env env f.type_.data e))
+        (override i f.fpp_name))
+    formals
+
+(* The arguments of the call of the constructor of [i], among [instances], in
+   call order: the arguments that Runtime instances give, the labelled
+   parameters, the overridden formals of its constructor port, the values of
+   its dependencies, then the positional parameters; [()] for none. The code
+   of an override that OCaml cannot write in its type is an error. *)
+let call_args ~type_env ~names instances (i : inst) =
+  let runtime =
+    List.filter_map
+      (fun ((src : inst), (id : Ast.ident Ast.node), optional) ->
+        if optional then None
+        else
+          Some
+            (Ok (Labelled (value [ id.data ], binding_arg ~names src id.data))))
+      i.runtime_args
+  in
+  let positional, labelled =
+    List.partition fst (param_call_args ~type_env ~names i)
+  in
+  let values =
+    List.map
+      (fun (t : inst) -> Ok (Positional t.var))
+      (targets ~values:true instances i)
+  in
+  let args, errors =
+    List.partition_map
+      (function Ok a -> Left a | Error e -> Right e)
+      (runtime @ List.map snd labelled
+      @ formal_call_args ~type_env i
+      @ values @ List.map snd positional)
+  in
+  ((if args = [] then [ Positional "()" ] else args), errors)
+
+(* The plan of [i], among [instances], and the overrides that OCaml cannot
+   write. *)
+let plan ~type_env ~names instances (i : inst) =
+  let args, errors = call_args ~type_env ~names instances i in
+  let definition = definition instances i in
+  ( {
+      full = i.full;
+      module_ = i.module_;
+      var = i.var;
+      definition;
+      signature = signature i definition;
+      constructor = i.constructor;
+      sync = i.sync;
+      value = value_of i;
+      args;
+    },
+    errors )
+
+(* The term that the generated code binds to the parameter [p] of the
+   instance [inst]: the Cmdliner term of the module that implements [inst]
+   for an [external param], or else one that reads the flag of the OCaml name
+   of [p], with the value of its default. *)
+let term ~names (inst : inst) (p : Ast.spec_param) =
+  let key = value [ p.name.data ] in
+  let parts = names inst.name p.name.data in
+  let source =
+    if p.external_ then External { home = fst (implementation inst); key }
+    else
+      let default =
+        Option.map
+          (fun e -> fst (Check_tu_env.eval_expr ~scope:[] inst.def.comp_env e))
+          p.default
+      in
+      let conv = cmdliner_conv p.type_.data in
+      let spec =
+        match
+          (p.type_.data, default, Option.bind default (literal p.type_.data))
+        with
+        | Bool, (None | Some (Bool false)), _ -> Switch
+        | _, _, Some default -> Default { conv; default }
+        | _ ->
+            (* A parameter with no default, or one that OCaml cannot write in
+               its converter, is required on the command line. *)
+            Required { conv }
+      in
+      Flag { doc = key; flag = flag parts; spec }
+  in
+  { binding = value parts; source }
 
 (* The construction connections of [connections], those of the graphs that are
    not named [Dataflow], by graph, in the order of their first connection. The
@@ -920,12 +926,11 @@ let full_names (t : Topology.t) conns =
       (fun (c : Topology.connection) -> [ c.from.instance; c.to_.instance ])
       conns
 
-(* The topology [t], whose connections are [conns], to generate with the OCaml
-   types [type_env] and the OCaml name [parts] of the full name of each
-   instance, if it generates code: the values that it binds, and the topology
-   with the OCaml names [names] of these values: its construction connections
-   and the instances whose component is not [Runtime], in dependency order. *)
-let topology ~ctx ~type_env ~parts ((t : Topology.t), conns) =
+(* The instances of the topology [t], whose connections are [conns], with the
+   OCaml types [type_env] and the OCaml name [parts] of the full name of each
+   instance, if it generates code: those whose component is not [Runtime], in
+   dependency order, with its construction connections by graph. *)
+let instances ~ctx ~type_env ~parts ((t : Topology.t), conns) =
   let instances =
     List.filter_map
       (fun (full, (ci : Ast.spec_comp_instance)) ->
@@ -942,23 +947,63 @@ let topology ~ctx ~type_env ~parts ((t : Topology.t), conns) =
     topo_sort_instances (List.filter (fun i -> not i.runtime) instances)
   with
   | [] -> None
-  | non_rt ->
-      let groups = groups non_rt construction in
-      let let_syntax =
+  | non_rt -> Some (t, non_rt, construction)
+
+(* The plan of the topology [t] of instances [non_rt], with the OCaml names
+   [names] of the values that the generated code binds, and the overrides that
+   OCaml cannot write. *)
+let topology ~type_env ~names ((t : Topology.t), non_rt, construction) =
+  let plans =
+    List.map (fun (i : inst) -> (i.full, plan ~type_env ~names non_rt i)) non_rt
+  in
+  let plan (i : inst) = fst (List.assoc i.full plans) in
+  let groups = groups ~plan non_rt construction in
+  let module_types =
+    List.filter_map
+      (fun (i : inst) ->
+        match import_sig_path i.def with
+        | Some sig_path when i.operations <> [] -> Some (i.module_, sig_path)
+        | _ -> None)
+      non_rt
+  in
+  ( {
+      name = t.topo.name.data;
+      module_types;
+      instances = List.map (fun (_, (i, _)) -> i) plans;
+      groups;
+      let_syntax =
         List.exists
           (fun g -> match g.body with Chain _ -> true | Call -> false)
-          groups
-      in
-      Some
-        ( bindings non_rt,
-          fun ~names ->
-            { topo = t.topo; type_env; non_rt; groups; let_syntax; names } )
+          groups;
+    },
+    List.concat_map (fun (_, (_, errors)) -> errors) plans )
 
-type t = {
-  topologies : topology list;
-  bound : binding list;  (** The values that they bind, once each. *)
-  names : string -> string -> string list;  (** Their OCaml names. *)
-}
+(* The instances of [topologies] whose variables are spelt as one before
+   them, then the values [bound] whose bindings, by [names], are spelt as one
+   before them, or as an instance or a group binding of [topologies]. The
+   bindings are at the top level of the generated module. *)
+let clashes_of ~names instances bound (topologies : topology list) =
+  let instances = first_of ~key:(fun (i : inst) -> i.full) instances in
+  let what b =
+    match b.param with
+    | Some _ -> Fmt.str "parameter '%s.%s'" b.inst.full b.id.data
+    | None -> Fmt.str "runtime argument '%s.%s'" b.inst.full b.id.data
+  in
+  clashes ~scope:[] "name"
+    (List.map
+       (fun (i : inst) ->
+         (Fmt.str "instance '%s'" i.full, i.def.inst.name, i.var))
+       instances)
+  @ clashes ~scope:[]
+      ~taken:
+        (List.concat_map
+           (fun (r : topology) -> List.map (fun (g : group) -> g.name) r.groups)
+           topologies
+        @ List.map (fun (i : inst) -> i.var) instances)
+      "name"
+      (List.map
+         (fun b -> (what b, b.id, value (names b.inst.name b.id.data)))
+         bound)
 
 let v tu defs =
   let type_env = build_type_env tu in
@@ -975,62 +1020,102 @@ let v tu defs =
       (first_of ~key:Fun.id
          (List.concat_map (fun (t, conns) -> full_names t conns) expanded))
   in
-  let topologies = List.filter_map (topology ~ctx ~type_env ~parts) expanded in
+  let built = List.filter_map (instances ~ctx ~type_env ~parts) expanded in
   let bound =
     first_of
       ~key:(fun b -> (b.inst.full, b.id.data))
-      (List.concat_map fst topologies)
+      (List.concat_map (fun (_, non_rt, _) -> bindings non_rt) built)
   in
   let names = binding_names bound in
-  {
-    topologies = List.map (fun (_, make) -> make ~names) topologies;
-    bound;
-    names;
-  }
-
-let topologies t = t.topologies
-let name r = r.topo.name.data
-
-(* The instances of the topologies of [t] whose variables are spelt as one
-   before them, then the values that they bind whose bindings are spelt as one
-   before them, or as an instance or a group binding of a topology of [t]. The
-   bindings are at the top level of the generated module. *)
-let errors t =
-  let instances =
-    first_of
-      ~key:(fun i -> i.full)
-      (List.concat_map (fun r -> r.non_rt) t.topologies)
-  in
-  let groups r = List.map (fun (g : group) -> g.name) r.groups in
-  let what b =
-    match b.param with
-    | Some _ -> Fmt.str "parameter '%s.%s'" b.inst.full b.id.data
-    | None -> Fmt.str "runtime argument '%s.%s'" b.inst.full b.id.data
-  in
-  clashes ~scope:[] "name"
-    (List.map
-       (fun i -> (Fmt.str "instance '%s'" i.full, i.def.inst.name, i.var))
-       instances)
-  @ clashes ~scope:[]
-      ~taken:
-        (List.concat_map groups t.topologies
-        @ List.map (fun i -> i.var) instances)
-      "name"
-      (List.map
-         (fun b -> (what b, b.id, value (t.names b.inst.name b.id.data)))
-         t.bound)
-
-let pp_parameters ppf t =
-  match errors t with
-  | d :: _ -> Fmt.invalid_arg "%a" Check.pp_diagnostic d
+  let topologies = List.map (topology ~type_env ~names) built in
+  let plans = List.map fst topologies in
+  let instances = List.concat_map (fun (_, non_rt, _) -> non_rt) built in
+  match
+    clashes_of ~names instances bound plans @ List.concat_map snd topologies
+  with
+  | _ :: _ as errors -> Error errors
   | [] ->
       let terms =
-        List.filter_map
-          (fun b -> Option.map (fun p -> (b.inst, p)) b.param)
-          t.bound
+        List.filter_map (fun b -> Option.map (term ~names b.inst) b.param) bound
       in
-      let pp_term ppf (inst, p) = pp_term ppf ~names:t.names inst p in
-      if terms <> [] then pf ppf "@[<v>%a@]@." Fmt.(list ~sep:cut pp_term) terms
+      Ok { terms; topologies = plans }
+
+let topologies t = t.topologies
+let name (r : topology) = r.name
+
+(* {1:printers Printers} *)
+
+let pp_arg ppf = function
+  | Labelled (l, c) -> pf ppf " ~%s:%s" l c
+  | Optional (l, c) -> pf ppf " ?%s:%s" l c
+  | Positional c -> pf ppf " %s" c
+
+(* Emit the call of the constructor of [i]. *)
+let pp_call ppf (i : instance) =
+  pf ppf "%s.%s" i.module_ i.constructor;
+  List.iter (pp_arg ppf) i.args
+
+(* Emit the call of [i] as a promise. *)
+let pp_promise ppf (i : instance) =
+  if i.sync then pf ppf "Lwt.return (";
+  pp_call ppf i;
+  if i.sync then pf ppf ")"
+
+(* Emit the result [r] of a group binding. *)
+let pp_result ppf = function
+  | Last i -> pp_promise ppf i
+  | Tuple is ->
+      pf ppf "Lwt.return (%s)"
+        (String.concat ", " (List.map (fun (i : instance) -> i.var) is))
+
+(* Emit the lazy group binding [g]. Each group is a [lazy] value that
+   memoises its result, so forcing it multiple times is safe. *)
+let pp_group ppf (g : group) =
+  pf ppf "@,@,let %s = lazy (" g.name;
+  (match g.body with
+  | Call -> ()
+  | Chain { import; steps } ->
+      (match import with
+      | None -> ()
+      | Some (prev, [ v ]) -> pf ppf "@,  let* %s = Lazy.force %s in" v prev
+      | Some (prev, vs) ->
+          pf ppf "@,  let* (%s) = Lazy.force %s in" (String.concat ", " vs) prev);
+      List.iter
+        (fun { binder; instance = i } ->
+          pf ppf "@,  let%s %s = " (if i.sync then "" else "*") binder;
+          pp_call ppf i;
+          pf ppf " in")
+        steps;
+      pf ppf "@,  ");
+  pp_result ppf g.result;
+  pf ppf ")"
+
+(* Emit the registration of the term [t]. *)
+let pp_term ppf t =
+  pf ppf "let %s =" t.binding;
+  match t.source with
+  | External { home; key } ->
+      pf ppf " Mirage_runtime.register_arg @@@@ %s.%s" home key
+  | Flag { doc; flag; spec } -> (
+      pf ppf "@,  let doc = Cmdliner.Arg.info ~doc:%S [%S] in" doc flag;
+      match spec with
+      | Switch ->
+          pf ppf
+            "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & flag doc)"
+      | Default { conv; default } ->
+          pf ppf
+            "@,\
+            \  Mirage_runtime.register_arg Cmdliner.Arg.(value & opt %s %s doc)"
+            conv default
+      | Required { conv } ->
+          pf ppf
+            "@,\
+            \  Mirage_runtime.register_arg Cmdliner.Arg.(required & opt (some \
+             %s) None doc)"
+            conv)
+
+let pp_parameters ppf t =
+  if t.terms <> [] then pf ppf "@[<v>%a@]@." Fmt.(list ~sep:cut pp_term) t.terms
 
 (* A function that starts the next module declaration, after an empty line
    before the first one. *)
@@ -1042,82 +1127,88 @@ let module_breaker ppf =
       first := false);
     pf ppf "@,"
 
+(* Emit the module types [module type X = P] of [r]. *)
+let pp_module_types ppf module_break (r : topology) =
+  List.iter
+    (fun (m, p) ->
+      module_break ();
+      pf ppf "module type %s = %s" m p)
+    r.module_types
+
 (* Pretty-print topology body. Module aliases and functor applications are at
    top level, followed by one function per connection group. *)
-let pp_topology_body ppf r =
-  let { type_env; non_rt = instances; names; _ } = r in
+let pp_topology_body ppf (r : topology) =
   let module_break = module_breaker ppf in
-  pp_module_aliases ppf module_break r.non_rt;
-  pp_functor_applications ppf module_break r.non_rt;
+  List.iter
+    (fun (i : instance) ->
+      match i.definition with
+      | Alias p ->
+          module_break ();
+          pf ppf "module %s = %s" i.module_ p
+      | Given | Apply _ -> ())
+    r.instances;
+  List.iter
+    (fun (i : instance) ->
+      match i.definition with
+      | Apply (f, ms) ->
+          module_break ();
+          pf ppf "module %s = %s" i.module_ f;
+          List.iter (pf ppf "(%s)") ms
+      | Given | Alias _ -> ())
+    r.instances;
   if r.let_syntax then pf ppf "@,@,open Lwt.Syntax";
-  List.iter (pp_group ppf ~type_env ~names ~instances) r.groups
+  List.iter (pp_group ppf) r.groups
 
-let pp_topology_module_types ppf r =
+let pp_topology_module_types ppf (r : topology) =
   let module_break () = pf ppf "@," in
   pf ppf "@[<v>";
-  pp_derived_module_types ppf module_break r.non_rt;
+  pp_module_types ppf module_break r;
   pf ppf "@]@."
 
-let pp_topology ppf r =
-  pf ppf "@[<v>(* Generated by ofpp to-ml from topology %s *)" (name r);
+let pp_topology ppf (r : topology) =
+  pf ppf "@[<v>(* Generated by ofpp to-ml from topology %s *)" r.name;
   pp_topology_body ppf r;
   pf ppf "@]@."
 
-(* Emit the module type for a component based on its typed ports. When the
-   component has typed input ports beyond [connect]/[start], emit
-   [sig type t val x : t -> T ... end]; otherwise emit [sig end]. *)
-let pp_mli_derived_sig ppf i =
-  let has_type_t = i.constructor <> "start" in
-  match i.operations with
-  | [] -> pf ppf "sig end"
-  | ports ->
+(* Emit the signature [Sig { abstract_t; vals }]. *)
+let pp_sig ppf (abstract_t, vals) =
+  match (abstract_t, vals) with
+  | false, [] -> pf ppf "sig end"
+  | _ ->
       pf ppf "sig";
-      if has_type_t then pf ppf "@,  type t";
-      List.iter (fun (name, ty) -> pf ppf "@,  val %s : %s" name ty) ports;
+      if abstract_t then pf ppf "@,  type t";
+      List.iter (fun (name, ty) -> pf ppf "@,  val %s : %s" name ty) vals;
       pf ppf "@,end"
 
-(* The return type of a connect/start call. [start] returns [unit]; [connect]
-   returns the module's [t]. *)
-let mli_return_type i =
-  if i.constructor = "start" then "unit" else i.module_ ^ ".t"
+(* The OCaml type of the value of [i]. *)
+let value_type (i : instance) =
+  match i.value with Unit -> "unit" | T -> i.module_ ^ ".t"
 
 (* Emit module declarations for non-runtime instances. *)
-let pp_mli_module_decls ppf r module_break =
+let pp_mli_module_decls ppf (r : topology) module_break =
   List.iter
-    (fun i ->
-      let mod_name = i.module_ in
-      let sig_path = import_sig_path i.def in
-      let has_sig_module_type = sig_path <> None && i.operations <> [] in
-      let comp_path = i.def.comp_name in
-      let has_qualified_leaf =
-        i.deps = [] && String.contains comp_path '.' && comp_path <> mod_name
+    (fun (i : instance) ->
+      let decl fmt =
+        module_break ();
+        pf ppf fmt
       in
-      if not (i.deps <> [] || has_qualified_leaf) then ()
-      else
-        match (sig_path, i.deps) with
-        | Some _, _ when has_sig_module_type ->
-            module_break ();
-            pf ppf "module %s : %s" mod_name mod_name
-        | Some sp, _ ->
-            module_break ();
-            pf ppf "module %s : %s" mod_name sp
-        | None, [] ->
-            module_break ();
-            pf ppf "module %s = %s" mod_name comp_path
-        | None, _ ->
-            module_break ();
-            pf ppf "module %s : %a" mod_name pp_mli_derived_sig i)
-    r.non_rt
+      match i.signature with
+      | Undeclared -> ()
+      | Named -> decl "module %s : %s" i.module_ i.module_
+      | Path p -> decl "module %s : %s" i.module_ p
+      | Alias_of p -> decl "module %s = %s" i.module_ p
+      | Sig { abstract_t; vals } ->
+          decl "module %s : %a" i.module_ pp_sig (abstract_t, vals))
+    r.instances
 
 (* Emit [val] declarations for lazy group bindings. *)
 let pp_mli_val_decls ppf groups =
   List.iter
-    (fun g ->
+    (fun (g : group) ->
       let ret_type =
         match g.result with
-        | Last i -> mli_return_type i
-        | Tuple is ->
-            "(" ^ String.concat " * " (List.map mli_return_type is) ^ ")"
+        | Last i -> value_type i
+        | Tuple is -> "(" ^ String.concat " * " (List.map value_type is) ^ ")"
       in
       pf ppf
         "@,\
@@ -1127,13 +1218,13 @@ let pp_mli_val_decls ppf groups =
         g.name ret_type g.name)
     groups
 
-let pp_topology_mli ppf r =
-  pf ppf "@[<v>(** Generated by ofpp to-ml from topology %s. *)" (name r);
+let pp_topology_mli ppf (r : topology) =
+  pf ppf "@[<v>(** Generated by ofpp to-ml from topology %s. *)" r.name;
   let module_break = module_breaker ppf in
-  pp_derived_module_types ppf module_break r.non_rt;
+  pp_module_types ppf module_break r;
   pp_mli_module_decls ppf r module_break;
   pp_mli_val_decls ppf r.groups;
   pf ppf "@]@."
 
-let topology_active_instance_names r =
-  List.map (fun g -> (g.name, g.name)) r.groups
+let topology_active_instance_names (r : topology) =
+  List.map (fun (g : group) -> (g.name, g.name)) r.groups

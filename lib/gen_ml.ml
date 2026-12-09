@@ -41,7 +41,6 @@ type topology = Gen_ml_topology.topology
 let topologies = Gen_ml_topology.v
 let topology_list = Gen_ml_topology.topologies
 let topology_name = Gen_ml_topology.name
-let topology_errors = Gen_ml_topology.errors
 let pp_parameters = Gen_ml_topology.pp_parameters
 let pp_topology = Gen_ml_topology.pp_topology
 
