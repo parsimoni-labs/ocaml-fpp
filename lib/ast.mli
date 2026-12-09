@@ -696,6 +696,9 @@ val int_literal : expr node -> int option
 (** [int_literal e] is the value of [e] if it is an integer literal that an
     [int] holds. *)
 
+val port_instance_name : spec_port_instance -> ident node
+(** [port_instance_name p] is the name of the port instance [p]. *)
+
 val split_name : string -> string list * ident
 (** [split_name n] is the qualifiers and the last identifier of the qualified
     name [n]: [split_name "A.B.c"] is [(["A"; "B"], "c")]. *)
