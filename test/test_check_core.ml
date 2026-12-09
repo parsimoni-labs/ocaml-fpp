@@ -203,6 +203,38 @@ let test_undef_choice () =
     }
   |}
 
+let test_undef_qualified_state () =
+  expect_error ~substr:"undefined state or choice 'A.Z'"
+    {|
+    state machine M {
+      signal go
+      initial enter A
+      state A {
+        initial enter X
+        state X { on go enter A.Z }
+      }
+    }
+  |}
+
+(* The first name of a qualified target is the innermost state of that name:
+   [A.B] is looked up in [S.A], which has no [B]. *)
+let test_undef_qualified_inner () =
+  expect_error ~substr:"undefined state or choice 'A.B'"
+    {|
+    state machine M {
+      signal go
+      initial enter S
+      state S {
+        initial enter A
+        state A { on go enter A.B }
+      }
+      state A {
+        initial enter B
+        state B
+      }
+    }
+  |}
+
 let test_nested_undef_action () =
   expect_error ~substr:"undefined action 'a'"
     {|
@@ -908,6 +940,10 @@ let suite =
       Alcotest.test_case "undef_signal" `Quick test_undef_signal;
       Alcotest.test_case "undef_state" `Quick test_undef_state;
       Alcotest.test_case "undef_choice" `Quick test_undef_choice;
+      Alcotest.test_case "undef_qualified_state" `Quick
+        test_undef_qualified_state;
+      Alcotest.test_case "undef_qualified_inner" `Quick
+        test_undef_qualified_inner;
       Alcotest.test_case "nested_undef_action" `Quick test_nested_undef_action;
       Alcotest.test_case "nested_undef_guard" `Quick test_nested_undef_guard;
       Alcotest.test_case "refs_ok" `Quick test_refs_ok;

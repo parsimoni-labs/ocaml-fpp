@@ -20,6 +20,7 @@ let () =
       Test_check.suite;
       Test_expand.suite;
       Test_dot.suite;
+      Test_gen_ml_sm.suite;
       Test_gen_ml.suite;
       Test_fpv.suite;
       Test_print.suite;

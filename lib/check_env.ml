@@ -37,70 +37,6 @@ let run_analysis level f =
   | Error ->
       f () |> List.map (fun (d : diagnostic) -> { d with severity = `Error })
 
-type env = {
-  actions : Ast.loc SMap.t;
-  guards : Ast.loc SMap.t;
-  signals : Ast.loc SMap.t;
-  states : Ast.loc SMap.t;
-  choices : Ast.loc SMap.t;
-  action_types : Ast.type_name Ast.node option SMap.t;
-  guard_types : Ast.type_name Ast.node option SMap.t;
-  signal_types : Ast.type_name Ast.node option SMap.t;
-}
-
-let empty_env =
-  {
-    actions = SMap.empty;
-    guards = SMap.empty;
-    signals = SMap.empty;
-    states = SMap.empty;
-    choices = SMap.empty;
-    action_types = SMap.empty;
-    guard_types = SMap.empty;
-    signal_types = SMap.empty;
-  }
-
-let env_add_sm_member env = function
-  | Ast.Def_action a ->
-      {
-        env with
-        actions = SMap.add a.name.data a.name.loc env.actions;
-        action_types = SMap.add a.name.data a.type_ env.action_types;
-      }
-  | Ast.Def_guard g ->
-      {
-        env with
-        guards = SMap.add g.name.data g.name.loc env.guards;
-        guard_types = SMap.add g.name.data g.type_ env.guard_types;
-      }
-  | Ast.Def_signal s ->
-      {
-        env with
-        signals = SMap.add s.name.data s.name.loc env.signals;
-        signal_types = SMap.add s.name.data s.type_ env.signal_types;
-      }
-  | Ast.Def_state s ->
-      { env with states = SMap.add s.name.data s.name.loc env.states }
-  | Ast.Def_choice c ->
-      { env with choices = SMap.add c.name.data c.name.loc env.choices }
-  | _ -> env
-
-let build_sm_env members =
-  List.fold_left
-    (fun env ann -> env_add_sm_member env (Ast.unannotate ann).Ast.data)
-    empty_env members
-
-let build_state_env (st : Ast.def_state) parent_env =
-  List.fold_left
-    (fun env (ann : Ast.state_member Ast.node Ast.annotated) ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_state s ->
-          { env with states = SMap.add s.name.data s.name.loc env.states }
-      | Ast.Def_choice c ->
-          { env with choices = SMap.add c.name.data c.name.loc env.choices }
-      | _ -> env)
-    parent_env st.members
-
 let special_port_type = function
   | Ast.Command_recv -> "Fw.Cmd"
   | Command_reg -> "Fw.CmdReg"
@@ -152,66 +88,86 @@ let is_qualified_target (qi : Ast.qual_ident Ast.node) =
 
 type sm_node =
   | State of Ast.def_state Ast.node
-  | Choice of string * Ast.def_choice Ast.node
+  | Choice of Ast.def_choice Ast.node
 
-type sm_names = (string, sm_node) Hashtbl.t
+type sm_names = {
+  table : (string, sm_node) Hashtbl.t;
+  nodes : (string * sm_node) list;
+  root : Ast.state_member Ast.node list;
+  members : (string * Ast.state_member Ast.node) list;
+}
 
 let qualify_name scope name = if scope = "" then name else scope ^ "." ^ name
 
-let sm_names members =
-  let names = Hashtbl.create 16 in
-  let choice scope (c : Ast.def_choice Ast.node) =
-    let name = qualify_name scope c.data.name.data in
-    Hashtbl.replace names name (Choice (scope, c))
+let scope_of q =
+  match String.rindex_opt q '.' with Some i -> String.sub q 0 i | None -> ""
+
+(* The members of a state machine that a state can have too. *)
+let state_member : Ast.state_machine_member -> Ast.state_member option =
+  function
+  | Def_state s -> Some (Def_state s)
+  | Def_choice c -> Some (Def_choice c)
+  | Initial te -> Some (Initial te)
+  | _ -> None
+
+let sm_names sm_members =
+  let table = Hashtbl.create 16 in
+  let nodes = ref [] in
+  let members = ref [] in
+  let add q node =
+    Hashtbl.replace table q node;
+    nodes := (q, node) :: !nodes
   in
-  let rec state scope (st : Ast.def_state Ast.node) =
-    let name = qualify_name scope st.data.name.data in
-    Hashtbl.replace names name (State st);
-    List.iter
-      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
+  let rec member scope (n : Ast.state_member Ast.node) =
+    members := (scope, n) :: !members;
+    match n.data with
+    | Def_state st ->
+        let q = qualify_name scope st.name.data in
+        add q (State { n with data = st });
+        List.iter (fun ann -> member q (Ast.unannotate ann)) st.members
+    | Def_choice c ->
+        add (qualify_name scope c.name.data) (Choice { n with data = c })
+    | _ -> ()
+  in
+  let root =
+    List.filter_map
+      (fun ann ->
         let n = Ast.unannotate ann in
-        match n.Ast.data with
-        | Ast.Def_state sub -> state name { n with data = sub }
-        | Ast.Def_choice c -> choice name { n with data = c }
-        | _ -> ())
-      st.data.members
+        Option.map (fun m -> { n with Ast.data = m }) (state_member n.data))
+      sm_members
   in
-  List.iter
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Def_state st -> state "" { n with data = st }
-      | Ast.Def_choice c -> choice "" { n with data = c }
-      | _ -> ())
-    members;
-  names
+  List.iter (member "") root;
+  { table; nodes = List.rev !nodes; root; members = List.rev !members }
+
+let nodes names = names.nodes
+let find names q = Hashtbl.find_opt names.table q
+let root names = names.root
+let members names = names.members
 
 let rec resolve_name names ~scope name =
   let q = qualify_name scope name in
-  match Hashtbl.find_opt names q with
+  match find names q with
   | Some node -> Some (q, node)
   | None when scope = "" -> None
-  | None ->
-      let scope =
-        match String.rindex_opt scope '.' with
-        | Some i -> String.sub scope 0 i
-        | None -> ""
-      in
-      resolve_name names ~scope name
+  | None -> resolve_name names ~scope:(scope_of scope) name
 
 let target_node names ~scope (qi : Ast.qual_ident Ast.node) =
   let scope = if Ast.is_absolute qi.data then "" else scope in
-  resolve_name names ~scope (target_name qi)
+  match Ast.list_of_qual_ident qi.data with
+  | [] -> None
+  | (head : Ast.ident Ast.node) :: rest -> (
+      match resolve_name names ~scope head.data with
+      | None -> None
+      | Some (q, node) ->
+          let q =
+            List.fold_left
+              (fun q (id : Ast.ident Ast.node) -> qualify_name q id.data)
+              q rest
+          in
+          if rest = [] then Some (q, node)
+          else Option.map (fun node -> (q, node)) (find names q))
 
 let choice_transitions (c : Ast.def_choice) = [ c.if_; c.else_ ]
-
-let state_direct_signals (st : Ast.def_state) =
-  List.fold_left
-    (fun acc ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Transition tr -> SSet.add tr.signal.data acc
-      | _ -> acc)
-    SSet.empty st.members
 
 let state_has_substates (st : Ast.def_state) =
   List.exists
@@ -221,18 +177,146 @@ let state_has_substates (st : Ast.def_state) =
       | _ -> false)
     st.members
 
-let collect_substates (st : Ast.def_state) =
-  List.filter_map
-    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_state sub -> Some sub
-      | _ -> None)
-    st.members
-
-let collect_sm_states members =
-  List.filter_map
+let entry_actions (st : Ast.def_state) =
+  List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_state st -> Some st
+      | Ast.Entry acts -> acts
+      | _ -> [])
+    st.members
+
+let exit_actions (st : Ast.def_state) =
+  List.concat_map
+    (fun ann ->
+      match (Ast.unannotate ann).Ast.data with Ast.Exit acts -> acts | _ -> [])
+    st.members
+
+let initial_transition members =
+  List.find_map
+    (fun (n : Ast.state_member Ast.node) ->
+      match n.data with Ast.Initial te -> Some te | _ -> None)
+    members
+
+(* The initial transitions are followed into the members of each state only,
+   so that the descent ends. *)
+let rec enter names ((q, node) as n) =
+  match node with
+  | Choice _ -> Some ([], n)
+  | State st when not (state_has_substates st.data) -> Some ([], n)
+  | State st -> (
+      match initial_transition (List.map Ast.unannotate st.data.members) with
+      | None -> None
+      | Some te -> (
+          match target_node names ~scope:q te.data.target with
+          | Some ((q', _) as n') when scope_of q' = q ->
+              Option.map (fun (tes, n) -> (te :: tes, n)) (enter names n')
+          | _ -> None))
+
+let reach ?enter:(entering = false) names ~scope qi =
+  let visited = Hashtbl.create 8 in
+  let rec go ~scope (qi : Ast.qual_ident Ast.node) =
+    let n = target_node names ~scope qi in
+    let n =
+      if entering then Option.bind n (fun n -> Option.map snd (enter names n))
+      else n
+    in
+    match n with
+    | Some (q, Choice _) when Hashtbl.mem visited q -> []
+    | Some (q, Choice c) ->
+        Hashtbl.replace visited q ();
+        List.concat_map
+          (fun (te : Ast.transition_expr Ast.node) ->
+            go ~scope:(scope_of q) te.data.target)
+          (choice_transitions c.data)
+    | n -> [ (qi, n) ]
+  in
+  go ~scope qi
+
+let rec ancestors names q =
+  let p = scope_of q in
+  match find names p with
+  | Some (State st) -> (p, st) :: ancestors names p
+  | _ -> []
+
+let transitions names q =
+  let own (st : Ast.def_state Ast.node) =
+    List.filter_map
+      (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
+        match (Ast.unannotate ann).Ast.data with
+        | Ast.Transition tr -> Some tr
+        | _ -> None)
+      st.data.members
+  in
+  let rec from handled = function
+    | [] -> []
+    | (q, st) :: up ->
+        let trs =
+          List.filter
+            (fun (tr : Ast.spec_state_transition) ->
+              not (SSet.mem tr.signal.data handled))
+            (own st)
+        in
+        let signal handled (tr : Ast.spec_state_transition) =
+          SSet.add tr.signal.data handled
+        in
+        List.map (fun tr -> (q, tr)) trs
+        @ from (List.fold_left signal handled trs) up
+  in
+  match find names q with
+  | Some (State st) -> from SSet.empty ((q, st) :: ancestors names q)
+  | Some (Choice _) | None -> []
+
+let leaves names =
+  List.filter_map
+    (function
+      | q, State st when not (state_has_substates st.data) -> Some (q, st)
       | _ -> None)
+    names.nodes
+
+type env = {
+  names : sm_names;
+  actions : Ast.loc SMap.t;
+  guards : Ast.loc SMap.t;
+  signals : Ast.loc SMap.t;
+  action_types : Ast.type_name Ast.node option SMap.t;
+  guard_types : Ast.type_name Ast.node option SMap.t;
+  signal_types : Ast.type_name Ast.node option SMap.t;
+}
+
+let empty_env names =
+  {
+    names;
+    actions = SMap.empty;
+    guards = SMap.empty;
+    signals = SMap.empty;
+    action_types = SMap.empty;
+    guard_types = SMap.empty;
+    signal_types = SMap.empty;
+  }
+
+let env_add_sm_member env = function
+  | Ast.Def_action a ->
+      {
+        env with
+        actions = SMap.add a.name.data a.name.loc env.actions;
+        action_types = SMap.add a.name.data a.type_ env.action_types;
+      }
+  | Ast.Def_guard g ->
+      {
+        env with
+        guards = SMap.add g.name.data g.name.loc env.guards;
+        guard_types = SMap.add g.name.data g.type_ env.guard_types;
+      }
+  | Ast.Def_signal s ->
+      {
+        env with
+        signals = SMap.add s.name.data s.name.loc env.signals;
+        signal_types = SMap.add s.name.data s.type_ env.signal_types;
+      }
+  | _ -> env
+
+let build_sm_env members =
+  List.fold_left
+    (fun env ann -> env_add_sm_member env (Ast.unannotate ann).Ast.data)
+    (empty_env (sm_names members))
     members

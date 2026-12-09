@@ -4,6 +4,10 @@ val parse : string -> Fpp.Ast.translation_unit
 (** [parse s] is the translation unit [s] parses to. Fails the test on a parse
     error. *)
 
+val check_output : msg:string -> string -> string -> unit
+(** [check_output ~msg actual expected] fails unless [actual] is [expected],
+    both trimmed and without trailing blanks on each line. *)
+
 val diags : string -> Fpp.Check.diagnostic list
 (** [diags s] is what {!Fpp.Check.run} reports on [s] with the default
     configuration. *)

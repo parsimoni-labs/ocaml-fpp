@@ -7,103 +7,46 @@ let missing_signal_warnings ~sm all_signals covered (st : Ast.def_state) =
       warning ~scope:sm st.name.loc
         (Fmt.str "signal '%s' not handled in state '%s'" sig_name st.name.data))
 
-let signal_coverage ~sm env members =
+let signals trs =
+  List.fold_left
+    (fun acc (_, (tr : Ast.spec_state_transition)) ->
+      SSet.add tr.signal.data acc)
+    SSet.empty trs
+
+let signal_coverage ~sm env =
   let all_signals =
     SMap.fold (fun name _ acc -> SSet.add name acc) env.signals SSet.empty
   in
   if SSet.is_empty all_signals then []
   else
-    let rec walk_state ~inherited (st : Ast.def_state) =
-      let covered = SSet.union inherited (state_direct_signals st) in
-      if state_has_substates st then
-        List.concat_map (walk_state ~inherited:covered) (collect_substates st)
-      else missing_signal_warnings ~sm all_signals covered st
-    in
     List.concat_map
-      (walk_state ~inherited:SSet.empty)
-      (collect_sm_states members)
-
-let transition_signals (st : Ast.def_state) =
-  List.filter_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Transition tr -> Some (tr.signal.data, tr.action)
-      | _ -> None)
-    st.members
-
-(* Leaf states that a transition to [target], written inside state [scope], can
-   enter. Choices and initial transitions are followed. *)
-let resolve_target names ~scope target =
-  let rec go visited ~scope target =
-    match target_node names ~scope target with
-    | None -> SSet.empty
-    | Some (q, _) when SSet.mem q visited -> SSet.empty
-    | Some (q, node) -> (
-        let follow ~scope tes =
-          let visited = SSet.add q visited in
-          List.fold_left
-            (fun acc (te : Ast.transition_expr Ast.node) ->
-              SSet.union acc (go visited ~scope te.data.target))
-            SSet.empty tes
-        in
-        match node with
-        | State { data = st; _ } when state_has_substates st ->
-            follow ~scope:q
-              (List.filter_map
-                 (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-                   match (Ast.unannotate ann).Ast.data with
-                   | Ast.Initial te -> Some te
-                   | _ -> None)
-                 st.members)
-        | State _ -> SSet.singleton q
-        | Choice (scope, c) -> follow ~scope (choice_transitions c.data))
-  in
-  go SSet.empty ~scope target
+      (fun (q, (st : Ast.def_state Ast.node)) ->
+        let covered = signals (transitions env.names q) in
+        missing_signal_warnings ~sm all_signals covered st.data)
+      (leaves env.names)
 
 (* The transition graph of the leaf states, by qualified name, and the
    location of each state. A state has an edge for each of its transitions and
-   of those that it inherits. *)
-let build_state_graph members =
-  let names = sm_names members in
-  let graph = ref SMap.empty in
-  let locs = ref SMap.empty in
-  let rec visit ~scope ~inherited (st : Ast.def_state) =
-    let name =
-      if scope = "" then st.name.data else scope ^ "." ^ st.name.data
-    in
-    let transitions =
-      List.fold_left
-        (fun acc (signal, (action : Ast.transition_or_do)) ->
-          let next =
-            match action with
+   of those that it inherits, to each leaf state that the transition can
+   enter. *)
+let build_state_graph names =
+  List.fold_left
+    (fun (graph, locs) (q, (st : Ast.def_state Ast.node)) ->
+      let next =
+        List.fold_left
+          (fun acc (scope, (tr : Ast.spec_state_transition)) ->
+            match tr.action with
             | Ast.Transition te ->
-                resolve_target names ~scope:name te.data.target
-            | Ast.Do _ -> SSet.empty
-          in
-          SMap.add signal next acc)
-        inherited (transition_signals st)
-    in
-    if state_has_substates st then
-      List.iter
-        (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-          match (Ast.unannotate ann).Ast.data with
-          | Ast.Def_state sub -> visit ~scope:name ~inherited:transitions sub
-          | _ -> ())
-        st.members
-    else (
-      locs := SMap.add name st.name.loc !locs;
-      graph :=
-        SMap.add name
-          (SMap.fold (fun _ -> SSet.union) transitions SSet.empty)
-          !graph)
-  in
-  List.iter
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_state st -> visit ~scope:"" ~inherited:SMap.empty st
-      | _ -> ())
-    members;
-  (!graph, !locs)
+                List.fold_left
+                  (fun acc -> function
+                    | _, Some (q, State _) -> SSet.add q acc | _ -> acc)
+                  acc
+                  (reach ~enter:true names ~scope te.data.target)
+            | Ast.Do _ -> acc)
+          SSet.empty (transitions names q)
+      in
+      (SMap.add q next graph, SMap.add q st.data.name.loc locs))
+    (SMap.empty, SMap.empty) (leaves names)
 
 (* The strongly connected component of [root]: the nodes of [stack] down to
    [root], which are popped. *)
@@ -201,8 +144,8 @@ let backward_reachable rev_graph seeds =
 
 (* The states of a cycle from which no path reaches a state without
    transitions. *)
-let liveness ~sm members =
-  let graph, locs = build_state_graph members in
+let liveness ~sm env =
+  let graph, locs = build_state_graph env.names in
   if SMap.cardinal graph <= 1 then []
   else
     let terminals =
@@ -236,35 +179,7 @@ type used = {
 
 let mark tbl (id : Ast.ident Ast.node) = Hashtbl.replace tbl id.data true
 
-let use_trans_expr used (te : Ast.transition_expr) =
-  List.iter (mark used.actions) te.actions
-
-let use_choice used (c : Ast.def_choice) =
-  mark used.guards c.guard;
-  use_trans_expr used c.if_.data;
-  use_trans_expr used c.else_.data
-
-let use_transition used (tr : Ast.spec_state_transition) =
-  mark used.signals tr.signal;
-  Option.iter (mark used.guards) tr.guard;
-  match tr.action with
-  | Ast.Transition te -> use_trans_expr used te.data
-  | Ast.Do actions -> List.iter (mark used.actions) actions
-
-let rec use_state used (st : Ast.def_state) =
-  List.iter
-    (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Initial te -> use_trans_expr used te.data
-      | Ast.Transition tr -> use_transition used tr
-      | Ast.Entry actions -> List.iter (mark used.actions) actions
-      | Ast.Exit actions -> List.iter (mark used.actions) actions
-      | Ast.Def_choice c -> use_choice used c
-      | Ast.Def_state sub -> use_state used sub
-      | _ -> ())
-    st.members
-
-let collect_used_names members =
+let collect_used_names names =
   let used =
     {
       actions = Hashtbl.create 16;
@@ -272,18 +187,30 @@ let collect_used_names members =
       signals = Hashtbl.create 16;
     }
   in
+  let actions = List.iter (mark used.actions) in
+  let trans_expr (te : Ast.transition_expr Ast.node) =
+    actions te.data.actions
+  in
   List.iter
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Initial te -> use_trans_expr used te.data
-      | Ast.Def_choice c -> use_choice used c
-      | Ast.Def_state st -> use_state used st
-      | _ -> ())
-    members;
+    (fun (_, (n : Ast.state_member Ast.node)) ->
+      match n.data with
+      | Ast.Initial te -> trans_expr te
+      | Ast.Transition tr -> (
+          mark used.signals tr.signal;
+          Option.iter (mark used.guards) tr.guard;
+          match tr.action with
+          | Ast.Transition te -> trans_expr te
+          | Ast.Do a -> actions a)
+      | Ast.Entry a | Ast.Exit a -> actions a
+      | Ast.Def_choice c ->
+          mark used.guards c.guard;
+          List.iter trans_expr (choice_transitions c)
+      | Ast.Def_state _ | Ast.Include _ -> ())
+    (members names);
   used
 
-let unused_declarations ~sm (env : env) members =
-  let used = collect_used_names members in
+let unused_declarations ~sm (env : env) =
+  let used = collect_used_names env.names in
   let check_unused kind used declared =
     SMap.fold
       (fun name loc acc ->
@@ -296,67 +223,37 @@ let unused_declarations ~sm (env : env) members =
   @ check_unused "signal" used.signals env.signals
 
 (* The states that handle a signal that an ancestor handles. *)
-let transition_shadowing ~sm members =
-  let rec walk_state ~parent_signals (st : Ast.def_state) =
-    let my_signals = state_direct_signals st in
-    let shadowed = SSet.inter my_signals parent_signals in
-    let warnings =
-      SSet.fold
-        (fun sig_name acc ->
-          warning ~scope:sm st.name.loc
-            (Fmt.str "state '%s' shadows parent handler for signal '%s'"
-               st.name.data sig_name)
-          :: acc)
-        shadowed []
-    in
-    let combined = SSet.union parent_signals my_signals in
-    let sub_warnings =
-      List.concat_map
-        (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-          match (Ast.unannotate ann).Ast.data with
-          | Ast.Def_state sub -> walk_state ~parent_signals:combined sub
-          | _ -> [])
-        st.members
-    in
-    warnings @ sub_warnings
-  in
+let transition_shadowing ~sm env =
   List.concat_map
-    (walk_state ~parent_signals:SSet.empty)
-    (collect_sm_states members)
+    (function
+      | q, State (st : Ast.def_state Ast.node) ->
+          let own =
+            signals
+              (List.filter (fun (o, _) -> o = q) (transitions env.names q))
+          in
+          let above = signals (transitions env.names (scope_of q)) in
+          SSet.fold
+            (fun sig_name acc ->
+              warning ~scope:sm st.data.name.loc
+                (Fmt.str "state '%s' shadows parent handler for signal '%s'"
+                   st.data.name.data sig_name)
+              :: acc)
+            (SSet.inter own above) []
+      | _, Choice _ -> [])
+    (nodes env.names)
 
 (* The leaf states that neither they nor their ancestors give a transition,
    in a state machine with signals: they react to no signal. *)
-let deadlock_states ~sm (env : env) members =
+let deadlock_states ~sm (env : env) =
   if SMap.is_empty env.signals then []
   else
-    let state_has_transitions (st : Ast.def_state) =
-      List.exists
-        (fun ann ->
-          match (Ast.unannotate ann).Ast.data with
-          | Ast.Transition _ -> true
-          | _ -> false)
-        st.members
-    in
-    let rec walk_state ~inherited_handler (st : Ast.def_state) =
-      let has_handler = inherited_handler || state_has_transitions st in
-      match (state_has_substates st, has_handler) with
-      | true, _ ->
-          List.concat_map
-            (fun (ann : Ast.state_member Ast.node Ast.annotated) ->
-              match (Ast.unannotate ann).Ast.data with
-              | Ast.Def_state sub ->
-                  walk_state ~inherited_handler:has_handler sub
-              | _ -> [])
-            st.members
-      | false, true -> []
-      | false, false ->
-          [
-            warning ~scope:sm st.name.loc
-              (Fmt.str
-                 "state '%s' has no outgoing transitions (potential deadlock)"
-                 st.name.data);
-          ]
-    in
-    List.concat_map
-      (walk_state ~inherited_handler:false)
-      (collect_sm_states members)
+    List.filter_map
+      (fun (q, (st : Ast.def_state Ast.node)) ->
+        if transitions env.names q <> [] then None
+        else
+          Some
+            (warning ~scope:sm st.data.name.loc
+               (Fmt.str
+                  "state '%s' has no outgoing transitions (potential deadlock)"
+                  st.data.name.data)))
+      (leaves env.names)
