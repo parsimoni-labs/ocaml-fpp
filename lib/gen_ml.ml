@@ -1,9 +1,4 @@
-(* FPP to OCaml code generation: target platforms, program entry points, and
-   re-exports of the state machine and topology generators. *)
-
 let pf = Fmt.pf
-
-(* ── Target platform ──────────────────────────────────────────────── *)
 
 type target = Unix | MacOS | Xen | Qubes | Hvt | Spt | Virtio | Muen | Genode
 
@@ -25,15 +20,9 @@ let os_module_of_target = function
   | Xen | Qubes -> "Xen_os"
   | Hvt | Spt | Virtio | Muen | Genode -> "Solo5_os"
 
-(* ── State machines ───────────────────────────────────────────────── *)
-
 let pp = Gen_ml_sm.pp
-
-(* ── Topologies ───────────────────────────────────────────────────── *)
-
 let pp_topology = Gen_ml_topology.pp_topology
 let topology_has_output = Gen_ml_topology.topology_has_output
-let topology_is_fully_bound = Gen_ml_topology.topology_is_fully_bound
 
 let topology_active_instance_names =
   Gen_ml_topology.topology_active_instance_names
@@ -41,12 +30,6 @@ let topology_active_instance_names =
 let pp_topology_module_types = Gen_ml_topology.pp_topology_module_types
 let pp_topology_mli = Gen_ml_topology.pp_topology_mli
 
-(* ── Entry points ─────────────────────────────────────────────────── *)
-
-(** Emit a Mirage_runtime-based entry point that registers cmdliner arguments,
-    parses [Mirage_bootvar.argv], initialises RNG and logging, calls the last
-    group function, and runs via [Unix_os.Main.run]. Each element of [names] is
-    [(func_name, func_name)]. *)
 let pp_entry_point ppf ~target ~topo_name names =
   match names with
   | [] -> ()

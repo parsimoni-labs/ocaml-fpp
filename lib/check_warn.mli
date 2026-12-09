@@ -5,11 +5,10 @@
 
     This module is internal to the [fpp] library. *)
 
-(** {1 Signal coverage}
+(** {1:coverage Signal coverage}
 
-    For each leaf state (a state with no substate), checks that every signal of
-    the state machine has a handler, either an [on signal ...] of the state or
-    one of an ancestor. A state without a handler ignores the signal. *)
+    A leaf state is a state with no substate. A leaf state ignores a signal that
+    neither it nor one of its ancestors handles. *)
 
 val signal_coverage :
   sm_name:string ->
@@ -20,12 +19,10 @@ val signal_coverage :
     [members] for each signal of [env] that neither the state nor one of its
     ancestors handles. It is empty when [env] has no signal. *)
 
-(** {1 Liveness}
+(** {1:liveness Liveness}
 
-    Detects groups of states that form a cycle with no exit path to a terminal
-    state: the strongly connected components of the transition graph. A state
-    machine in such a cycle keeps transitioning and never reaches a quiescent
-    state. *)
+    A state machine in a cycle of states with no exit keeps transitioning and
+    never reaches a quiescent state. *)
 
 val liveness :
   sm_name:string ->
@@ -37,10 +34,7 @@ val liveness :
     reached. It is located at the first state of the set by name, and is empty
     when [members] has at most one leaf state. *)
 
-(** {1 Unused declarations}
-
-    Reports actions, guards, and signals that are declared but never referenced
-    in any transition, choice, entry action, or exit action. *)
+(** {1:unused Unused declarations} *)
 
 val unused_declarations :
   sm_name:string ->
@@ -51,11 +45,10 @@ val unused_declarations :
     guard and signal of [env] that no transition, choice, initial transition,
     entry or exit action of [members] references. *)
 
-(** {1 Transition shadowing}
+(** {1:shadowing Transition shadowing}
 
-    Warns when a child state handles a signal that an ancestor state already
-    handles. The child's handler overrides the ancestor's. This is valid FPP but
-    may be accidental. *)
+    The handler of a state overrides those of its ancestors for the same signal.
+    This is valid FPP but may be accidental. *)
 
 val transition_shadowing :
   sm_name:string ->
@@ -65,11 +58,10 @@ val transition_shadowing :
     [members] for each signal that it handles and that one of its ancestors also
     handles. *)
 
-(** {1 Deadlock detection}
+(** {1:deadlock Deadlock detection}
 
-    Warns about leaf states that have no outgoing transition and no ancestor
-    with a signal handler. Once entered, such a state reacts to no signal. It is
-    reported only when the state machine declares a signal. *)
+    Once entered, a leaf state with no transition and no ancestor with one
+    reacts to no signal. *)
 
 val deadlock_states :
   sm_name:string ->

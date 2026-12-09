@@ -45,10 +45,6 @@ type 'a annotated = string list * 'a * string list
 (** The type for values with the lines of their annotation comments, before
     ([@]) and after ([@<]) them. *)
 
-val annotate : ?pre:string list -> ?post:string list -> 'a -> 'a annotated
-(** [annotate ~pre ~post x] is [(pre, x, post)], each list defaulting to [[]].
-*)
-
 val unannotate : 'a annotated -> 'a
 (** [unannotate (_, x, _)] is [x]. *)
 
@@ -667,7 +663,7 @@ and def_module = {
 type translation_unit = { tu_members : module_member node annotated list }
 (** The type for translation units. *)
 
-(** {1:util Utilities} *)
+(** {1:qual Qualified identifiers} *)
 
 val list_of_qual_ident : qual_ident -> ident node list
 (** [list_of_qual_ident qi] is the identifiers of [qi], outermost first. *)

@@ -1,8 +1,9 @@
-(** Shared types and utilities for state machine checks.
+(** Diagnostics and state machine environments.
 
-    This module provides the common types, environment construction, and AST
-    helpers used by both {!Check_core} (error-level checks) and {!Check_warn}
-    (warning-level analyses). It is internal to the [fpp] library. *)
+    [Check_env] defines the diagnostics that every check reports, and the
+    environment of names of a state machine that {!Check_core} (errors) and
+    {!Check_warn} (warning-level analyses) share. This module is internal to the
+    [fpp] library. *)
 
 (** {1:maps Ordered maps and sets over strings} *)
 
@@ -94,8 +95,8 @@ val build_sm_env :
     those of [scope]. *)
 
 val build_state_env : Ast.def_state -> env -> env
-(** [build_state_env state parent_env] extends [parent_env] with the states and
-    choices defined directly inside [state]. *)
+(** [build_state_env state env] is [env] with the states and choices defined
+    directly inside [state]. *)
 
 (** {1:special Special ports} *)
 
@@ -108,7 +109,7 @@ val general_of_special : Ast.port_instance_special -> Ast.port_instance_general
     {!special_port_type}, and it is an input for [command recv] and
     [product recv], an output otherwise. *)
 
-(** {1:targets Transition target helpers} *)
+(** {1:targets Transition targets} *)
 
 val target_name : Ast.qual_ident Ast.node -> string
 (** [target_name qi] is the dotted name of the transition target [qi]. *)
@@ -153,7 +154,7 @@ val target_node :
 val choice_transitions : Ast.def_choice -> Ast.transition_expr Ast.node list
 (** [choice_transitions c] is the branches of [c]. *)
 
-(** {1:state_introspection State introspection} *)
+(** {1:states States} *)
 
 val state_direct_signals : Ast.def_state -> SSet.t
 (** [state_direct_signals st] is the signals that an [on signal ...] of [st]

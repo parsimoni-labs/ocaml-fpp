@@ -1,5 +1,3 @@
-(** The resolved model of a topology. *)
-
 open Check_tu_env
 
 type ty =
@@ -47,21 +45,6 @@ type port = {
   port_type : string option;
   size : int;
 }
-
-let special_port_type : Ast.special_port_kind -> string = function
-  | Command_recv -> "Fw.Cmd"
-  | Command_reg -> "Fw.CmdReg"
-  | Command_resp -> "Fw.CmdResponse"
-  | Event -> "Fw.Log"
-  | Param_get -> "Fw.PrmGet"
-  | Param_set -> "Fw.PrmSet"
-  | Product_get -> "Fw.DpGet"
-  | Product_recv -> "Fw.DpResponse"
-  | Product_request -> "Fw.DpRequest"
-  | Product_send -> "Fw.DpSend"
-  | Telemetry -> "Fw.Tlm"
-  | Text_event -> "Fw.LogText"
-  | Time_get -> "Fw.Time"
 
 type command = {
   name : string;
@@ -157,8 +140,6 @@ let lookup root field full =
   let ids = List.map (Ast.node Ast.dummy_loc) (String.split_on_char '.' full) in
   find root field (Ast.qual_ident_of_list ids)
 
-(* ── Evaluation ────────────────────────────────────────────────────── *)
-
 let eval_int env (e : Ast.expr Ast.node) =
   match eval_expr ~scope:"" env e with
   | Int n, [] -> Some n
@@ -170,8 +151,6 @@ let int_exn ~what env (e : Ast.expr Ast.node) =
   | Some n -> n
   | None ->
       fail_invalid "%a: %s is not an integer constant" Ast.pp_loc e.loc what
-
-(* ── Types ─────────────────────────────────────────────────────────── *)
 
 (* [type_name t ~scope qi] is the full name of the type [qi] used in [scope],
    the names of the module, component or state machine around the use and of
@@ -384,8 +363,6 @@ let constant t name =
   | None -> None
   | Some (env, (c : Ast.def_constant)) -> eval_int env c.value
 
-(* ── Components────────────────────────────────────────────────────── *)
-
 let input_kind : Ast.special_input_kind -> Ast.general_port_kind = function
   | Async -> Async_input
   | Guarded -> Guarded_input
@@ -427,7 +404,7 @@ let ports env (comp : Ast.def_component) =
               name = s.name.data;
               kind;
               special = Some s.kind;
-              port_type = Some (special_port_type s.kind);
+              port_type = Some (Check_env.special_port_type s.kind);
               size = 1;
             }
       | _ -> None)
@@ -631,8 +608,6 @@ let resolve_instance t full =
             params = parameters ~base t ~scope cenv dict;
             state_machines = state_machines t ~component cenv comp;
           })
-
-(* ── Topologies ────────────────────────────────────────────────────── *)
 
 let check_numbers (cs : Topology.connection list) =
   List.iter

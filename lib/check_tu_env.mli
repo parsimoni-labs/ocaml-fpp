@@ -24,7 +24,8 @@ val string_of_symbol_kind : symbol_kind -> string
 (** {1:env Environment} *)
 
 type symbol = { kind : symbol_kind; loc : Ast.loc; full_name : string }
-(** A definition. [full_name] is its name qualified by all its modules. *)
+(** The type for definitions. [full_name] is the name qualified by all its
+    modules. *)
 
 (** The type for the definitions of types. *)
 type type_def =
@@ -56,16 +57,9 @@ type tu_env = {
 }
 (** The type for symbol environments of a translation unit. *)
 
-val empty_tu_env : tu_env
-(** [empty_tu_env] is the environment that defines no symbol. *)
-
 val build_tu_env : Ast.module_member Ast.node Ast.annotated list -> tu_env
-(** [build_tu_env members] walks all module members and builds a symbol
-    environment recording every definition with its kind and location. *)
-
-val overlay_env : parent:tu_env -> child:tu_env -> tu_env
-(** [overlay_env ~parent ~child] merges [child]'s bindings on top of [parent],
-    so that unqualified lookups find module-local names first. *)
+(** [build_tu_env members] is the environment of the definitions of [members],
+    once {!merge_modules} merges them. *)
 
 val defs :
   ('a -> Ast.module_member option) ->
@@ -88,8 +82,8 @@ val enter_module : tu_env -> string -> tu_env
 val merge_modules :
   Ast.module_member Ast.node Ast.annotated list ->
   Ast.module_member Ast.node Ast.annotated list
-(** [merge_modules members] groups the members of each module that is opened
-    several times under its first occurrence. *)
+(** [merge_modules members] is [members] with the members of each module that is
+    opened several times under its first occurrence. *)
 
 (** {1:resolve Symbol resolution} *)
 
@@ -126,12 +120,12 @@ val check_symbol_as_constant :
 val check_symbol_as_component :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
 (** [check_symbol_as_component ~scope env qi] checks that [qi] resolves to a
-    component. Reports an error if undefined. *)
+    component. *)
 
 val check_symbol_as_topology :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
 (** [check_symbol_as_topology ~scope env qi] checks that [qi] resolves to a
-    topology. Reports an error if undefined. *)
+    topology. *)
 
 val check_symbol_as_port :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
@@ -145,7 +139,7 @@ val check_symbol_as_state_machine :
 val check_symbol_as_interface :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
 (** [check_symbol_as_interface ~scope env qi] checks that [qi] resolves to a
-    port interface. Reports an error if undefined. *)
+    port interface. *)
 
 val check_symbol_as_instance :
   scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
@@ -159,7 +153,7 @@ val check_type_name :
 
 (** {1:eval Expression evaluation} *)
 
-(** The value of a constant expression. *)
+(** The type for values of constant expressions. *)
 type eval_result =
   | Int of int
   | Float of float
@@ -184,9 +178,9 @@ val eval_expr :
   tu_env ->
   Ast.expr Ast.node ->
   eval_result * Check_env.diagnostic list
-(** [eval_expr ~scope env e] evaluates a constant expression, returning the
-    value and any diagnostics. An enum constant in the value is converted to its
-    integer value. *)
+(** [eval_expr ~scope env e] is the value of the constant expression [e] in
+    [env], with its diagnostics. An enum constant in the value is its integer
+    value. *)
 
 val eval_typed :
   scope:string ->
@@ -219,8 +213,8 @@ val check_nonneg_id :
 
 val check_array_expr :
   scope:string -> tu_env -> Ast.expr Ast.node -> Check_env.diagnostic list
-(** [check_array_expr ~scope env e] validates an array/struct literal
-    expression. *)
+(** [check_array_expr ~scope env e] is the diagnostics of the evaluation of [e]
+    in [env], or an error alone if [e] is the empty array expression. *)
 
 val check_default :
   scope:string ->
@@ -249,7 +243,7 @@ val check_struct_expr_dupes :
 (** [check_struct_expr_dupes ~scope e] checks for duplicate member names in a
     struct expression. *)
 
-(** {1:helpers Type helpers} *)
+(** {1:types Types} *)
 
 val resolve_alias : tu_env -> Ast.type_name -> Ast.type_name
 (** [resolve_alias env tn] is [tn] with type aliases followed. *)
@@ -262,18 +256,6 @@ val is_integer_type_resolved : tu_env -> Ast.type_name Ast.node -> bool
     type, following type aliases. *)
 
 (** {1:format Format strings} *)
-
-(** The type for replacement fields of format strings. *)
-type format_field =
-  | Default  (** [{}], for any type. *)
-  | Integer  (** [{c}], [{d}], [{x}] or [{o}], for an integer type. *)
-  | Rational of int option
-      (** [{e}], [{f}] or [{g}], for a floating-point type, with an optional
-          precision. *)
-
-val format_fields : string -> (format_field list, string) result
-(** [format_fields s] is the replacement fields of the format string [s], in
-    order, or why [s] is not a format string. [{{] and [}}] stand for braces. *)
 
 val check_format :
   scope:string ->
@@ -288,9 +270,9 @@ val check_format :
 (** {1:lookup Component lookup} *)
 
 val component : tu_env -> Ast.qual_ident Ast.node -> Ast.def_component option
-(** [component env qi] resolves a component reference, walking through module
-    scopes if necessary. *)
+(** [component env qi] is the component that [qi] names in [env], as {!find}
+    resolves it. *)
 
 val interface : tu_env -> Ast.qual_ident -> Ast.def_interface option
-(** [interface env qi] resolves an interface reference, walking through module
-    scopes if necessary. *)
+(** [interface env qi] is the port interface that [qi] names in [env], as
+    {!find} resolves it. *)

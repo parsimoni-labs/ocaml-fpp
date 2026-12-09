@@ -1,5 +1,3 @@
-(** Topology expansion. *)
-
 open Check_env
 open Check_tu_env
 
@@ -28,8 +26,6 @@ let ctx root =
     comps = Hashtbl.create 64;
   }
 
-(* ── Full names ────────────────────────────────────────────────────── *)
-
 let split_name full =
   match List.rev (String.split_on_char '.' full) with
   | name :: path -> (List.rev path, name)
@@ -56,15 +52,13 @@ let qualify env kind (qi : Ast.qual_ident Ast.node) =
   | Some full -> { qi with data = qual_ident_of_name qi.loc full }
   | None -> qi
 
-(** Replace an expression by its value, so that it no longer depends on [env].
-*)
+(** [reduce env e] is [e] as a literal when its value in [env] is a non-negative
+    integer, so that it does not depend on [env]. *)
 let reduce env (e : Ast.expr Ast.node) =
   match eval_expr ~scope:"" env e with
   | Int n, [] when n >= 0 ->
       { e with data = Ast.Literal (Ast.Int (string_of_int n)) }
   | _ -> e
-
-(* ── Components ────────────────────────────────────────────────────── *)
 
 let resolve_port env (p : Ast.spec_port_instance) : Ast.spec_port_instance =
   match p with
@@ -127,8 +121,6 @@ let instance ctx full =
       in
       Option.iter (Hashtbl.replace ctx.comps full) r;
       r
-
-(* ── Members ───────────────────────────────────────────────────────── *)
 
 let instance_names members =
   List.filter_map
@@ -422,8 +414,6 @@ and expand_parts ctx env error topo =
       | _ -> None)
     topo.Ast.members
 
-(* ── Entry points ──────────────────────────────────────────────────── *)
-
 (** The topologies of a translation unit, with their full name and scope. *)
 let topologies root (tu : Ast.translation_unit) =
   let rec walk ~path env members =
@@ -459,19 +449,8 @@ let instances t =
         (SMap.find_opt name t.env.components))
     (instance_names t.members)
 
-(* ── Connections ───────────────────────────────────────────────────── *)
-
 type endpoint = { instance : string; port : string; index : int option }
 type connection = { graph : string; from : endpoint; to_ : endpoint }
-
-let pattern_graphs : Ast.graph_pattern_kind -> string list = function
-  | Command -> [ "Command"; "CommandRegistration"; "CommandResponse" ]
-  | Event -> [ "Events" ]
-  | Health -> [ "Health" ]
-  | Param -> [ "Parameters" ]
-  | Telemetry -> [ "Telemetry" ]
-  | Text_event -> [ "TextEvents" ]
-  | Time -> [ "Time" ]
 
 let ports (comp : Ast.def_component) =
   List.filter_map
@@ -626,7 +605,7 @@ let pattern_items env members loc kind source targets =
                      | _ -> None))
           | _ -> []))
 
-(* Spec §5.16.2 step 9: a pattern adds only the connections not already
+(* FPP spec 5.16.2, step 9: a pattern adds only the connections not already
    there. *)
 let items env members =
   let direct = direct_items members in
@@ -647,9 +626,9 @@ let items env members =
       | _ -> acc)
     direct members
 
-(* ── Port numbering (spec §5.16.2, automatic numbering of ports) ─────── *)
+(* Automatic port numbering, FPP spec 5.16.2. *)
 
-(* Spec §5.16.4: endpoints by full name, then by the number written in the
+(* FPP spec 5.16.4: endpoints by full name, then by the number written in the
    source when both have one; connections by their output, then their input
    endpoint. Connections equal in this order keep their order. *)
 let compare_items a b =
@@ -853,8 +832,6 @@ let numbered env members =
 let connections env members = fst (numbered env members)
 let numbering_errors env members = snd (numbered env members)
 
-(* ── Message queues ────────────────────────────────────────────────── *)
-
 type async_kind = Port | Command | Internal | State_machine
 
 type async_input = {
@@ -877,7 +854,7 @@ type queue = {
 let eval_int env (e : Ast.expr Ast.node) =
   match eval_expr ~scope:"" env e with Int n, [] -> Some n | _ -> None
 
-(* FPP §5.4: an asynchronous input with no queue full behavior asserts. *)
+(* FPP spec 5.4: an asynchronous input with no queue full behavior asserts. *)
 let queue_full = function
   | Some (q : Ast.queue_full Ast.node) -> q.data
   | None -> Ast.Assert

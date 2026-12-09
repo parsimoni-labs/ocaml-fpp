@@ -22,13 +22,14 @@ type t = {
   errors : (Ast.loc * string) list;
       (** Names that are not what they should be, duplicates and cycles. *)
 }
+(** The type for expanded topologies. *)
 
 val pp : t Fmt.t
 (** [pp] formats an expanded topology as its full name and the full names of its
     instances, one per line. *)
 
 type ctx
-(** The expansions done so far. *)
+(** The type for expansion contexts: the expansions done so far. *)
 
 val ctx : Check_tu_env.tu_env -> ctx
 (** [ctx root] is an empty context for the translation unit of [root]. *)
@@ -72,15 +73,11 @@ val instances : t -> (string * Ast.def_component) list
 (** {1:connections Connections} *)
 
 type endpoint = { instance : string; port : string; index : int option }
-(** A port of an instance, which has its full name, and its port number: [None]
-    when none is left for it. *)
+(** The type for ports of an instance, by full name, with their port number:
+    [None] when none is left for it. *)
 
 type connection = { graph : string; from : endpoint; to_ : endpoint }
-(** A connection, in the graph [graph]. *)
-
-val pattern_graphs : Ast.graph_pattern_kind -> string list
-(** [pattern_graphs k] is the names of the graphs that a pattern of kind [k]
-    makes, as [fpp-to-layout] names them: ["Command"], ["Events"], ... *)
+(** The type for connections of the graph [graph]. *)
 
 val connections :
   Check_tu_env.tu_env ->
@@ -105,6 +102,7 @@ val numbering_errors :
 
 (** {1:queues Message queues} *)
 
+(** The type for kinds of asynchronous inputs. *)
 type async_kind =
   | Port  (** An asynchronous input port, general or special. *)
   | Command  (** An asynchronous command. *)
@@ -123,7 +121,7 @@ type async_input = {
   queue_full : Ast.queue_full;
       (** The behaviour on a full queue, [Assert] if none is given. *)
 }
-(** An input that puts a message on its component's queue. *)
+(** The type for inputs that put a message on their component's queue. *)
 
 type queue = {
   instance : string;  (** The instance, by full name. *)
@@ -134,7 +132,7 @@ type queue = {
           not a constant. *)
   inputs : async_input list;  (** In the order of the component. *)
 }
-(** The queue of an active or queued component instance. *)
+(** The type for the queue of an active or queued component instance. *)
 
 val queues : Ast.translation_unit -> (string * queue list) list
 (** [queues tu] is each topology of [tu], by full name, with the queue of each

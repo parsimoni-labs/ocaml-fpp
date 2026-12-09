@@ -1,8 +1,8 @@
 (** OCaml names for generated code.
 
-    Converts FPP identifiers and type names into the OCaml identifiers, module
-    names and type expressions used by {!Gen_ml_sm} and {!Gen_ml_topology}. This
-    module is internal to the [fpp] library. *)
+    [Gen_ml_names] converts FPP identifiers and type names into the OCaml
+    identifiers, module names and type expressions used by {!Gen_ml_sm} and
+    {!Gen_ml_topology}. This module is internal to the [fpp] library. *)
 
 val snake_of_camel : string -> string
 (** [snake_of_camel s] is [s] in lowercase with an underscore before each

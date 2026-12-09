@@ -11,23 +11,15 @@
     and the others on the lines below. [#] comments are not in the tree and are
     not printed.
 
+    A string with a newline is printed verbatim between triple quotes, unless it
+    contains a carriage return or three quotes in a row or ends with a quote:
+    then, as any other string, it is printed between double quotes, with a
+    backslash before each quote and backslash, and newlines and carriage returns
+    escaped.
+
     An identifier that is a keyword is escaped as [$name]. An operand is
     parenthesised only where its precedence requires it, which never happens for
     a parsed tree, whose parentheses are {!Ast.Paren} nodes. *)
-
-val pp_ident : Ast.ident Fmt.t
-(** [pp_ident] prints an identifier, as [$x] if [x] is a keyword. *)
-
-val pp_qual_ident : Ast.qual_ident Fmt.t
-(** [pp_qual_ident] prints a dot-separated qualified identifier. *)
-
-val pp_string_literal : string Fmt.t
-(** [pp_string_literal] prints a string literal. A string with a newline is
-    printed verbatim between triple quotes, which the lexer and the reference
-    tools read as the original text of a triple-quoted string; it is printed on
-    one line with escaped newlines instead if it contains a carriage return or
-    three quotes in a row or ends with a quote. Any other string is printed
-    between double quotes, with a backslash before each quote and backslash. *)
 
 val pp_expr : Ast.expr Fmt.t
 (** [pp_expr] prints an expression on one line. *)

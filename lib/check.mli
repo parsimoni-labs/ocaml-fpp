@@ -7,6 +7,7 @@
 
 (** {1:analyses Analyses} *)
 
+(** The type for analyses. *)
 type analysis =
   | Coverage
       (** Signal coverage: warns when a leaf state has no handler for a declared
@@ -35,19 +36,12 @@ type analysis =
 val all_analyses : analysis list
 (** [all_analyses] is every analysis, in declaration order. *)
 
-val analysis_of_string : string -> analysis option
-(** [analysis_of_string s] is the analysis named [s], by its full name
-    (["coverage"]) or its three-letter abbreviation (["cov"]), and [None] if
-    there is none. *)
-
 val string_of_analysis : analysis -> string
 (** [string_of_analysis a] is the full name of [a]. *)
 
-val analyses : string list
-(** [analyses] is [List.map string_of_analysis all_analyses]. *)
-
 (** {1:levels Levels} *)
 
+(** The type for levels of analyses. *)
 type level =
   | Off  (** The analysis does not run. *)
   | Warning  (** The analysis reports warnings. *)
@@ -55,6 +49,7 @@ type level =
 
 (** {1:specs Warning and error specs} *)
 
+(** The type for directives of a spec. *)
 type directive =
   | Enable of analysis  (** Enable one analysis. *)
   | Disable of analysis  (** Disable one analysis. *)
