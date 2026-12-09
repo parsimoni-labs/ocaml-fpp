@@ -20,7 +20,7 @@ mkdir -p "$OUTDIR"
 if [ $# -ge 1 ]; then
   topos="$*"
 else
-  topos=$(dune exec -- scripts/topologies.exe $FILES)
+  topos=$(dune exec -- ofpp fpv --list $FILES)
 fi
 
 for topo in $topos; do

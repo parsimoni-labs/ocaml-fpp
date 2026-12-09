@@ -210,13 +210,14 @@ diagrams.
 ## `ofpp fpv`
 
 ```
-ofpp fpv [-o FILE] [--topology NAME] FILE...
+ofpp fpv [-o FILE] [--topology NAME] [--list] FILE...
 ```
 
 `ofpp fpv` writes topologies as the JSON of fprime-visual, the browser
 viewer of F Prime topologies. Instances are laid out in columns by the
 longest path that reaches them (Kahn's algorithm), and connections refer to
-instances and ports by index. Without `-o`, the JSON goes to stdout.
+instances and ports by index. Without `-o`, the JSON goes to stdout. With
+`--list`, it prints the names of the topologies instead.
 
 ```
 ofpp fpv --topology TcpipStack -o TcpipStack.json examples/mirage/mirage.fpp
