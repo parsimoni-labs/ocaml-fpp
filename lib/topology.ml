@@ -356,6 +356,31 @@ let own_member env error ~port seen_ports
             some (Ast.Port { p with port = tp_port })))
   | Ast.Include _ -> Some member
 
+(** [unique_members env error members] is [members] without the instances and
+    imports that name an instance or a topology that one before them names. It
+    reports each to [error] as fpp-check does, at the second. *)
+let unique_members env error members =
+  let seen = Hashtbl.create 8 in
+  List.filter
+    (fun ann ->
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
+      | Ast.Comp_instance { instance = qi; _ } | Ast.Top_import qi -> (
+          match interface_instance env qi with
+          | Some { kind = Instance | Topology; full_name; _ } -> (
+              match Hashtbl.find_opt seen full_name with
+              | Some (first : Ast.loc) ->
+                  errorf error n.loc
+                    "duplicate instance '%s' in topology (first at %a)"
+                    full_name Ast.pp_loc first;
+                  false
+              | None ->
+                  Hashtbl.replace seen full_name n.loc;
+                  true)
+          | _ -> true)
+      | _ -> true)
+    members
+
 (** [instance_env ctx members own] is the root environment of [ctx] where each
     instance of [members], or connected in [own], is found by its full name, and
     its component by the same name. *)
@@ -392,13 +417,12 @@ let rec expand ctx full env (topo : Ast.def_topology) =
 and expand_members ctx full env topo =
   let errors = ref [] in
   let error loc msg = errors := (loc, msg) :: !errors in
-  let parts = expand_parts ctx env error topo in
+  let unique = unique_members env error topo.Ast.members in
+  let parts = expand_parts ctx env unique in
   let inner = List.concat_map (fun p -> p.full_name :: part_names p) parts in
   let port = resolve_port_id ctx env error ~inner in
   let seen_ports = Hashtbl.create 8 in
-  let own =
-    List.filter_map (own_member env error ~port seen_ports) topo.Ast.members
-  in
+  let own = List.filter_map (own_member env error ~port seen_ports) unique in
   let members =
     dedup_instances (List.concat_map (fun p -> p.members) parts @ own)
   in
@@ -406,9 +430,9 @@ and expand_members ctx full env topo =
   let errors = List.rev !errors in
   { topo; full_name = full; own; members; parts; env; errors }
 
-(** [expand_parts ctx env error topo] is the expansions of the topologies that
-    [topo] contains directly, each once. *)
-and expand_parts ctx env error topo =
+(** [expand_parts ctx env members] is the expansions of the topologies that
+    [members] contains directly. *)
+and expand_parts ctx env members =
   let part (qi : Ast.qual_ident Ast.node) =
     match interface_instance env qi with
     | Some { kind = Topology; full_name; _ } ->
@@ -420,23 +444,12 @@ and expand_parts ctx env error topo =
             (definition ctx.root (fun env -> env.topologies) full_name)
     | _ -> None
   in
-  let seen = Hashtbl.create 8 in
   List.filter_map
     (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Comp_instance { instance = qi; _ } | Ast.Top_import qi -> (
-          match part qi with
-          | Some t when Hashtbl.mem seen t.full_name ->
-              errorf error n.loc "duplicate instance '%s' in topology"
-                t.full_name;
-              None
-          | Some t ->
-              Hashtbl.replace seen t.full_name ();
-              Some t
-          | None -> None)
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Comp_instance { instance = qi; _ } | Ast.Top_import qi -> part qi
       | _ -> None)
-    topo.Ast.members
+    members
 
 (** The topologies of a translation unit, with their full name and scope. *)
 let topologies root (tu : Ast.translation_unit) =
