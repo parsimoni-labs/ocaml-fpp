@@ -26,6 +26,10 @@ type t = {
 }
 (** The type for expanded topologies. *)
 
+val transitive_parts : t list -> t list
+(** [transitive_parts parts] is the topologies that [parts] are and contain, at
+    any depth, each once and after those that it contains. *)
+
 val pp : t Fmt.t
 (** [pp] formats an expanded topology as its full name and the full names of its
     instances, one per line. *)

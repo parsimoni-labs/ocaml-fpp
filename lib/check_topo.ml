@@ -900,20 +900,16 @@ let check_instance_arg ctx tu_env ~scope ~name ~interface instance =
             name port problem)
         (unimplemented tu_env interface ports)
 
-(* Run a check on all the members of a topology, without what it already says
-   on one of the parts. *)
+(* Run a check on all the members of a topology once it passes on each
+   topology that this one contains: fpp-check resolves a topology after those
+   that it contains, so a fact of a part is decided there. *)
 let whole_topology (x : Topology.t) check =
   let run (x : Topology.t) =
     check x (collect_topo_instances x.members) x.members
   in
-  let known = List.concat_map run x.parts in
-  List.filter
-    (fun (d : diagnostic) ->
-      not
-        (List.exists
-           (fun (k : diagnostic) -> k.loc = d.loc && k.msg = d.msg)
-           known))
-    (run x)
+  if List.for_all (fun p -> run p = []) (Topology.transitive_parts x.parts) then
+    run x
+  else []
 
 let check_topology ~scope ~unconnected ~sync_cycle ctx env
     (topo : Ast.def_topology) =
