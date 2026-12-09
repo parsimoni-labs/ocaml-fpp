@@ -134,26 +134,52 @@ let write_output output text =
   | Some path -> Common.write_file path text
   | None -> print_string text
 
+(* The errors that ofpp check reports on the state machines that [run]
+   generates, which the generator requires to have none. *)
+let sm_errors tu ~sm_name ~topologies =
+  if topologies <> [] then []
+  else
+    let names =
+      List.map
+        (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data)
+        (Common.state_machines ~name:sm_name tu)
+    in
+    let config =
+      Fpp.Check.config ~warning_spec:[ Fpp.Check.Disable_all ] ~error_spec:[]
+    in
+    List.filter
+      (fun (d : Fpp.Check.diagnostic) ->
+        d.severity = `Error && List.mem d.sm_name names)
+      (Fpp.Check.run config tu)
+
 let run ~output ~sm_name ~target ~topologies files =
   match Common.parse_files files with
   | None -> 1
-  | Some per_file ->
+  | Some per_file -> (
       let tu = Common.model per_file in
-      let output =
-        if topologies <> [] && output = None then Some "main.ml" else output
-      in
-      let buf = Buffer.create 4096 in
-      let ppf = Fmt.with_buffer buf in
-      Fmt.pf ppf "[@@@@@@ocamlformat \"disable\"]@.";
-      gen_ml_for_tu ppf tu ~sm_name ~target ~topologies;
-      Fmt.flush ppf ();
-      let text = Buffer.contents buf in
-      if text <> "" then write_output output text;
-      (match output with
-      | Some path when topologies <> [] ->
-          Common.write_file (mli_path_of path) (mli_text tu topologies)
-      | _ -> ());
-      0
+      match sm_errors tu ~sm_name ~topologies with
+      | _ :: _ as errors ->
+          List.iter
+            (fun d ->
+              Fmt.epr "%a %a@." Common.pp_err () Fpp.Check.pp_diagnostic d)
+            errors;
+          1
+      | [] ->
+          let output =
+            if topologies <> [] && output = None then Some "main.ml" else output
+          in
+          let buf = Buffer.create 4096 in
+          let ppf = Fmt.with_buffer buf in
+          Fmt.pf ppf "[@@@@@@ocamlformat \"disable\"]@.";
+          gen_ml_for_tu ppf tu ~sm_name ~target ~topologies;
+          Fmt.flush ppf ();
+          let text = Buffer.contents buf in
+          if text <> "" then write_output output text;
+          (match output with
+          | Some path when topologies <> [] ->
+              Common.write_file (mli_path_of path) (mli_text tu topologies)
+          | _ -> ());
+          0)
 
 let topologies_t =
   let parse s =

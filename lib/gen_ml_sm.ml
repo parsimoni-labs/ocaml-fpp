@@ -235,6 +235,11 @@ let leaf_entry_actions all_states leaf =
 
 let pf = Fmt.pf
 
+(* A state machine that Check rejects: the generated code would not be
+   OCaml. *)
+let unchecked what =
+  Fmt.invalid_arg "Gen_ml.pp: unchecked state machine, %s" what
+
 (* ── Type definitions ─────────────────────────────────────────────── *)
 
 let pp_enum ppf (e : Ast.def_enum) =
@@ -372,7 +377,9 @@ let pp_action_list ppf ~action_types ~sig_var ~indent acts =
       match List.assoc_opt act.data action_types with
       | Some true ->
           let v =
-            match sig_var with Some v -> v | None -> "(* TODO: value *)"
+            match sig_var with
+            | Some v -> v
+            | None -> unchecked "a typed action or guard without a value"
           in
           pf ppf "@,%sA.%s t.ctx %s;" indent n v
       | _ -> pf ppf "@,%sA.%s t.ctx;" indent n)
@@ -392,7 +399,11 @@ let pp_enter_target ppf all_states all_choices ~action_types ~guard_types
         | None -> false
       in
       if needs_val then
-        let v = match sig_var with Some v -> v | None -> "(* TODO *)" in
+        let v =
+          match sig_var with
+          | Some v -> v
+          | None -> unchecked "a choice that needs a value without one"
+        in
         pf ppf "@,%senter_%s t %s" indent (snake_of_camel c) v
       else pf ppf "@,%senter_%s t" indent (snake_of_camel c)
   | Leaf leaf ->
@@ -460,7 +471,9 @@ let pp_guarded ppf all_states all_choices ~action_types ~guard_types ~has_ctx
       let kw = if i = 0 then "if" else "else if" in
       if is_typed guard_types g.data then
         let v =
-          match sig_var with Some v -> v | None -> "(* TODO: value *)"
+          match sig_var with
+          | Some v -> v
+          | None -> unchecked "a typed action or guard without a value"
         in
         pf ppf "@,        %s G.%s t.ctx %s then begin" kw
           (snake_of_camel g.data) v
@@ -578,7 +591,7 @@ let pp_create_init ppf (leaves : Ast.def_state list) all_states all_choices
       let dummy =
         match leaves with
         | leaf :: _ -> constructor_name leaf.Ast.name.data
-        | [] -> "assert false"
+        | [] -> unchecked "a choice that reaches no state"
       in
       pp_init_actions ppf ~action_types all_acts;
       pf ppf "@,    let t = %s in" (mk_record dummy);
@@ -600,7 +613,7 @@ let pp_create ppf (leaves : Ast.def_state list) all_states all_choices ~has_ctx
   | None -> (
       match leaves with
       | leaf :: _ -> pf ppf "@,    %s" (mk_record leaf.name.data)
-      | [] -> pf ppf "@,    assert false")
+      | [] -> unchecked "no initial transition")
 
 (* ── Functor ──────────────────────────────────────────────────────── *)
 

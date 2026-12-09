@@ -250,8 +250,8 @@ Door (actions + guards + signals, full workflow)
   >   signal open
   >   signal close
   >   initial enter Closed
-  >   state Closed { on open if locked enter Closed
-  >                  on open enter Opened }
+  >   state Closed { on open enter Unlocked }
+  >   choice Unlocked { if locked enter Closed else enter Opened }
   >   state Opened { on close do { lock } enter Closed }
   > }
   > EOF

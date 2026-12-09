@@ -8,4 +8,7 @@
 
 val pp : Ast.def_state_machine Fmt.t
 (** [pp] formats a state machine as an OCaml module. It formats nothing for a
-    state machine with no body. *)
+    state machine with no body. The state machine must have no errors in
+    {!Check.run}.
+
+    @raise Invalid_argument on some state machines that have errors. *)
