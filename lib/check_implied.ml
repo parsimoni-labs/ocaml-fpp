@@ -23,18 +23,9 @@ let of_type_name : Ast.type_name -> _ = function
 let of_special_port (s : Ast.port_instance_special) =
   {
     kind = Port;
-    name = String.split_on_char '.' (special_port_type s.kind);
+    name = special_port_type s.kind;
     why = Fmt.str "the special port '%s'" s.name.data;
   }
-
-let qual_ident loc use =
-  match use.name with
-  | [] -> invalid_arg "Check_implied.qual_ident"
-  | x :: rest ->
-      List.fold_left
-        (fun q y -> Ast.Qualified (Ast.node loc q, Ast.node loc y))
-        (Ast.Absolute (Ast.node loc x))
-        rest
 
 (* The implied uses of a model, with their locations: those of its type names,
    including the type names of [sizeof] expressions and of string sizes, and
@@ -81,7 +72,9 @@ let member ~scope:_ _ (n : Ast.module_member Ast.node) =
   List.concat_map operand (Ast.operands n.data) @ special_ports n.data
 
 let check ~scope env (loc, use) =
-  match symbol (use_group use.kind) env (qual_ident loc use) with
+  match
+    symbol (use_group use.kind) env (Ast.qual_ident_of_path loc use.name)
+  with
   | Some s when kind s = use.kind -> []
   | _ ->
       [
