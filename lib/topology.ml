@@ -42,13 +42,23 @@ let qualify env kind (qi : Ast.qual_ident Ast.node) =
   | Some full -> { qi with data = qual_ident_of_name qi.loc full }
   | None -> qi
 
-(** [reduce env e] is [e] as a literal when its value in [env] is a non-negative
-    integer, so that it does not depend on [env]. *)
-let reduce env (e : Ast.expr Ast.node) =
-  match eval_int env e with
-  | Some n when n >= 0 ->
-      { e with data = Ast.Literal (Ast.Int (string_of_int n)) }
-  | _ -> e
+(** [value env e] is [e] as the literal of its value in [env], negated when the
+    value is negative, when that value is a number, a Boolean or a string, so
+    that it does not depend on [env]. *)
+let value env (e : Ast.expr Ast.node) =
+  let literal l = { e with data = Ast.Literal l } in
+  let signed negative l =
+    if negative then { e with data = Ast.Unop (Minus, literal l) }
+    else literal l
+  in
+  match fst (eval_expr ~scope:[] env e) with
+  | Int n -> signed (n < 0) (Int (string_of_int (abs n)))
+  | Float f ->
+      signed (f < 0.)
+        (Fmt.kstr (fun s : Ast.literal -> Float s) "%.17g" (Float.abs f))
+  | Bool b -> literal (Bool b)
+  | String s -> literal (String s)
+  | Enum _ | Array _ | Struct _ | Unknown -> e
 
 let resolve_port env (p : Ast.spec_port_instance) : Ast.spec_port_instance =
   match p with
@@ -56,12 +66,11 @@ let resolve_port env (p : Ast.spec_port_instance) : Ast.spec_port_instance =
       General
         {
           g with
-          size = Option.map (reduce env) g.size;
+          size = Option.map (value env) g.size;
           port = Option.map (qualify env Port) g.port;
-          priority = Option.map (reduce env) g.priority;
+          priority = Option.map (value env) g.priority;
         }
-  | Special s ->
-      Special { s with priority = Option.map (reduce env) s.priority }
+  | Special s -> Special { s with priority = Option.map (value env) s.priority }
 
 let interface_members env qi =
   let rec go visited env (qi : Ast.qual_ident Ast.node) =
@@ -268,8 +277,8 @@ let resolve_connection env ~port
           c with
           from_port = conn_from_port;
           to_port = conn_to_port;
-          from_index = Option.map (reduce env) c.from_index;
-          to_index = Option.map (reduce env) c.to_index;
+          from_index = Option.map (value env) c.from_index;
+          to_index = Option.map (value env) c.to_index;
         }
       in
       Some (pre, { n with data }, post)
@@ -315,8 +324,9 @@ let own_member env error ~port seen_ports
   | Ast.Comp_instance ci -> (
       match interface_instance env ci.instance with
       | Some { def = Instance_def _; _ } ->
-          let ci_instance = qualify_instance ci.instance in
-          some (Ast.Comp_instance { ci with instance = ci_instance })
+          let instance = qualify_instance ci.instance in
+          let params = List.map (fun (p, v) -> (p, value env v)) ci.params in
+          some (Ast.Comp_instance { instance; params })
       | _ -> None)
   | Ast.Connection_graph (Direct g) ->
       let graph_connections =
@@ -520,9 +530,8 @@ type item = {
     which order the connections; [num] are those assigned so far. [ends] are the
     locations of its two ends. *)
 
-let int_of_index e = Option.bind e Ast.int_literal
-
-let direct_items members =
+let direct_items env members =
+  let int_of_index e = Option.bind e (eval_int env) in
   let ends (p : Ast.port_instance_id Ast.node) =
     (Ast.string_of_qual_ident p.data.component.data, p.data.port.data)
   in
@@ -763,7 +772,7 @@ let own_patterns t before =
    topologies that it contains, and those that the patterns of each of these
    make in its own resolution, among its own instances. *)
 let rec before_patterns t =
-  direct_items t.members
+  direct_items t.env t.members
   @ List.concat_map
       (fun p -> fst (own_patterns p (before_patterns p)))
       (transitive_parts t.parts)

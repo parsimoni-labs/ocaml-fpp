@@ -784,8 +784,8 @@ val operands : module_member -> operand list
     state machine are those of its specifiers, which are in its scope: the
     operands of its definitions are those of the definitions. A module and a
     template expansion have none, a template has those of its parameters, and
-    the parameter overrides of the instances of a topology, which are OCaml
-    values, are none. *)
+    the parameter overrides of the instances of a topology, whose names can
+    stand for OCaml values, are none. *)
 
 (** {1:uses Uses} *)
 

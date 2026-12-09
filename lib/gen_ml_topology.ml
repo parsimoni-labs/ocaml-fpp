@@ -59,16 +59,37 @@ let ocaml_float s =
     let t = shortest 1 in
     if String.exists (fun c -> c = '.' || c = 'e') t then t else t ^ "."
 
-(* Render an FPP default expression as an OCaml literal. *)
-let rec ocaml_literal_of_expr (e : Ast.expr) =
-  match e with
-  | Literal (String s) -> Fmt.str "%S" s
-  | Literal (Int s) -> s
-  | Literal (Float s) -> ocaml_float s
-  | Literal (Bool b) -> string_of_bool b
+(* The OCaml literal of [v], a value of the type [tn], if it
+   has one in the converter of [tn]. *)
+let default_literal (tn : Ast.type_name) (v : Check_tu_env.eval_result) =
+  let signed negative s = if negative then "(" ^ s ^ ")" else s in
+  let float f = signed (f < 0.) (Fmt.kstr ocaml_float "%.17g" f) in
+  match (tn, v) with
+  | Int (I64 | U64), Int n -> Some (signed (n < 0) (Fmt.str "%dL" n))
+  | Int _, Int n -> Some (signed (n < 0) (string_of_int n))
+  | Float _, Int n -> Some (float (Float.of_int n))
+  | Float _, Float f -> Some (float f)
+  | Bool, Bool b -> Some (string_of_bool b)
+  | (String _ | Qual _), String s -> Fmt.kstr Option.some "%S" s
+  | _ -> None
+
+(* The OCaml code of the override [instance i(p = e)] of a parameter [p] of
+   the type [tn]. {!Topology} gives [e] as the literal of its value when it has
+   one, so that [e] has the same value in any scope [env], and leaves a name
+   that names no FPP constant: the OCaml value that it stands for, as in
+   [p = None].
+
+   @raise Invalid_argument when OCaml cannot write the value in [tn]. *)
+let override_code env (tn : Ast.type_name) (e : Ast.expr Ast.node) =
+  match e.data with
   | Ident id -> id.data
-  | Paren e -> ocaml_literal_of_expr e.data
-  | _ -> "()"
+  | _ -> (
+      let v, _ = Check_tu_env.eval_expr ~scope:[] env e in
+      match default_literal tn v with
+      | Some code -> code
+      | None ->
+          Fmt.invalid_arg "%a: OCaml cannot write the value %a in the type %a"
+            Ast.pp_loc e.loc Print.pp_expr e.data Print.pp_type_name tn)
 
 (* The instances of the expanded topology [members], by full name, each with
    its parameter overrides [instance i(p = v)]. *)
@@ -78,7 +99,7 @@ let instance_annotations members =
     (Topology.instance_names members)
 
 (* The overrides [instance inst_name(p = v)] of [inst_annots], from the
-   snake-case name of [p] to [v] as an OCaml literal. *)
+   snake-case name of [p] to [v]. *)
 let instance_param_annotations inst_annots inst_name =
   let tbl = Hashtbl.create 4 in
   List.iter
@@ -87,7 +108,7 @@ let instance_param_annotations inst_annots inst_name =
         List.iter
           (fun ((name : Ast.ident Ast.node), (value : Ast.expr Ast.node)) ->
             let param_name = snake_of_camel name.data in
-            Hashtbl.replace tbl param_name (ocaml_literal_of_expr value.data))
+            Hashtbl.replace tbl param_name value)
           ci_params)
     inst_annots;
   tbl
@@ -577,18 +598,27 @@ let unconnected_input_ports i connections =
            connections))
     input_ports
 
-(* The value of the parameter [p], at index [idx], of the instance [inst_name]:
-   its override [instance inst_name(p = v)], or else the code of the init phase
-   [idx], or else [None], for a Cmdliner term with the default of [p]. *)
-let resolve_param_value inst_annots inst_name (d : Topology.instance_def) idx
+(* The setting of a parameter of an instance: its override
+   [instance i(p = v)], or the code of an init phase. *)
+type setting = Override of Ast.expr Ast.node | Code of string
+
+(* The setting of the parameter [p], at index [idx], of the instance
+   [inst_name]: its override, or else the code of the init phase [idx], or else
+   [None], for a Cmdliner term with the default of [p]. *)
+let param_setting inst_annots inst_name (d : Topology.instance_def) idx
     (p : Ast.spec_param) =
   let param_name = snake_of_camel p.name.data in
   let annot_overrides = instance_param_annotations inst_annots inst_name in
   match Hashtbl.find_opt annot_overrides param_name with
-  | Some v -> Some v
+  | Some v -> Some (Override v)
   | None ->
       let init_overrides = init_spec_overrides d in
-      Hashtbl.find_opt init_overrides idx
+      Option.map (fun c -> Code c) (Hashtbl.find_opt init_overrides idx)
+
+(* The OCaml code of the setting of the parameter [p] of the instance [d]. *)
+let setting_code (d : Topology.instance_def) (p : Ast.spec_param) = function
+  | Override v -> override_code d.comp_env p.type_.data v
+  | Code c -> c
 
 (* Resolve the source instance variable for a runtime labelled argument
    targeting [inst_name]. Returns the sanitized instance name of the Runtime
@@ -637,22 +667,46 @@ let pp_runtime_labelled_args ppf inst_name args connections =
         | None -> pf ppf " ~%s" arg)
     args
 
-let instance_base_id (ci : Ast.def_component_instance) =
-  ocaml_literal_of_expr ci.base_id.data
+(* The parameters that the generated code binds, with their instances: those
+   of the instances [non_rt] that are not optional and that no override or init
+   spec sets. *)
+let bound_params inst_annots non_rt =
+  List.concat_map
+    (fun inst ->
+      List.concat
+        (List.mapi
+           (fun i ((p : Ast.spec_param), _positional, optional) ->
+             if
+               (not optional)
+               && Option.is_none
+                    (param_setting inst_annots inst.name inst.def i p)
+             then [ (inst, p) ]
+             else [])
+           (component_params inst.def.comp)))
+    non_rt
 
-(* Binding name for a param: [{name = param_name}_{base_id}]. *)
-let param_binding_name ~base_id param_name = param_name ^ "_" ^ base_id
+(* The OCaml name of each parameter of [bound], by the name of its instance,
+   as snake-case parts: its own name, or the parts of the name of its instance
+   and its own name where another parameter of [bound] has a name that is spelt
+   the same in OCaml. *)
+let param_names bound =
+  let q inst_name (p : Ast.spec_param) = inst_name ^ "." ^ p.name.data in
+  let parts = name_parts (List.map (fun (inst, p) -> q inst.name p) bound) in
+  fun inst_name p -> List.map snake_of_camel (parts (q inst_name p))
+
+(* The binding of a parameter whose OCaml name is [parts]. *)
+let param_binding parts = sanitize_ident (String.concat "_" parts)
 
 (* Emit component params as labelled or positional arguments. *)
-let pp_component_params ppf has_any_arg positional_params ~base_id inst_annots
+let pp_component_params ppf ~names has_any_arg positional_params inst_annots
     inst_name def params =
   List.iteri
     (fun i ((p : Ast.spec_param), positional, optional) ->
       let param_name = snake_of_camel p.name.data in
-      let binding = param_binding_name ~base_id param_name in
       let prefix = if optional then "?" else "~" in
-      match resolve_param_value inst_annots inst_name def i p with
-      | Some code ->
+      match param_setting inst_annots inst_name def i p with
+      | Some s ->
+          let code = setting_code def p s in
           has_any_arg := true;
           if positional then
             positional_params :=
@@ -662,6 +716,7 @@ let pp_component_params ppf has_any_arg positional_params ~base_id inst_annots
           if optional then ()
           else (
             has_any_arg := true;
+            let binding = param_binding (names inst_name p) in
             if positional then
               positional_params :=
                 (fun () -> pf ppf " (%s ())" binding) :: !positional_params
@@ -682,8 +737,9 @@ let pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params =
       let param_name = snake_of_camel base_name in
       let annot_name = snake_of_camel raw_name in
       match resolve_port_param_value inst_annots inst_name annot_name with
-      | Some code ->
+      | Some e ->
           has_any_arg := true;
+          let code = override_code (fst port_params) ep.type_.data e in
           let code = wrap_typed_value ~type_env ep code in
           if ep.labeled then pf ppf " ~%s:%s" param_name code
           else pf ppf " %s" code
@@ -692,8 +748,8 @@ let pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params =
 
 (* Emit the connect expression [Mod.method args] of an instance, without the
    [let*] and the [in] that its caller adds. *)
-let pp_instance_expr ppf ~type_env i connections sorted inst_annots =
-  let inst_name = i.name and ci = i.def.inst and comp = i.def.comp in
+let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
+  let inst_name = i.name and comp = i.def.comp in
   let mod_name = module_name inst_name in
   let method_name = method_name comp in
   let targets =
@@ -714,8 +770,7 @@ let pp_instance_expr ppf ~type_env i connections sorted inst_annots =
   pp_runtime_labelled_args ppf inst_name rt_args connections;
   let has_any_arg = ref (rt_args <> []) in
   let positional_params = ref [] in
-  let base_id = instance_base_id ci in
-  pp_component_params ppf has_any_arg positional_params ~base_id inst_annots
+  pp_component_params ppf ~names has_any_arg positional_params inst_annots
     inst_name i.def params;
   pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params;
   List.iter
@@ -745,7 +800,7 @@ let group_used_vars exports insts all_conns sorted =
   tbl
 
 (* Emit the let* chain for instances in a multi-instance group. *)
-let pp_group_let_chain ppf ~type_env n need_tuple_return used_vars insts
+let pp_group_let_chain ppf ~type_env ~names n need_tuple_return used_vars insts
     all_conns sorted inst_annots exports =
   List.iteri
     (fun k i ->
@@ -758,15 +813,15 @@ let pp_group_let_chain ppf ~type_env n need_tuple_return used_vars insts
       if is_last && not need_tuple_return then (
         pf ppf "@,  ";
         if sync then pf ppf "Lwt.return (";
-        pp_instance_expr ppf ~type_env i all_conns sorted inst_annots;
+        pp_instance_expr ppf ~type_env ~names i all_conns sorted inst_annots;
         if sync then pf ppf ")")
       else if sync then (
         pf ppf "@,  let %s = " var;
-        pp_instance_expr ppf ~type_env i all_conns sorted inst_annots;
+        pp_instance_expr ppf ~type_env ~names i all_conns sorted inst_annots;
         pf ppf " in")
       else (
         pf ppf "@,  let* %s = " var;
-        pp_instance_expr ppf ~type_env i all_conns sorted inst_annots;
+        pp_instance_expr ppf ~type_env ~names i all_conns sorted inst_annots;
         pf ppf " in"))
     insts;
   if need_tuple_return then
@@ -777,8 +832,8 @@ let pp_group_let_chain ppf ~type_env n need_tuple_return used_vars insts
    previous group (if any). [exports] lists instance names this group must
    return for later groups. Each group is a [lazy] value that memoises its
    result, so forcing it multiple times is safe. *)
-let pp_group_function ppf ~type_env ~prev_group group_name insts all_conns
-    sorted inst_annots exports =
+let pp_group_function ppf ~type_env ~names ~prev_group group_name insts
+    all_conns sorted inst_annots exports =
   let n = List.length insts in
   let has_cross_deps = prev_group <> None in
   let needs_lwt_syntax = n > 1 || has_cross_deps in
@@ -797,7 +852,7 @@ let pp_group_function ppf ~type_env ~prev_group group_name insts all_conns
         let sync = is_sync_return_method i.def.comp in
         pf ppf "@,@,let %s = lazy (" group_name;
         if sync then pf ppf "Lwt.return (";
-        pp_instance_expr ppf ~type_env i all_conns sorted inst_annots;
+        pp_instance_expr ppf ~type_env ~names i all_conns sorted inst_annots;
         if sync then pf ppf ")";
         pf ppf ")"
     | _ -> ()
@@ -810,33 +865,19 @@ let pp_group_function ppf ~type_env ~prev_group group_name insts all_conns
         | [ name ] ->
             pf ppf "@,  let* %s = Lazy.force %s in" (var_name name) prev_name
         | _ ->
-            let names = List.map var_name prev_exports in
-            pf ppf "@,  let* (%s) = Lazy.force %s in" (String.concat ", " names)
+            let vars = List.map var_name prev_exports in
+            pf ppf "@,  let* (%s) = Lazy.force %s in" (String.concat ", " vars)
               prev_name));
     let used_vars = group_used_vars exports insts all_conns sorted in
-    pp_group_let_chain ppf ~type_env n need_tuple_return used_vars insts
+    pp_group_let_chain ppf ~type_env ~names n need_tuple_return used_vars insts
       all_conns sorted inst_annots exports;
     pf ppf ")")
 
-(* The OCaml literal of [v], the value of a default of the type [tn], if it
-   has one in the converter of [tn]. *)
-let default_literal (tn : Ast.type_name) (v : Check_tu_env.eval_result) =
-  let signed negative s = if negative then "(" ^ s ^ ")" else s in
-  let float f = signed (f < 0.) (Fmt.kstr ocaml_float "%.17g" f) in
-  match (tn, v) with
-  | Int (I64 | U64), Int n -> Some (signed (n < 0) (Fmt.str "%dL" n))
-  | Int _, Int n -> Some (signed (n < 0) (string_of_int n))
-  | Float _, Int n -> Some (float (Float.of_int n))
-  | Float _, Float f -> Some (float f)
-  | Bool, Bool b -> Some (string_of_bool b)
-  | (String _ | Qual _), String s -> Fmt.kstr Option.some "%S" s
-  | _ -> None
-
 (* Emit a single Cmdliner term registration for one unresolved param [p] of a
    component defined in [env], with the value of its default. *)
-let pp_one_cmdliner_term ppf ~env ~base_id (p : Ast.spec_param) =
+let pp_one_cmdliner_term ppf ~env ~names ~inst (p : Ast.spec_param) =
   let param_name = snake_of_camel p.name.data in
-  let binding = param_binding_name ~base_id param_name in
+  let binding = param_binding (names inst p) in
   let default =
     Option.map (fun e -> fst (Check_tu_env.eval_expr ~scope:[] env e)) p.default
   in
@@ -864,10 +905,10 @@ let pp_one_cmdliner_term ppf ~env ~base_id (p : Ast.spec_param) =
 
 (* Emit a single registration for an [external param]: reference the module's
    own Cmdliner term via [Mirage_runtime.register_arg @@ Module.param]. *)
-let pp_one_external_param ppf ~base_id ~inst_name ~comp_name
-    (p : Ast.spec_param) =
+let pp_one_external_param ppf ~names ~inst_name ~comp_name (p : Ast.spec_param)
+    =
   let param_name = snake_of_camel p.name.data in
-  let binding = param_binding_name ~base_id param_name in
+  let binding = param_binding (names inst_name p) in
   let mod_prefix =
     match Check_env.scope_of comp_name with
     | "" -> module_name inst_name
@@ -876,43 +917,23 @@ let pp_one_external_param ppf ~base_id ~inst_name ~comp_name
   pf ppf "@\nlet %s = Mirage_runtime.register_arg @@@@ %s.%s" binding mod_prefix
     param_name
 
-(* Emit [external param] registrations (must appear before module
-   aliases/functor applications to avoid name shadowing). *)
-let pp_external_param_terms ppf inst_annots non_rt =
+(* Emit the registrations of the [external param]s of [bound] (must appear
+   before module aliases/functor applications to avoid name shadowing). *)
+let pp_external_param_terms ppf ~names bound =
   List.iter
-    (fun inst ->
-      let ci = inst.def.inst in
-      let params = component_params inst.def.comp in
-      let base_id = instance_base_id ci in
-      List.iteri
-        (fun i ((p : Ast.spec_param), _positional, optional) ->
-          if
-            p.external_
-            && resolve_param_value inst_annots inst.name inst.def i p = None
-            && not optional
-          then
-            pp_one_external_param ppf ~base_id ~inst_name:inst.name
-              ~comp_name:inst.def.comp_name p)
-        params)
-    non_rt
+    (fun (inst, (p : Ast.spec_param)) ->
+      if p.external_ then
+        pp_one_external_param ppf ~names ~inst_name:inst.name
+          ~comp_name:inst.def.comp_name p)
+    bound
 
-(* Emit Cmdliner term registrations for non-external component params that are
-   not overridden by annotations or init specs. *)
-let pp_param_cmdliner_terms ppf inst_annots non_rt =
+(* Emit the Cmdliner term registrations of the other parameters of [bound]. *)
+let pp_param_cmdliner_terms ppf ~names bound =
   List.iter
-    (fun inst ->
-      let ci = inst.def.inst in
-      let params = component_params inst.def.comp in
-      let base_id = instance_base_id ci in
-      List.iteri
-        (fun i ((p : Ast.spec_param), _positional, optional) ->
-          if
-            (not p.external_)
-            && resolve_param_value inst_annots inst.name inst.def i p = None
-            && not optional
-          then pp_one_cmdliner_term ppf ~env:inst.def.comp_env ~base_id p)
-        params)
-    non_rt
+    (fun (inst, (p : Ast.spec_param)) ->
+      if not p.external_ then
+        pp_one_cmdliner_term ppf ~env:inst.def.comp_env ~names ~inst:inst.name p)
+    bound
 
 let pp_module_aliases ppf all_conns module_break non_rt =
   List.iter
@@ -1018,6 +1039,27 @@ let resolve tu topo =
     non_rt = filter_non_runtime sorted;
   }
 
+(* The parameters of [r] whose bindings are spelt as one before them, or as an
+   instance or a group binding of [r], in [topo]. *)
+let param_clashes (topo : Ast.def_topology) r =
+  let bound = bound_params r.inst_annots r.non_rt in
+  let names = param_names bound in
+  let taken =
+    List.map fst (partition_instances_by_group r.non_rt r.groups r.connections)
+    @ List.map (fun i -> var_name i.name) r.non_rt
+  in
+  clashes
+    ~scope:[ (`Topology, topo.name.data) ]
+    ~taken "name"
+    (List.map
+       (fun (inst, (p : Ast.spec_param)) ->
+         ( Fmt.str "parameter '%s.%s'" inst.name p.name.data,
+           p.name,
+           param_binding (names inst.name p) ))
+       bound)
+
+let errors tu topo = param_clashes topo (resolve tu topo)
+
 (* A function that starts the next module declaration, after an empty line
    before the first one. *)
 let module_breaker ppf =
@@ -1043,10 +1085,12 @@ let pp_topology_body ppf r =
     r
   in
   let module_break = module_breaker ppf in
-  pp_external_param_terms ppf inst_annots non_rt;
+  let bound = bound_params inst_annots non_rt in
+  let names = param_names bound in
+  pp_external_param_terms ppf ~names bound;
   pp_module_aliases ppf all_conns module_break non_rt;
   pp_functor_applications ppf all_conns module_break non_rt;
-  pp_param_cmdliner_terms ppf inst_annots non_rt;
+  pp_param_cmdliner_terms ppf ~names bound;
   let partitioned = partition_instances_by_group non_rt groups all_conns in
   let exports = cross_group_exports partitioned all_conns in
   let _, any_needs_lwt =
@@ -1058,8 +1102,8 @@ let pp_topology_body ppf r =
   if any_needs_lwt then pf ppf "@,@,open Lwt.Syntax";
   List.fold_left2
     (fun prev_group (gname, insts) group_exports ->
-      pp_group_function ppf ~type_env ~prev_group gname insts all_conns sorted
-        inst_annots group_exports;
+      pp_group_function ppf ~type_env ~names ~prev_group gname insts all_conns
+        sorted inst_annots group_exports;
       if group_exports = [] then None else Some (gname, group_exports))
     None partitioned exports
   |> ignore
@@ -1077,11 +1121,14 @@ let pp_topology_module_types tu ppf topo =
 
 let pp_topology tu ppf (topo : Ast.def_topology) =
   let r = resolve tu topo in
-  if r.non_rt = [] then ()
-  else (
-    pf ppf "@[<v>(* Generated by ofpp to-ml from topology %s *)" topo.name.data;
-    pp_topology_body ppf r;
-    pf ppf "@]@.")
+  match param_clashes topo r with
+  | d :: _ -> Fmt.invalid_arg "%a" Check.pp_diagnostic d
+  | [] when r.non_rt = [] -> ()
+  | [] ->
+      pf ppf "@[<v>(* Generated by ofpp to-ml from topology %s *)"
+        topo.name.data;
+      pp_topology_body ppf r;
+      pf ppf "@]@."
 
 (* The OCaml type of an interface port value of FPP port type [port_def]:
    [t -> params -> return], or [t -> unit] when the port type is unknown. *)

@@ -47,22 +47,6 @@ type sm = {
   has_ctx : bool;
 }
 
-(* The name of each of [qs], by its qualified name: its own name, or its path
-   where another of [qs] has a name that is spelt the same in OCaml. *)
-let name_parts qs =
-  let own q = snd (Ast.split_name q) in
-  let key q = snake_of_camel (own q) in
-  let count = Hashtbl.create 16 in
-  List.iter
-    (fun q ->
-      let k = key q in
-      Hashtbl.replace count k
-        (1 + Option.value ~default:0 (Hashtbl.find_opt count k)))
-    qs;
-  fun q ->
-    if Hashtbl.find count (key q) > 1 then String.split_on_char '.' q
-    else [ own q ]
-
 let leaf_ctor sm q =
   String.concat "_" (List.map constructor_name (sm.leaf_parts q))
 
@@ -113,42 +97,9 @@ let type_defs members =
       | _ -> None)
     members
 
-(* An OCaml spelling of a state, a choice or a type of a state machine: what it
-   is, where it is defined, and its spelling. *)
-type spelling = string * Ast.ident Ast.node * string
-
-let error ~sm (id : Ast.ident Ast.node) fmt =
-  Fmt.kstr
-    (fun msg ->
-      {
-        Check.severity = `Error;
-        loc = id.loc;
-        scope = [ (`State_machine, sm) ];
-        msg;
-      })
-    fmt
-
-(* The second of each two [spellings] that are the same, or that are one of
-   [taken]. *)
-let clashes ~sm ?(taken = []) kind (spellings : spelling list) =
-  let seen = Hashtbl.create 16 in
-  List.iter (fun n -> Hashtbl.replace seen n None) taken;
-  List.filter_map
-    (fun (what, id, n) ->
-      match Hashtbl.find_opt seen n with
-      | Some (Some first) ->
-          Some
-            (error ~sm id "%s and %s have the same OCaml %s %s" first what kind
-               n)
-      | Some None ->
-          Some
-            (error ~sm id
-               "%s has the OCaml %s %s, which the generated module defines" what
-               kind n)
-      | None ->
-          Hashtbl.replace seen n (Some what);
-          None)
-    spellings
+(* The errors and the clashes in the state machine [sm]. *)
+let error ~sm = error ~scope:[ (`State_machine, sm) ]
+let clashes ~sm = clashes ~scope:[ (`State_machine, sm) ]
 
 let not_constructor ~sm ((what, id, n) : spelling) =
   match n.[0] with

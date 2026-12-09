@@ -122,32 +122,45 @@ let sm_errors tu ~sm_name ~topologies =
     | [] -> List.concat_map Fpp.Gen_ml.errors sms
     | errors -> errors
 
+(* The errors that keep [run] from generating OCaml: those of {!sm_errors},
+   then those that keep the generator from binding the parameters of the
+   topologies that it generates. *)
+let errors tu ~sm_name ~topologies =
+  sm_errors tu ~sm_name ~topologies
+  @ List.concat_map
+      (Fpp.Gen_ml.topology_errors tu)
+      (Common.topologies ~names:topologies tu)
+
 let run ~output ~sm_name ~target ~topologies files =
   match Common.parse_files files with
   | None -> 1
   | Some tu -> (
       let tu = Fpp.expand tu in
-      match sm_errors tu ~sm_name ~topologies with
+      match errors tu ~sm_name ~topologies with
       | _ :: _ as errors ->
           List.iter
             (fun d ->
               Fmt.epr "%a %a@." Common.pp_err () Fpp.Check.pp_diagnostic d)
             errors;
           1
-      | [] ->
+      | [] -> (
           let output =
             if topologies <> [] && output = None then Some "main.ml" else output
           in
-          let text =
+          match
             Fmt.str "[@@@@@@ocamlformat \"disable\"]@.%t" (fun ppf ->
                 gen_ml_for_tu ppf tu ~sm_name ~target ~topologies)
-          in
-          Common.write_output output text;
-          (match output with
-          | Some path when topologies <> [] ->
-              Common.write_file (mli_path_of path) (mli_text tu topologies)
-          | _ -> ());
-          0)
+          with
+          | exception Invalid_argument msg ->
+              Fmt.epr "%a %s@." Common.pp_err () msg;
+              1
+          | text ->
+              Common.write_output output text;
+              (match output with
+              | Some path when topologies <> [] ->
+                  Common.write_file (mli_path_of path) (mli_text tu topologies)
+              | _ -> ());
+              0))
 
 let topologies_t =
   let parse s =

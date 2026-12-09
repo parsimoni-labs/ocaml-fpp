@@ -24,3 +24,33 @@ val sanitize_ident : string -> string
 (** [sanitize_ident name] is the snake-case form of [name], prefixed with [_]
     when it starts with a digit and suffixed with [_] when it is an OCaml
     keyword. *)
+
+(** {1:spellings Spellings} *)
+
+val name_parts : string list -> string -> string list
+(** [name_parts qs q] is the OCaml name of [q], one of the qualified names [qs],
+    as a list of parts: [[n]] for its own name [n], or the parts of [q] when
+    another of [qs] has an own name that is spelt the same in OCaml. *)
+
+type spelling = string * Ast.ident Ast.node * string
+(** The type for OCaml spellings: what is spelt, where it is defined, and its
+    spelling. *)
+
+val error :
+  scope:Check.scope ->
+  Ast.ident Ast.node ->
+  ('a, Format.formatter, unit, Check.diagnostic) format4 ->
+  'a
+(** [error ~scope id fmt] is the error in [scope] at [id] whose message [fmt]
+    formats. *)
+
+val clashes :
+  scope:Check.scope ->
+  ?taken:string list ->
+  string ->
+  spelling list ->
+  Check.diagnostic list
+(** [clashes ~scope ~taken kind spellings] is an error in [scope] for each of
+    [spellings] that is spelt as one before it, or as one of [taken] (default
+    [[]]), which the generated code defines. [kind] says what the spellings are,
+    e.g. ["type name"]. *)

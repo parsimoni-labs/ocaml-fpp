@@ -47,9 +47,23 @@ val pp : Ast.def_state_machine Fmt.t
 
 (** {1:topologies Topologies} *)
 
+val topology_errors :
+  Ast.translation_unit -> Ast.def_topology -> Check.diagnostic list
+(** [topology_errors tu topo] is why {!pp_topology} cannot generate OCaml for
+    [topo], which FPP accepts: each parameter bound to the same name as one
+    before it, or as an instance or a group binding of [topo]. A parameter is
+    bound to its own name in snake case, or to the names of its instance and its
+    own, joined by [_], where another parameter of [topo] has a name that is
+    spelt the same in OCaml. *)
+
 val pp_topology : Ast.translation_unit -> Ast.def_topology Fmt.t
 (** [pp_topology tu] formats a topology of [tu] as OCaml code. It formats
-    nothing when {!topology_has_output} is [false]. *)
+    nothing when {!topology_has_output} is [false]. The topology must have no
+    errors in {!topology_errors}.
+
+    @raise Invalid_argument
+      on a topology that has errors in {!topology_errors}, and when OCaml cannot
+      write the value of an override [instance i(p = v)] in the type of [p]. *)
 
 val topology_has_output : Ast.translation_unit -> Ast.def_topology -> bool
 (** [topology_has_output tu topo] is [true] iff an instance of [topo] resolves
