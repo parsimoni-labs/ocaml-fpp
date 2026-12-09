@@ -1,10 +1,7 @@
 open Gen_ml_names
 
 (* The error at [loc] whose message [fmt] formats. *)
-let err loc fmt =
-  Fmt.kstr
-    (fun msg -> Error { Check.severity = `Error; loc; scope = []; msg })
-    fmt
+let err loc fmt = error ~scope:[] loc fmt
 
 (* The value [v] of the first pre-annotation [@ ocaml.key v] of [pre]. *)
 let annotation key (pre : string list) =
@@ -249,6 +246,9 @@ let roles ~type_env (d : Topology.instance_def) =
   in
   (List.map (fun ((p, g) as port) -> (p, g, role port)) ports, method_, sync)
 
+(* The module type of an instance whose component imports the interface
+   [P]: its own, [X = P], when it has operations, or else [P]. *)
+type import = Own of string | Interface of string
 type dep = { target : string; functor_only : bool }
 (* A dependency of an instance on the instance of full name [target]. *)
 
@@ -268,6 +268,7 @@ type inst = {
   operations : (string * string) list;
       (** Its operations: those of the interfaces that its component imports,
           then its own. *)
+  import : import option;
   dependency_ports : (string * bool) list;
       (** Its dependency ports, with whether they are only of the functor. *)
   runtime_ports : (Ast.ident Ast.node * bool) list;
@@ -312,6 +313,10 @@ let instance ~type_env ~parts ~overrides full def =
         | _ -> None)
       roles
   in
+  let operations =
+    operations (fun p -> p.import <> None)
+    @ operations (fun p -> p.import = None)
+  in
   {
     name = String.concat "_" parts;
     full;
@@ -329,9 +334,11 @@ let instance ~type_env ~parts ~overrides full def =
              | Constructor { env; formals } -> Some (env, formals)
              | _ -> None)
            roles);
-    operations =
-      operations (fun p -> p.import <> None)
-      @ operations (fun p -> p.import = None);
+    operations;
+    import =
+      Option.map
+        (fun p -> if operations <> [] then Own p else Interface p)
+        (import_sig_path def);
     runtime_ports =
       List.filter_map
         (fun (_, (g : Ast.port_instance_general), role) ->
@@ -356,14 +363,8 @@ let instance ~type_env ~parts ~overrides full def =
 let runtime_errors (i : inst) targets =
   List.map
     (fun target ->
-      {
-        Check.severity = `Error;
-        loc = i.def.inst.name.loc;
-        scope = [];
-        msg =
-          Fmt.str "instance '%s' depends on the Runtime instance '%s'" i.full
-            target;
-      })
+      err i.def.inst.name.loc
+        "instance '%s' depends on the Runtime instance '%s'" i.full target)
     (first_of ~key:Fun.id targets)
 
 (* [i] with its dependencies and the arguments that [Runtime] instances give
@@ -798,10 +799,10 @@ let definition instances (i : inst) =
       Apply (home ^ "." ^ name, List.map (fun (t : inst) -> t.module_) ts)
 
 let signature (i : inst) definition =
-  match (definition, import_sig_path i.def) with
+  match (definition, i.import) with
   | Given, _ -> Undeclared
-  | _, Some _ when i.operations <> [] -> Named
-  | _, Some sp -> Path sp
+  | _, Some (Own _) -> Named
+  | _, Some (Interface p) -> Path p
   | Alias p, None -> Alias_of p
   | _, None ->
       Sig
@@ -821,8 +822,9 @@ let override_arg ~type_env env tn (e : Ast.expr Ast.node) =
   match override_code ~type_env env tn e with
   | Some code -> Ok code
   | None ->
-      err e.loc "OCaml cannot write the value %a in the type %a" Print.pp_expr
-        e.data Print.pp_type_name tn
+      Error
+        (err e.loc "OCaml cannot write the value %a in the type %a"
+           Print.pp_expr e.data Print.pp_type_name tn)
 
 (* The arguments of the parameters of [i] that have one, each with whether it
    is positional. *)
@@ -911,14 +913,7 @@ let unknown_overrides (i : inst) =
   List.filter_map
     (fun ((id : Ast.ident Ast.node), _) ->
       if List.mem id.data known then None
-      else
-        Some
-          {
-            Check.severity = `Error;
-            loc = id.loc;
-            scope = [];
-            msg = Fmt.str "instance '%s' has no parameter %s" i.full id.data;
-          })
+      else Some (err id.loc "instance '%s' has no parameter %s" i.full id.data))
     i.overrides
 
 let plan ~type_env ~names instances (i : inst) =
@@ -1007,26 +1002,18 @@ let full_names (t : Topology.t) conns =
       conns
 
 (* The instances of the topology [t], whose connections are [conns], with the
-   OCaml types [type_env] and the OCaml name [parts] of the full name of each
-   instance, if it generates code: those whose component is not [Runtime], in
+   OCaml types [type_env], the OCaml name [parts] of the full name of each
+   instance and the definition [def] of each instance whose component is
+   defined, if it generates code: those whose component is not [Runtime], in
    dependency order, with its construction connections by graph; and the
-   instances of [t] whose component is not defined, then those that depend on
-   a Runtime instance. *)
-let instances ~ctx ~type_env ~parts ((t : Topology.t), conns) =
-  let instances, undefined =
-    List.partition_map
+   instances of [t] that depend on a Runtime instance. *)
+let instances ~def ~type_env ~parts ((t : Topology.t), conns) =
+  let instances =
+    List.filter_map
       (fun (full, (ci : Ast.spec_comp_instance)) ->
-        match Topology.instance_def ctx full with
-        | Ok def ->
-            Left (instance ~type_env ~parts ~overrides:ci.params full def)
-        | Error e ->
-            Right
-              {
-                Check.severity = `Error;
-                loc = ci.instance.loc;
-                scope = [];
-                msg = Fmt.str "instance '%s': %s" full e;
-              })
+        Option.map
+          (instance ~type_env ~parts ~overrides:ci.params full)
+          (def full))
       (Topology.instance_names t.members)
   in
   let construction = construction_groups conns in
@@ -1039,7 +1026,7 @@ let instances ~ctx ~type_env ~parts ((t : Topology.t), conns) =
      with
     | [] -> None
     | non_rt -> Some (t, non_rt, construction)),
-    undefined @ List.concat runtime_errors )
+    List.concat runtime_errors )
 
 (* The root module of the OCaml path [p]. *)
 let root p =
@@ -1061,16 +1048,10 @@ let hidden path instances =
         let error =
           Option.map
             (fun ((j : inst), _) ->
-              {
-                Check.severity = `Error;
-                loc = i.def.inst.name.loc;
-                scope = [];
-                msg =
-                  Fmt.str
-                    "instance '%s' has the component %s, in the module %s that \
-                     the module of instance '%s' hides"
-                    i.full i.def.comp_name (root i.def.comp_name) j.full;
-              })
+              err i.def.inst.name.loc
+                "instance '%s' has the component %s, in the module %s that the \
+                 module of instance '%s' hides"
+                i.full i.def.comp_name (root i.def.comp_name) j.full)
             hider
         in
         Option.to_list error @ go ((i, pi) :: before) rest
@@ -1091,9 +1072,7 @@ let hidden_modules plans =
     @ List.filter (fun (_, p) -> defined p && not (alias p)) plans
   in
   let declared = List.filter (fun (_, p) -> p.signature <> Undeclared) plans in
-  first_of
-    ~key:(fun (d : Check.diagnostic) -> d.msg)
-    (hidden code_path code @ hidden sig_path declared)
+  hidden code_path code @ hidden sig_path declared
 
 (* The plan of the topology [t] of instances [non_rt], with the OCaml names
    [names] of the values that the generated code binds, and the overrides that
@@ -1125,9 +1104,9 @@ let module_types instances =
   first_of ~key:fst
     (List.filter_map
        (fun (i : inst) ->
-         match import_sig_path i.def with
-         | Some sig_path when i.operations <> [] -> Some (i.module_, sig_path)
-         | _ -> None)
+         match i.import with
+         | Some (Own p) -> Some (i.module_, p)
+         | Some (Interface _) | None -> None)
        instances)
 
 (* The instances of [topologies] whose variables are spelt as one before
@@ -1172,13 +1151,22 @@ let v tu defs =
       (first_of ~key:Fun.id
          (List.concat_map (fun (t, conns) -> full_names t conns) expanded))
   in
+  let defs, undefined =
+    List.partition_map
+      (fun (full, (ci : Ast.spec_comp_instance)) ->
+        match Topology.instance_def ctx full with
+        | Ok def -> Left (full, def)
+        | Error e -> Right (err ci.instance.loc "instance '%s': %s" full e))
+      (first_of ~key:fst
+         (List.concat_map
+            (fun ((t : Topology.t), _) -> Topology.instance_names t.members)
+            expanded))
+  in
+  let def full = List.assoc_opt full defs in
   let built, wiring =
-    List.split (List.map (instances ~ctx ~type_env ~parts) expanded)
+    List.split (List.map (instances ~def ~type_env ~parts) expanded)
   in
   let built = List.filter_map Fun.id built in
-  let wiring =
-    first_of ~key:(fun (d : Check.diagnostic) -> d.msg) (List.concat wiring)
-  in
   let bound =
     first_of
       ~key:(fun b -> (b.inst.full, b.id.data))
@@ -1188,12 +1176,14 @@ let v tu defs =
   let topologies = List.map (topology ~type_env ~names) built in
   let plans = List.map fst topologies in
   let instances = List.concat_map (fun (_, non_rt, _) -> non_rt) built in
+  (* An instance of several topologies, or a module that hides one in the code
+     and in the interface, has the same error each time. *)
   match
-    wiring
-    @ clashes_of ~names instances bound plans
-    @ first_of
-        ~key:(fun (d : Check.diagnostic) -> (d.loc, d.msg))
-        (List.concat_map snd topologies)
+    first_of
+      ~key:(fun (d : Check.diagnostic) -> (d.loc, d.msg))
+      (undefined @ List.concat wiring
+      @ clashes_of ~names instances bound plans
+      @ List.concat_map snd topologies)
   with
   | _ :: _ as errors -> Error errors
   | [] ->
