@@ -171,10 +171,12 @@ let formals env (params : Ast.formal_param_list) =
           [ { fpp_name = name; type_ = fp.type_; labeled = not positional } ])
     params
 
-(* The role of a port of a component:
+(* The role of a port of a component, its own or one that it imports from an
+   interface:
 
    - the constructor port, its first sync or async input port of its own, with
-     the formals of its port type, defined in [env];
+     the formals of its port type, defined in [env]: the input ports of an
+     interface are those of its module type;
    - an output port of a component that is not [Runtime], a dependency, only
      of the functor when its name starts with [_];
    - an output port of a [Runtime] component, an argument that its
@@ -225,7 +227,6 @@ let roles ~type_env (d : Topology.instance_def) =
         match Option.bind g.port (port_def p.env) with
         | Some (env, pd) -> Constructor { env; formals = formals env pd.params }
         | None -> Constructor { env = p.env; formals = [] })
-    | _ when p.import <> None && g.kind = Output -> Marker
     | _, Output when runtime ->
         Runtime_arg { optional = has_annotation "optional" p.pre }
     | _, Output ->
