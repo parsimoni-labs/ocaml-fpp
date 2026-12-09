@@ -35,8 +35,8 @@ let pp_warnings ppf (warnings : Fpp.Check.diagnostic list) =
   | [ w ] -> Fmt.pf ppf "%a %a@." Common.pp_warn () Fpp.Check.pp_diagnostic w
   | _ -> pp_warnings_table ppf warnings
 
-(* Errors and warnings of [diags], after printing the warnings on stdout and
-   the errors on stderr. *)
+(* The errors of [diags], after printing the warnings on stdout and the errors
+   on stderr. *)
 let report diags =
   let with_severity s =
     List.filter (fun (d : Fpp.Check.diagnostic) -> d.severity = s) diags
@@ -47,84 +47,62 @@ let report diags =
   List.iter
     (fun d -> Fmt.epr "%a %a@." Common.pp_err () Fpp.Check.pp_diagnostic d)
     errors;
-  (errors, warnings)
+  errors
 
-(* --- One file --- *)
+(* --- Summary --- *)
 
-type file_result = {
-  file : string;
-  status : [ `Ok | `Fail ];
-  components : int;
-  state_machines : int;
-  topologies : int;
-}
+(* The file given on the command line that [loc] is in or is included from. *)
+let rec given_file (loc : Fpp.Ast.loc) =
+  match loc.included_at with Some at -> given_file at | None -> loc.file
 
-let failed file =
-  { file; status = `Fail; components = 0; state_machines = 0; topologies = 0 }
+let plural n one many = if n = 1 then one else many
 
-let check_file config file =
-  match Common.parse_files [ file ] with
-  | None -> failed file
-  | Some tu ->
-      let errors, _warnings = report (Fpp.Check.run config tu) in
-      if errors <> [] then failed file
-      else
-        {
-          file;
-          status = `Ok;
-          components = List.length (Fpp.components tu);
-          state_machines = List.length (Fpp.state_machines tu);
-          topologies = List.length (Fpp.topologies tu);
-        }
+(* The definitions of [tu], as [-v] prints them. *)
+let pp_counts ppf tu =
+  let count ppf (n, one, many) = Fmt.pf ppf "%d %s" n (plural n one many) in
+  Fmt.pf ppf " (%a, %a, %a)" count
+    (List.length (Fpp.components tu), "component", "components")
+    count
+    (List.length (Fpp.state_machines tu), "state machine", "state machines")
+    count
+    (List.length (Fpp.topologies tu), "topology", "topologies")
 
-let pp_file_result ~verbose r =
-  if r.status = `Fail then ()
-  else if verbose then
-    Fmt.pr "%a %s (%d component%s, %d state machine%s, %d topolog%s)@."
-      Common.pp_ok () r.file r.components
-      (if r.components <> 1 then "s" else "")
-      r.state_machines
-      (if r.state_machines <> 1 then "s" else "")
-      r.topologies
-      (if r.topologies <> 1 then "ies" else "y")
-  else Fmt.pr "%a %s@." Common.pp_ok () r.file
+(* The files and, with several, their number; [-v] adds the definitions of
+   [tu] to the last line. *)
+let pp_passed ~verbose files ppf tu =
+  let counts ppf () = if verbose then pp_counts ppf tu in
+  match files with
+  | [ file ] -> Fmt.pf ppf "%a %s%a@." Common.pp_ok () file counts ()
+  | _ ->
+      List.iter (fun file -> Fmt.pf ppf "%a %s@." Common.pp_ok () file) files;
+      Fmt.pf ppf "@.%a %d files ok%a@." Common.pp_ok () (List.length files)
+        counts ()
 
-(* --- Several files, merged --- *)
+(* The number of [files] that the errors at [locs] are in, out of all. *)
+let pp_failed files ppf locs =
+  let failed = List.sort_uniq String.compare (List.map given_file locs) in
+  let n = List.length files in
+  Fmt.pf ppf "@.%a %d/%d %s failed@." Common.pp_err () (List.length failed) n
+    (plural n "file" "files")
 
-let check_merged config files =
-  match Common.parse_files files with
-  | None -> 1
-  | Some tu ->
-      let errors, _ = report (Fpp.Check.run config tu) in
-      if errors <> [] then (
-        let file_set =
-          List.fold_left
-            (fun acc (d : Fpp.Check.diagnostic) ->
-              if List.mem d.loc.file acc then acc else d.loc.file :: acc)
-            [] errors
-          |> List.rev
-        in
-        Fmt.pr "@.%a %d/%d file%s failed@." Common.pp_err ()
-          (List.length file_set) (List.length files)
-          (if List.length files <> 1 then "s" else "");
-        1)
-      else (
-        List.iter (fun file -> Fmt.pr "%a %s@." Common.pp_ok () file) files;
-        if List.length files > 1 then
-          Fmt.pr "@.%a %d files ok@." Common.pp_ok () (List.length files);
-        0)
-
+(* [files] checked as one unit: their errors and the summary of the check. *)
 let run ~verbose ~warning_spec ~error_spec files =
   let config = Fpp.Check.config ~warning_spec ~error_spec in
-  match files with
-  | [ _ ] ->
-      let results = List.map (check_file config) files in
-      List.iter (pp_file_result ~verbose) results;
-      if List.exists (fun r -> r.status = `Fail) results then (
-        Fmt.pr "@.%a 1/1 file failed@." Common.pp_err ();
-        1)
-      else 0
-  | _ -> check_merged config files
+  let failed locs =
+    Fmt.pr "%a" (pp_failed files) locs;
+    1
+  in
+  match Fpp.parse_files files with
+  | Error errors ->
+      Common.print_parse_errors errors;
+      failed (List.map (fun (e : Fpp.error) -> e.loc) errors)
+  | Ok tu -> (
+      match report (Fpp.Check.run config tu) with
+      | [] ->
+          Fmt.pr "%a" (pp_passed ~verbose files) tu;
+          0
+      | errors ->
+          failed (List.map (fun (d : Fpp.Check.diagnostic) -> d.loc) errors))
 
 (* --- Arguments --- *)
 
@@ -133,8 +111,8 @@ let verbose_t =
     value & flag
     & info [ "v"; "verbose" ]
         ~doc:
-          "With one $(b,FILE), print the number of components, state machines \
-           and topologies it defines.")
+          "Print the number of components, state machines and topologies that \
+           the files define.")
 
 let spec_conv =
   let parse s =

@@ -60,11 +60,14 @@ let topology_name_t =
     & info [ "topology" ] ~docv:"NAME"
         ~doc:"Only output the topology named $(docv).")
 
+let print_parse_errors errors =
+  List.iter (fun e -> Fmt.epr "%a %a@." pp_err () Fpp.pp_error e) errors
+
 let parse_files files =
   match Fpp.parse_files files with
   | Ok tu -> Some tu
   | Error errors ->
-      List.iter (fun e -> Fmt.epr "%a %a@." pp_err () Fpp.pp_error e) errors;
+      print_parse_errors errors;
       None
 
 (* The members of [xs] whose [name_of] is in [names], or all with no names. *)
