@@ -255,6 +255,7 @@ type async_kind = Topology.async_kind =
 type async_input = Topology.async_input = {
   kind : async_kind;
   name : string;
+  loc : Ast.loc;
   port : string option;
   size : int option;
   priority : int option;

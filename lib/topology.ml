@@ -1002,6 +1002,7 @@ type async_kind = Port | Command | Internal | State_machine
 type async_input = {
   kind : async_kind;
   name : string;
+  loc : Ast.loc;
   port : string option;
   size : int option;
   priority : int option;
@@ -1023,13 +1024,22 @@ let queue_full = function
 
 let async_inputs env (comp : Ast.def_component) =
   let priority p = Option.bind p (eval_int env) in
-  let input ?port ?(size = Some 1) kind name p q =
-    { kind; name; port; size; priority = priority p; queue_full = queue_full q }
-  in
   let cmd_port = special_port comp Ast.Command_recv in
   List.filter_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let (n : Ast.component_member Ast.node) = Ast.unannotate ann in
+      let input ?port ?(size = Some 1) kind name p q =
+        {
+          kind;
+          name;
+          loc = n.loc;
+          port;
+          size;
+          priority = priority p;
+          queue_full = queue_full q;
+        }
+      in
+      match n.data with
       | Ast.Spec_port_instance p when (general p).kind = Async_input ->
           let g = general p in
           let size = Check_tu_env.port_size env g in

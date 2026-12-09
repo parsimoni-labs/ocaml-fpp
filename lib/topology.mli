@@ -191,6 +191,7 @@ type async_kind =
 type async_input = {
   kind : async_kind;
   name : string;  (** The port, command or state machine instance. *)
+  loc : Ast.loc;  (** Its specifier, among the members of the component. *)
   port : string option;
       (** The input port its messages arrive on: {!field-name} for a port, the
           command receive port for a command, [None] for the others, which the
