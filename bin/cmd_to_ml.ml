@@ -1,7 +1,5 @@
 open Cmdliner
 
-let topology_name (t : Fpp.Ast.def_topology) = t.name.data
-
 (* [pp ppf x], inside the module [name] that [opening] opens when [wrap]. *)
 let pp_module ~wrap ~opening name pp ppf x =
   if wrap then
@@ -9,10 +7,10 @@ let pp_module ~wrap ~opening name pp ppf x =
   pp ppf x;
   if wrap then Fmt.pf ppf "end@]@."
 
-let pp_topology tu ~wrap ppf t =
-  pp_module ~wrap ~opening:"= struct" (topology_name t)
-    (Fpp.Gen_ml.pp_topology tu)
-    ppf t
+let pp_topology ~wrap ppf t =
+  pp_module ~wrap ~opening:"= struct"
+    (Fpp.Gen_ml.topology_name t)
+    Fpp.Gen_ml.pp_topology ppf t
 
 let mli_path_of ml_path =
   if Filename.check_suffix ml_path ".ml" then
@@ -27,53 +25,63 @@ let trim_trailing_newlines s =
   done;
   String.sub s 0 (!i + 1) ^ "\n"
 
-(* The topologies of [tu] called one of [names], whether each is in a module
-   named after it, and those that generate code. *)
-let selected tu names =
-  let topos = Common.topologies ~names tu in
-  (List.length topos > 1, List.filter (Fpp.Gen_ml.topology_has_output tu) topos)
+(* What [run] generates from [tu]: the state machines and the topologies
+   that its options select, whether each is in a module named after it, and
+   the selected topologies that generate code. *)
+type selected = {
+  sms : Fpp.Ast.def_state_machine list;
+  wrap : bool;
+  topos : Fpp.Gen_ml.topology list;
+}
 
-let gen_ml_topologies ppf tu ~target names =
-  let wrap, topos = selected tu names in
-  List.iter (Fpp.Gen_ml.pp_topology_module_types tu ppf) topos;
-  List.iter (pp_topology tu ~wrap ppf) topos;
+let selected tu ~sm_name ~topologies =
+  let sms =
+    if topologies <> [] then []
+    else Common.state_machines ~names:(Option.to_list sm_name) tu
+  in
+  let defs = Common.topologies ~names:topologies tu in
+  {
+    sms;
+    wrap = List.length sms + List.length defs > 1;
+    topos = Fpp.Gen_ml.topologies tu defs;
+  }
+
+let gen_ml_topologies ppf ~target { wrap; topos; _ } =
+  List.iter (Fpp.Gen_ml.pp_topology_module_types ppf) topos;
+  List.iter (pp_topology ~wrap ppf) topos;
   let entry_names =
     List.concat_map
       (fun t ->
         let prefix =
-          if wrap then Fpp.Gen_ml.module_name (topology_name t) ^ "." else ""
+          if wrap then Fpp.Gen_ml.module_name (Fpp.Gen_ml.topology_name t) ^ "."
+          else ""
         in
         List.map
           (fun (var, mod_name) -> (prefix ^ var, prefix ^ mod_name))
-          (Fpp.Gen_ml.topology_active_instance_names tu t))
+          (Fpp.Gen_ml.topology_active_instance_names t))
       topos
   in
-  let topo_name = String.concat "+" (List.map topology_name topos) in
+  let topo_name = String.concat "+" (List.map Fpp.Gen_ml.topology_name topos) in
   Fpp.Gen_ml.pp_entry_point ppf ~target ~topo_name entry_names
 
-let gen_mli_topologies ppf tu names =
-  let wrap, topos = selected tu names in
+let gen_mli_topologies ppf { wrap; topos; _ } =
   List.iter
     (fun t ->
-      pp_module ~wrap ~opening:": sig" (topology_name t)
-        (Fpp.Gen_ml.pp_topology_mli tu)
-        ppf t)
+      pp_module ~wrap ~opening:": sig"
+        (Fpp.Gen_ml.topology_name t)
+        Fpp.Gen_ml.pp_topology_mli ppf t)
     topos
 
-let gen_ml_all ppf tu ~sm_name =
-  let sms = Common.state_machines ~names:(Option.to_list sm_name) tu in
-  let topos = Fpp.topologies tu in
-  let wrap = List.length sms + List.length topos > 1 in
+let gen_ml_all ppf { sms; wrap; topos } =
   List.iter
     (fun (sm : Fpp.Ast.def_state_machine) ->
       pp_module ~wrap ~opening:"= struct" sm.name.data Fpp.Gen_ml.pp ppf sm)
     sms;
-  List.iter (pp_topology tu ~wrap ppf)
-    (List.filter (Fpp.Gen_ml.topology_has_output tu) topos)
+  List.iter (pp_topology ~wrap ppf) topos
 
-let gen_ml_for_tu ppf tu ~sm_name ~target ~topologies =
-  if topologies <> [] then gen_ml_topologies ppf tu ~target topologies
-  else gen_ml_all ppf tu ~sm_name
+let gen_ml_for_tu ppf ~target ~topologies sel =
+  if topologies <> [] then gen_ml_topologies ppf ~target sel
+  else gen_ml_all ppf sel
 
 (* The doc comment of an interface whose topologies declare nothing. *)
 let empty_mli_doc = function
@@ -100,43 +108,38 @@ let ocamlformat_disabled_after_doc text =
       ^ String.sub text (i + 1) (String.length text - i - 1)
   | _ -> off ^ text
 
-let mli_text tu topologies =
-  let text = Fmt.str "%t" (fun ppf -> gen_mli_topologies ppf tu topologies) in
+let mli_text sel topologies =
+  let text = Fmt.str "%t" (fun ppf -> gen_mli_topologies ppf sel) in
   let text = if text = "" then empty_mli_doc topologies else text in
   trim_trailing_newlines (ocamlformat_disabled_after_doc text)
 
-(* The errors that ofpp check reports in the state machines that [run]
-   generates, which the generator requires to have none, then those that keep
-   the generator from spelling their states, choices and types in OCaml. *)
-let sm_errors tu ~sm_name ~topologies =
-  if topologies <> [] then []
-  else
-    let config =
-      Fpp.Check.config ~warning_spec:[ Fpp.Check.Disable_all ] ~error_spec:[]
-    in
-    let sms = Common.state_machines ~names:(Option.to_list sm_name) tu in
-    match
-      Fpp.Check.state_machines config tu
-        (List.map (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data) sms)
-    with
-    | [] -> List.concat_map Fpp.Gen_ml.errors sms
-    | errors -> errors
+(* The errors that ofpp check reports in the state machines of [sel], which
+   the generator requires to have none, then those that keep the generator from
+   spelling their states, choices and types in OCaml. *)
+let sm_errors tu sel =
+  let config =
+    Fpp.Check.config ~warning_spec:[ Fpp.Check.Disable_all ] ~error_spec:[]
+  in
+  match
+    Fpp.Check.state_machines config tu
+      (List.map (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data) sel.sms)
+  with
+  | [] -> List.concat_map Fpp.Gen_ml.errors sel.sms
+  | errors -> errors
 
 (* The errors that keep [run] from generating OCaml: those of {!sm_errors},
    then those that keep the generator from binding the parameters of the
-   topologies that it generates. *)
-let errors tu ~sm_name ~topologies =
-  sm_errors tu ~sm_name ~topologies
-  @ List.concat_map
-      (Fpp.Gen_ml.topology_errors tu)
-      (Common.topologies ~names:topologies tu)
+   topologies of [sel]. *)
+let errors tu sel =
+  sm_errors tu sel @ List.concat_map Fpp.Gen_ml.topology_errors sel.topos
 
 let run ~output ~sm_name ~target ~topologies files =
   match Common.parse_files files with
   | None -> 1
   | Some tu -> (
       let tu = Fpp.expand tu in
-      match errors tu ~sm_name ~topologies with
+      let sel = selected tu ~sm_name ~topologies in
+      match errors tu sel with
       | _ :: _ as errors ->
           List.iter
             (fun d ->
@@ -149,7 +152,7 @@ let run ~output ~sm_name ~target ~topologies files =
           in
           match
             Fmt.str "[@@@@@@ocamlformat \"disable\"]@.%t" (fun ppf ->
-                gen_ml_for_tu ppf tu ~sm_name ~target ~topologies)
+                gen_ml_for_tu ppf ~target ~topologies sel)
           with
           | exception Invalid_argument msg ->
               Fmt.epr "%a %s@." Common.pp_err () msg;
@@ -158,7 +161,7 @@ let run ~output ~sm_name ~target ~topologies files =
               Common.write_output output text;
               (match output with
               | Some path when topologies <> [] ->
-                  Common.write_file (mli_path_of path) (mli_text tu topologies)
+                  Common.write_file (mli_path_of path) (mli_text sel topologies)
               | _ -> ());
               0))
 

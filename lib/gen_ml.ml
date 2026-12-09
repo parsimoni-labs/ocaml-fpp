@@ -34,9 +34,13 @@ let os_module_of_target = function
 
 let errors = Gen_ml_sm.errors
 let pp = Gen_ml_sm.pp
+
+type topology = Gen_ml_topology.topology
+
+let topologies = Gen_ml_topology.topologies
+let topology_name = Gen_ml_topology.name
 let topology_errors = Gen_ml_topology.errors
 let pp_topology = Gen_ml_topology.pp_topology
-let topology_has_output = Gen_ml_topology.topology_has_output
 
 let topology_active_instance_names =
   Gen_ml_topology.topology_active_instance_names
