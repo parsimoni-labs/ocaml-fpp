@@ -196,6 +196,9 @@ let parse_file ?includes filename =
         { lexbuf.Lexing.lex_curr_p with Lexing.pos_fname = filename };
       parse_lexbuf ?includes lexbuf)
 
+let merge tus =
+  { Ast.tu_members = List.concat_map (fun tu -> tu.Ast.tu_members) tus }
+
 let unannotate_node (_, node, _) = node.Ast.data
 
 (* The values that [f] finds in [members] and in their modules. *)

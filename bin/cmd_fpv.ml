@@ -3,8 +3,8 @@ open Cmdliner
 let run ~output ~topo_name files =
   match Common.parse_files files with
   | None -> 1
-  | Some per_file ->
-      let merged = Common.model per_file in
+  | Some tu ->
+      let merged = Fpp.expand tu in
       let topos = Common.topologies ~names:(Option.to_list topo_name) merged in
       if not (Common.one_output ~select:"--topology" output (List.length topos))
       then 1

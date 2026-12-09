@@ -47,7 +47,9 @@ let test_locate_once () =
    of the definition, or of the expansion that the definition is in. *)
 let test_locate_file () =
   let errors files =
-    let tu = merge (List.map (fun (filename, s) -> parse ~filename s) files) in
+    let tu =
+      Fpp.merge (List.map (fun (filename, s) -> parse ~filename s) files)
+    in
     with_severity `Error (Fpp.Check.run Fpp.Check.default tu)
   in
   let check name n files =

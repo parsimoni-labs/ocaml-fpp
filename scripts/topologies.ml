@@ -5,15 +5,8 @@
 
 let () =
   let files = List.tl (Array.to_list Sys.argv) in
-  let tus = List.map (Fpp.parse_file ~includes:true) files in
   let tu =
-    Fpp.expand
-      {
-        tu_members =
-          List.concat_map
-            (fun (tu : Fpp.Ast.translation_unit) -> tu.tu_members)
-            tus;
-      }
+    Fpp.expand (Fpp.merge (List.map (Fpp.parse_file ~includes:true) files))
   in
   List.iter
     (fun (t : Fpp.Ast.def_topology) -> print_endline t.name.data)

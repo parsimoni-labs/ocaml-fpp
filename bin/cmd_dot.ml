@@ -34,17 +34,14 @@ let run ~output ~sm_name ~topo_name files =
   else
     match Common.parse_files files with
     | None -> 1
-    | Some per_file ->
-        let merged = Common.model per_file in
+    | Some tu ->
+        let merged = Fpp.expand tu in
         let sms =
           if topo_name <> None then []
           else
-            List.concat_map
-              (fun (_, tu) ->
-                List.map
-                  (fun sm ppf -> Fpp.Dot.pp ppf sm)
-                  (Common.state_machines ~names:(Option.to_list sm_name) tu))
-              per_file
+            List.map
+              (fun sm ppf -> Fpp.Dot.pp ppf sm)
+              (Common.state_machines ~names:(Option.to_list sm_name) tu)
         in
         let topos =
           if sm_name <> None then []

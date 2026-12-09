@@ -4,10 +4,6 @@ val parse : ?filename:string -> string -> Fpp.Ast.translation_unit
 (** [parse ~filename s] is the translation unit [s] parses to, with locations in
     [filename] (defaults to ["<string>"]). Fails the test on a parse error. *)
 
-val merge : Fpp.Ast.translation_unit list -> Fpp.Ast.translation_unit
-(** [merge tus] is the translation unit holding the members of [tus], in order,
-    as [ofpp] reads several files. *)
-
 val render :
   (Fpp.Ast.translation_unit -> 'a Fmt.t) ->
   (Fpp.Ast.translation_unit -> 'a list) ->
