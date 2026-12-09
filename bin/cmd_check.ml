@@ -138,20 +138,20 @@ let verbose_t =
 
 let spec_conv =
   let parse s =
-    match Fpp.Check.parse_spec s with
-    | Ok ds -> Ok ds
-    | Error msg -> Error (`Msg msg)
+    Result.map_error (fun msg -> `Msg msg) (Fpp.Check.parse_spec s)
   in
-  let pp ppf ds =
-    let pp_directive ppf = function
-      | Fpp.Check.Enable a -> Fmt.pf ppf "+%s" (Fpp.Check.string_of_analysis a)
-      | Fpp.Check.Disable a -> Fmt.pf ppf "-%s" (Fpp.Check.string_of_analysis a)
-      | Fpp.Check.Enable_all -> Fmt.string ppf "+all"
-      | Fpp.Check.Disable_all -> Fmt.string ppf "-all"
-    in
-    Fmt.(list ~sep:comma pp_directive) ppf ds
+  Arg.conv (parse, Fpp.Check.pp_spec)
+
+(* Each analysis by its name and its abbreviation, as "a, b and c". *)
+let analyses_doc =
+  let doc a =
+    Fmt.str "$(b,%s) ($(b,%s))"
+      (Fpp.Check.string_of_analysis a)
+      (Fpp.Check.abbreviation a)
   in
-  Arg.conv (parse, pp)
+  match List.rev_map doc Fpp.Check.all_analyses with
+  | [] -> ""
+  | last :: rest -> String.concat ", " (List.rev rest) ^ " and " ^ last
 
 let warning_spec_t =
   let doc =
@@ -159,10 +159,7 @@ let warning_spec_t =
      analyses, each prefixed with $(b,-) to disable it or with $(b,+), or \
      nothing, to enable it; $(b,all) or $(b,A) names every analysis. A $(docv) \
      that starts with $(b,-) must be attached to the option, as in \
-     $(b,-w-cov). The analyses are $(b,coverage) ($(b,cov)), $(b,liveness) \
-     ($(b,liv)), $(b,unused) ($(b,unu)), $(b,shadowing) ($(b,sha)), \
-     $(b,deadlock) ($(b,dea)), $(b,unconnected) ($(b,unc)) and $(b,sync_cycle) \
-     ($(b,syn))."
+     $(b,-w-cov). The analyses are " ^ analyses_doc ^ "."
   in
   let open Arg in
   value & opt_all spec_conv [] & info [ "w"; "warning" ] ~doc ~docv:"SPEC"

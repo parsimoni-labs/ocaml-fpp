@@ -39,6 +39,10 @@ val all_analyses : analysis list
 val string_of_analysis : analysis -> string
 (** [string_of_analysis a] is the full name of [a]. *)
 
+val abbreviation : analysis -> string
+(** [abbreviation a] is the first three letters of the full name of [a], which
+    name it too. *)
+
 (** {1:levels Levels} *)
 
 (** The type for levels of analyses. *)
@@ -62,6 +66,10 @@ val parse_spec : string -> (directive list, string) result
     prefixed with [+] to enable it or [-] to disable it; a bare name enables.
     This is [Error msg] on an unknown name. Examples: ["A"], ["-cov,-liv"],
     ["+coverage,-unused"], ["-all,+deadlock"]. *)
+
+val pp_spec : directive list Fmt.t
+(** [pp_spec] formats directives as a spec that {!parse_spec} reads, each
+    analysis by its full name. *)
 
 (** {1:config Configuration} *)
 

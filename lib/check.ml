@@ -19,15 +19,12 @@ let string_of_analysis = function
   | Unconnected -> "unconnected"
   | Sync_cycle -> "sync_cycle"
 
-let analysis_of_string = function
-  | "coverage" | "cov" -> Some Coverage
-  | "liveness" | "liv" -> Some Liveness
-  | "unused" | "unu" -> Some Unused
-  | "shadowing" | "sha" -> Some Shadowing
-  | "deadlock" | "dea" -> Some Deadlock
-  | "unconnected" | "unc" -> Some Unconnected
-  | "sync_cycle" | "syn" -> Some Sync_cycle
-  | _ -> None
+let abbreviation a = String.sub (string_of_analysis a) 0 3
+
+let analysis_of_string s =
+  List.find_opt
+    (fun a -> s = string_of_analysis a || s = abbreviation a)
+    all_analyses
 
 let err_unknown_analysis name = Fmt.error "unknown analysis '%s'" name
 
@@ -43,24 +40,18 @@ let parse_one s =
   let s = String.trim s in
   if s = "" then Ok []
   else
-    let sign, name =
-      if String.length s > 0 && s.[0] = '+' then
-        (`Enable, String.sub s 1 (String.length s - 1))
-      else if String.length s > 0 && s.[0] = '-' then
-        (`Disable, String.sub s 1 (String.length s - 1))
-      else (`Enable, s)
+    let enable, name =
+      match s.[0] with
+      | '+' -> (true, String.sub s 1 (String.length s - 1))
+      | '-' -> (false, String.sub s 1 (String.length s - 1))
+      | _ -> (true, s)
     in
     let name = String.trim name in
     if name = "all" || name = "A" then
-      match sign with
-      | `Enable -> Ok [ Enable_all ]
-      | `Disable -> Ok [ Disable_all ]
+      Ok [ (if enable then Enable_all else Disable_all) ]
     else
       match analysis_of_string name with
-      | Some a -> (
-          match sign with
-          | `Enable -> Ok [ Enable a ]
-          | `Disable -> Ok [ Disable a ])
+      | Some a -> Ok [ (if enable then Enable a else Disable a) ]
       | None -> err_unknown_analysis name
 
 let parse_spec s =
@@ -74,91 +65,52 @@ let parse_spec s =
   in
   go [] parts
 
-type config = {
-  coverage : level;
-  liveness : level;
-  unused : level;
-  shadowing : level;
-  deadlock : level;
-  unconnected : level;
-  sync_cycle : level;
-}
+let pp_directive ppf = function
+  | Enable a -> Fmt.pf ppf "+%s" (string_of_analysis a)
+  | Disable a -> Fmt.pf ppf "-%s" (string_of_analysis a)
+  | Enable_all -> Fmt.string ppf "+all"
+  | Disable_all -> Fmt.string ppf "-all"
 
-let default =
-  {
-    coverage = Warning;
-    liveness = Warning;
-    unused = Warning;
-    shadowing = Warning;
-    deadlock = Warning;
-    unconnected = Warning;
-    sync_cycle = Warning;
-  }
+let pp_spec = Fmt.(list ~sep:(any ",") pp_directive)
 
-let set_level config analysis level =
-  match analysis with
-  | Coverage -> { config with coverage = level }
-  | Liveness -> { config with liveness = level }
-  | Unused -> { config with unused = level }
-  | Shadowing -> { config with shadowing = level }
-  | Deadlock -> { config with deadlock = level }
-  | Unconnected -> { config with unconnected = level }
-  | Sync_cycle -> { config with sync_cycle = level }
+type config = (analysis * level) list
 
-let level_of config = function
-  | Coverage -> config.coverage
-  | Liveness -> config.liveness
-  | Unused -> config.unused
-  | Shadowing -> config.shadowing
-  | Deadlock -> config.deadlock
-  | Unconnected -> config.unconnected
-  | Sync_cycle -> config.sync_cycle
+let default = List.map (fun a -> (a, Warning)) all_analyses
+let level_of config a = List.assoc a config
 
-let apply_warning_spec config directives =
+(* [config] with [step ~enable] applied to the level of each analysis that a
+   directive of [directives] names. *)
+let apply step config directives =
   List.fold_left
-    (fun c d ->
-      match d with
-      | Enable a ->
-          let cur = level_of c a in
-          if cur = Off then set_level c a Warning else c
-      | Disable a -> set_level c a Off
-      | Enable_all ->
-          List.fold_left
-            (fun c a ->
-              let cur = level_of c a in
-              if cur = Off then set_level c a Warning else c)
-            c all_analyses
-      | Disable_all ->
-          List.fold_left (fun c a -> set_level c a Off) c all_analyses)
+    (fun config d ->
+      let enable, analyses =
+        match d with
+        | Enable a -> (true, [ a ])
+        | Disable a -> (false, [ a ])
+        | Enable_all -> (true, all_analyses)
+        | Disable_all -> (false, all_analyses)
+      in
+      List.map
+        (fun (a, level) ->
+          (a, if List.mem a analyses then step ~enable level else level))
+        config)
     config directives
 
-let apply_error_spec config directives =
-  List.fold_left
-    (fun c d ->
-      match d with
-      | Enable a ->
-          let cur = level_of c a in
-          if cur <> Off then set_level c a Error else c
-      | Disable a ->
-          let cur = level_of c a in
-          if cur = Error then set_level c a Warning else c
-      | Enable_all ->
-          List.fold_left
-            (fun c a ->
-              let cur = level_of c a in
-              if cur <> Off then set_level c a Error else c)
-            c all_analyses
-      | Disable_all ->
-          List.fold_left
-            (fun c a ->
-              let cur = level_of c a in
-              if cur = Error then set_level c a Warning else c)
-            c all_analyses)
-    config directives
+let warning_step ~enable level =
+  match (enable, level) with
+  | true, Off -> Warning
+  | true, level -> level
+  | false, _ -> Off
+
+let error_step ~enable level =
+  match (enable, level) with
+  | _, Off -> Off
+  | true, _ -> Error
+  | false, Error -> Warning
+  | false, level -> level
 
 let config ~warning_spec ~error_spec =
-  let c = apply_warning_spec default warning_spec in
-  apply_error_spec c error_spec
+  apply error_step (apply warning_step default warning_spec) error_spec
 
 type scope = Check_env.scope
 
@@ -268,7 +220,9 @@ let run config (tu : Ast.translation_unit) =
     Check_implied.run ~scope:[] tu_env ~type_args tu.Ast.tu_members
   in
   let tu_diags =
-    Check_tu.run ~unconnected:config.unconnected ~sync_cycle:config.sync_cycle
+    Check_tu.run
+      ~unconnected:(level_of config Unconnected)
+      ~sync_cycle:(level_of config Sync_cycle)
       tu_env tu.Ast.tu_members
   in
   let sm_diags = state_machine_bodies config tu_env tu in
