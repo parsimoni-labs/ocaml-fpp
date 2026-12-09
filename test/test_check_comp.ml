@@ -69,15 +69,21 @@ let test_async_command_in_passive () =
 
 (* {1 Command spec checks} *)
 
+(* An opcode of -1.5 is -1 to fpp-check, which rejects it. *)
 let test_command_negative_opcode () =
-  expect_error ~substr:"non-negative"
-    {|
+  let component opcode =
+    Fmt.str
+      {|
     port P
     active component C {
       async input port p: P
-      async command c opcode -1
+      async command c opcode %s
     }
   |}
+      opcode
+  in
+  expect_error ~substr:"non-negative" (component "-1");
+  expect_error ~substr:"non-negative" (component "-1.5")
 
 (* {1 Event spec checks} *)
 
@@ -113,7 +119,8 @@ let test_event_format_types () =
         Alcotest.failf "undefined type checked against a format: %s" d.msg)
     errs
 
-(* A throttle count is in [1, 2^31), and a throttle period converts to
+(* A throttle count is in [1, 2^31), a floating-point count truncated toward
+   zero as fpp-check converts it, and a throttle period converts to
    [{ seconds: U32, useconds: U32 }] with fewer than 10^6 microseconds. *)
 let test_event_throttle_ranges () =
   let event throttle =
@@ -122,6 +129,10 @@ let test_event_throttle_ranges () =
       throttle
   in
   expect_error ~substr:"throttle count" (event "throttle 0x80000000");
+  expect_error ~substr:"throttle count must be positive" (event "throttle 0.5");
+  expect_error ~substr:"throttle count must be positive" (event "throttle -0.5");
+  expect_error ~substr:"throttle count must be non-negative"
+    (event "throttle -1.5");
   expect_error ~substr:"cannot convert"
     (event "throttle 10 every { seconds = 1, minutes = 10 }");
   expect_error ~substr:"useconds"
