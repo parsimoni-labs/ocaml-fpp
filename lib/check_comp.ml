@@ -1,14 +1,6 @@
 open Check_env
 open Check_tu_env
 
-let has_special_port kind (comp : Ast.def_component) =
-  List.exists
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_port_instance (Special s) -> s.kind = kind
-      | _ -> false)
-    comp.members
-
 let has_commands (comp : Ast.def_component) =
   List.exists
     (fun ann ->
@@ -136,7 +128,7 @@ let check_required_ports ~scope ~loc (comp : Ast.def_component) =
       else
         List.filter_map
           (fun kind ->
-            if has_special_port kind comp then None
+            if Option.is_some (Topology.special_port comp kind) then None
             else
               Some
                 (error ~scope loc
@@ -156,7 +148,7 @@ let comp_errors ~scope ~loc fmt =
 let check_product_ports ~scope ~loc (comp : Ast.def_component) =
   let err fmt = comp_errors ~scope ~loc fmt in
   let name = comp.name.data in
-  let has kind = has_special_port kind comp in
+  let has kind = Option.is_some (Topology.special_port comp kind) in
   let dp = has_containers comp || has_records comp in
   (if dp && not (has Product_get || has Product_request) then
      err "component '%s' has data products but no product get or request port"
@@ -742,7 +734,7 @@ let check_import_constraints ~scope tu_env (comp : Ast.def_component) =
   @ check_import_port_conflicts ~scope tu_env comp
   @ check_duplicate_interface_imports ~scope comp
 
-let check_single_port_match ~scope ~loc port_names port_sizes
+let check_single_port_match ~scope ~loc ~general ~size
     (pm : Ast.spec_port_matching) =
   let p1 = pm.port1 in
   let p2 = pm.port2 in
@@ -754,29 +746,18 @@ let check_single_port_match ~scope ~loc port_names port_sizes
       ]
     else []
   in
-  let undef1 =
-    if not (Hashtbl.mem port_names p1.data) then
+  let undefined (p : Ast.ident Ast.node) =
+    if general p.data then []
+    else
       [
-        error ~scope p1.loc
-          (Fmt.str "port matching: '%s' is not a port instance" p1.data);
+        error ~scope p.loc
+          (Fmt.str "port matching: '%s' is not a port instance" p.data);
       ]
-    else []
-  in
-  let undef2 =
-    if not (Hashtbl.mem port_names p2.data) then
-      [
-        error ~scope p2.loc
-          (Fmt.str "port matching: '%s' is not a port instance" p2.data);
-      ]
-    else []
   in
   let size_mismatch =
-    if Hashtbl.mem port_names p1.data && Hashtbl.mem port_names p2.data then
-      match
-        ( Hashtbl.find_opt port_sizes p1.data,
-          Hashtbl.find_opt port_sizes p2.data )
-      with
-      | Some (Some s1), Some (Some s2) when s1 <> s2 ->
+    if general p1.data && general p2.data then
+      match (size p1.data, size p2.data) with
+      | Some s1, Some s2 when s1 <> s2 ->
           [
             error ~scope loc
               (Fmt.str "port matching: '%s' has size %d but '%s' has size %d"
@@ -785,25 +766,22 @@ let check_single_port_match ~scope ~loc port_names port_sizes
       | _ -> []
     else []
   in
-  same @ undef1 @ undef2 @ size_mismatch
+  same @ undefined p1 @ undefined p2 @ size_mismatch
 
+(* Only general ports are matched. *)
 let check_port_matching ~scope tu_env (comp : Ast.def_component) =
-  let port_names = Hashtbl.create 8 in
-  let port_sizes = Hashtbl.create 8 in
-  List.iter
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_port_instance (General g) ->
-          Hashtbl.replace port_names g.name.data g.name.loc;
-          Hashtbl.replace port_sizes g.name.data (port_size tu_env g)
-      | _ -> ())
-    comp.members;
+  let general name =
+    match Topology.port comp name with
+    | Some { data = General _; _ } -> true
+    | Some { data = Special _; _ } | None -> false
+  in
+  let size = Topology.port_size tu_env comp in
   List.concat_map
     (fun ann ->
       let n = Ast.unannotate ann in
       match n.Ast.data with
       | Ast.Spec_port_matching pm ->
-          check_single_port_match ~scope ~loc:n.loc port_names port_sizes pm
+          check_single_port_match ~scope ~loc:n.loc ~general ~size pm
       | _ -> [])
     comp.members
 

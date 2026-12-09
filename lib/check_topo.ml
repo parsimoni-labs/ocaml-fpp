@@ -493,19 +493,18 @@ let check_output_counts ~scope (x : Topology.t) connections =
     connections;
   Hashtbl.fold
     (fun (inst, port) count acc ->
-      match resolve_instance_comp x inst with
-      | Some comp -> (
-          match
-            (Topology.port_size x.env comp port, Topology.port comp port)
-          with
-          | Some sz, Some p when count > sz ->
-              errorf ~scope p.loc
-                "too many connections on output port %s.%s (%d connections, \
-                 port size %d)"
-                inst port count sz
-              :: acc
-          | _ -> acc)
-      | None -> acc)
+      match
+        ( Topology.instance_port_size x (inst, port),
+          Option.bind (resolve_instance_comp x inst) (fun comp ->
+              Topology.port comp port) )
+      with
+      | Some sz, Some p when count > sz ->
+          errorf ~scope p.loc
+            "too many connections on output port %s.%s (%d connections, port \
+             size %d)"
+            inst port count sz
+          :: acc
+      | _ -> acc)
     counts []
 
 let all_connections members =
@@ -540,15 +539,10 @@ let check_direct_connections ~scope (x : Topology.t) members =
                 in
                 let to_inst = Ast.string_of_qual_ident to_pid.component.data in
                 let from_size =
-                  match resolve_instance_comp x from_inst with
-                  | Some comp ->
-                      Topology.port_size x.env comp from_pid.port.data
-                  | None -> None
+                  Topology.instance_port_size x (from_inst, from_pid.port.data)
                 in
                 let to_size =
-                  match resolve_instance_comp x to_inst with
-                  | Some comp -> Topology.port_size x.env comp to_pid.port.data
-                  | None -> None
+                  Topology.instance_port_size x (to_inst, to_pid.port.data)
                 in
                 let idx_diags =
                   (match conn.from_index with
