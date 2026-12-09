@@ -86,6 +86,7 @@ let kind s =
   | System_def _ -> System
 
 let full_name s = String.concat "." s.name
+let unqualified_name s = List.nth s.name (List.length s.name - 1)
 
 (* As in fpp-check, a module is in every name group but the system one. *)
 let groups : def -> group list = function

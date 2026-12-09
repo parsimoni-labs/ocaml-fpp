@@ -87,6 +87,10 @@ val kind : symbol -> symbol_kind
 val full_name : symbol -> string
 (** [full_name s] is the qualified name of [s], with dots. *)
 
+val unqualified_name : symbol -> string
+(** [unqualified_name s] is the last identifier of the qualified name of [s],
+    the name of its definition. *)
+
 val groups : def -> group list
 (** [groups d] is the name groups that [d] is in, as fpp-check puts it: a module
     is in all but [`System]. *)

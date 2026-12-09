@@ -102,7 +102,8 @@ let test_id_range_largest_id () =
 (* {1 Topology duplicate detection} *)
 
 (* As fpp-check, an instance or a topology that a topology names twice, with
-   [instance] or [import], is one error, at the second. *)
+   [instance] or [import], is one error, at the second, that names it by its
+   unqualified name. *)
 let test_duplicate_topology_members () =
   let check name ~dup members =
     let src =
@@ -130,7 +131,7 @@ topology B {
            Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
          (errors src))
   in
-  check "instances" ~dup:"M.a" ("instance M.a", "instance M.a");
+  check "instances" ~dup:"a" ("instance M.a", "instance M.a");
   check "topologies" ~dup:"A" ("instance A", "instance A");
   check "imports" ~dup:"A" ("import A", "import A");
   check "import and instance" ~dup:"A" ("import A", "instance A")
