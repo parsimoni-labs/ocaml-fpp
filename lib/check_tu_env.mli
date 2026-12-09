@@ -334,16 +334,31 @@ val enum_rep : Ast.def_enum -> Ast.type_name
 (** [enum_rep e] is the representation type of [e]: [I32] when it gives none, as
     the FPP specification says. *)
 
+type next_id
+(** The type for the identifier of a member of a sequence that gives none: the
+    one after that of the member before it, from [0], as the FPP spec gives the
+    default identifier of an event, a packet or another dictionary member, and
+    the value of an enumerated constant without an expression. *)
+
+val first_id : next_id
+(** [first_id] is the {!next_id} of the first member of a sequence: [0]. *)
+
+val identifier : next_id -> int option option -> int option * next_id
+(** [identifier next given] is the identifier of a member of a sequence that
+    gives [given] and comes where the identifier is [next] if it gives none, and
+    the {!next_id} of the member after it. It is the value that it gives, [None]
+    when this has no value, or the one of [next]; that after it is [None] when
+    it has none. *)
+
 val enum_values :
   scope:Check_env.scope ->
   tu_env ->
   Ast.def_enum ->
   (Ast.def_enum_constant * int option) Seq.t
 (** [enum_values ~scope env e] is each constant of [e], defined in [env], in its
-    order, with its value: the value of its expression, or the value of the
-    constant before it plus one, from [0]. A value is [None] when it is not
-    known, and so is the implied value after it. Each value is computed when the
-    sequence reaches it. *)
+    order, with its value: the {!identifier} that its expression gives. A value
+    is [None] when it is not known. Each value is computed when the sequence
+    reaches it. *)
 
 val check_numeric :
   scope:Check_env.scope ->
@@ -372,7 +387,18 @@ val eval_id :
   string ->
   int option * Check_env.diagnostic list
 (** [eval_id ~scope env e what] is {!eval_numeric}, with {!check_nonnegative} of
-    its value. *)
+    its value. The value is [None] when there is a diagnostic. *)
+
+val eval_identifier :
+  scope:Check_env.scope ->
+  tu_env ->
+  next_id ->
+  Ast.expr Ast.node option ->
+  string ->
+  (int option * next_id) * Check_env.diagnostic list
+(** [eval_identifier ~scope env next e what] is the {!identifier} of a member
+    that gives the identifier [e], the [what], with {!eval_id} of [e], and its
+    diagnostics. *)
 
 val check_numeric_expr :
   scope:Check_env.scope ->

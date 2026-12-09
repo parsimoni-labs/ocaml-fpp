@@ -610,22 +610,19 @@ let check_packet_dup_names ~scope members =
          (pkt.name.data, loc, Fmt.str "duplicate packet name '%s'" pkt.name.data))
        (packets members))
 
-(* A packet without an identifier has the one after that of the packet before
-   it, from 0. *)
+(* The identifier of each packet is the {!eval_identifier} of its
+   sequence. *)
 let check_packet_ids ~scope tu_env members =
   let _, ids =
     List.fold_left_map
       (fun next (loc, (pkt : Ast.tlm_packet)) ->
-        match pkt.id with
-        | None ->
-            let msg = Fmt.str "duplicate implicit packet ID %d" next in
-            (next + 1, ([], Some (next, loc, msg)))
-        | Some e -> (
-            match eval_id ~scope tu_env e "packet ID" with
-            | Some n, d ->
-                (n + 1, (d, Some (n, loc, Fmt.str "duplicate packet ID %d" n)))
-            | None, d -> (next, (d, None))))
-      0 (packets members)
+        let (id, next), diags =
+          eval_identifier ~scope tu_env next pkt.id "packet ID"
+        in
+        let implicit = if pkt.id = None then "implicit " else "" in
+        let dup n = (n, loc, Fmt.str "duplicate %spacket ID %d" implicit n) in
+        (next, (diags, Option.map dup id)))
+      first_id (packets members)
   in
   List.concat_map fst ids
   @ duplicates ~scope ~previous:"occurrence" (List.filter_map snd ids)
@@ -635,8 +632,8 @@ let check_packet_groups ~scope tu_env members =
     (fun (_, (pkt : Ast.tlm_packet)) ->
       let g = pkt.group in
       match eval_id ~scope tu_env g "packet group level" with
-      | Some n, d when n >= 0 -> d @ check_int32 ~scope g n
-      | _, d -> d)
+      | Some n, _ -> check_int32 ~scope g n
+      | None, d -> d)
     (packets members)
 
 let check_packet_channels ~scope (x : Topology.t) topo_instances members =
@@ -971,7 +968,6 @@ let run ~scope ~unconnected ~sync_cycle ctx members =
     match n.data with
     | Ast.Def_component_instance i ->
         let base, errors = eval_id ~scope env i.base_id "base ID" in
-        let base = if errors = [] then base else None in
         [
           ( (i, base, instance_max_id env i),
             check_component_instance ~scope ~loc:n.loc ~base:errors env i );

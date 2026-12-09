@@ -232,8 +232,8 @@ let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
       (match t.every with
       | Some e -> add_all (check_throttle_period ~scope tu_env e)
       | None -> ());
-      match (count, d) with
-      | Some n, [] -> (
+      match count with
+      | Some n -> (
           match check_int32 ~scope t.count n with
           | _ :: _ as range -> add_all range
           | [] when n = 0 ->
@@ -390,22 +390,15 @@ let string_of_sequence = function
   | Records -> "record ID"
 
 (* Each of [members] with its identifiers, if it is a dictionary specifier,
-   and their diagnostics, in [env]: an identifier that it gives is evaluated
-   once, and has no value when it has an error; another is the next of its
-   sequence, from [0]. *)
+   and their diagnostics, in [env]: each is the {!eval_identifier} of its
+   sequence, evaluated once. *)
 let member_ids ~scope env members =
   let next = Hashtbl.create 8 in
   let take ?what seq e =
-    let id, diags =
-      match e with
-      | Some e -> (
-          let what = Option.value what ~default:(string_of_sequence seq) in
-          match eval_id ~scope env e what with
-          | id, [] -> (id, [])
-          | _, diags -> (None, diags))
-      | None -> (Option.value (Hashtbl.find_opt next seq) ~default:(Some 0), [])
-    in
-    Hashtbl.replace next seq (Option.map succ id);
+    let what = Option.value what ~default:(string_of_sequence seq) in
+    let next_id = Option.value (Hashtbl.find_opt next seq) ~default:first_id in
+    let (id, after), diags = eval_identifier ~scope env next_id e what in
+    Hashtbl.replace next seq after;
     (id, diags)
   in
   let one seq e =

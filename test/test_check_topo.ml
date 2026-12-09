@@ -1285,6 +1285,24 @@ let test_integer_values () =
   expect_error ~substr:"duplicate packet ID 1"
     (packets "packet P1 id 1 group 0 { }\n packet P2 id 1.5 group 0 { }")
 
+(* A packet ID with an error has no value, and nor has the implied ID of the
+   packet after it, as the identifiers of a component: fpp-check reports the
+   negative ID alone. *)
+let test_packet_id_after_error () =
+  Alcotest.(check (list string))
+    "errors"
+    [ "4:17: invalid integer value -1: value may not be negative" ]
+    (error_lines
+       {|deployment topology T {
+  telemetry packets P {
+    packet A id 0 group 0 { }
+    packet B id -1 group 0 { }
+    packet C group 0 { }
+    packet D id 1 group 0 { }
+  }
+}
+|})
+
 (* An unmatched connection goes from or to a matched port, at either end. *)
 let test_unmatched_either_end () =
   let src connections =
@@ -1497,6 +1515,8 @@ let suite =
       Alcotest.test_case "sync_cycle_connections" `Quick
         test_sync_cycle_connections;
       Alcotest.test_case "float_sizes" `Quick test_float_sizes;
+      Alcotest.test_case "packet_id_after_error" `Quick
+        test_packet_id_after_error;
       Alcotest.test_case "unmatched_either_end" `Quick test_unmatched_either_end;
       Alcotest.test_case "integer_values" `Quick test_integer_values;
     ] )
