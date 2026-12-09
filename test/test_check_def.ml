@@ -275,9 +275,15 @@ let test_enum_duplicate_value () =
   |}
 
 (* In the body of an enum, the name of one of its constants refers to it,
-   wherever it is defined and whatever the enclosing scopes define. *)
+   wherever it is defined, wherever it is in an expression and whatever the
+   enclosing scopes define. *)
 let test_enum_constant_scope () =
   expect_no_errors {| enum E { A = B + 1, B = 1 } |};
+  expect_no_errors
+    {|
+    type FwSizeStoreType = U16
+    enum E { A = 4, B = sizeof(string size A) }
+  |};
   expect_no_errors {| passive component C { enum E { A = B + 1, B = 1 } } |};
   expect_error ~substr:"same value" {| enum E { b = 2, c = b } |};
   expect_error ~substr:"same value"
