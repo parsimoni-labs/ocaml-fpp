@@ -119,21 +119,22 @@ val v :
   Ast.def_topology list ->
   (t, Check.diagnostic list) Stdlib.result
 (** [v tu defs] is the topologies [defs] of [tu], generated together, or why
-    they cannot be generated: each instance whose component is not defined,
-    then, among those that FPP accepts, each instance whose variable is spelt as
-    that of one before it, then each value that they bind to the same name as
-    one before it, or as an instance or a group binding of a topology, then each
-    override [instance i(p = v)] whose [p] is no parameter of the component of
-    [i] nor a formal of its constructor port, or that OCaml cannot write in the
-    type of [p], then each instance whose component is in a module that the
-    module of an instance before it hides. An instance is named after its own
-    name, or after its full name, its parts joined by [_], where another
-    instance has an own name that is spelt the same in OCaml. The values bound
-    are the terms of the parameters that are not optional and that no override
-    or init spec sets, and the arguments that Runtime instances give, once each.
-    A value is bound to its own name in snake case, or to the names of its
-    instance and its own, joined by [_], where another of them has a name that
-    is spelt the same in OCaml. *)
+    they cannot be generated: each instance whose component is not defined, then
+    each instance that depends on a Runtime instance, then, among those that FPP
+    accepts, each instance whose variable is spelt as that of one before it,
+    then each value that they bind to the same name as one before it, or as an
+    instance or a group binding of a topology, then each override
+    [instance i(p = v)] whose [p] is no parameter of the component of [i] nor a
+    formal of its constructor port, or that OCaml cannot write in the type of
+    [p], then each instance whose component is in a module that the module of an
+    instance before it hides. An instance is named after its own name, or after
+    its full name, its parts joined by [_], where another instance has an own
+    name that is spelt the same in OCaml. The values bound are the terms of the
+    parameters that are not optional and that no override or init spec sets, and
+    the arguments that Runtime instances give, once each. A value is bound to
+    its own name in snake case, or to the names of its instance and its own,
+    joined by [_], where another of them has a name that is spelt the same in
+    OCaml. *)
 
 val pp : t Fmt.t
 (** [pp] formats the structure of a plan, for tests and debugging.

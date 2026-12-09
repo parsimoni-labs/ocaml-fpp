@@ -482,6 +482,33 @@ let test_unknown_overrides () =
        (fun (d : Fpp.Check.diagnostic) -> d.msg)
        (match generated tu with Ok _ -> [] | Error ds -> ds))
 
+(* A connection from an instance to a Runtime instance, which generates no
+   code, is an error. *)
+let test_runtime_dependency () =
+  let tu =
+    parse
+      {|
+    port P
+    passive component Runtime { async input port connect: P }
+    passive component A {
+      async input port connect: P
+      output port cfg: P
+    }
+    instance runtime: Runtime base id 0xB00
+    instance a: A base id 0x100
+    topology T {
+      instance runtime
+      instance a
+      connections C { a.cfg -> runtime.connect }
+    } |}
+  in
+  Alcotest.(check (list string))
+    "runtime"
+    [ "instance 'a' depends on the Runtime instance 'runtime'" ]
+    (List.map
+       (fun (d : Fpp.Check.diagnostic) -> d.msg)
+       (match generated tu with Ok _ -> [] | Error ds -> ds))
+
 (* A pattern connects special ports, which are ports like the others: the
    instance that a time get port reaches is an argument of its functor and its
    constructor. *)
@@ -1472,6 +1499,7 @@ let suite =
       Alcotest.test_case "hidden_modules" `Quick test_hidden_modules;
       Alcotest.test_case "undefined_instances" `Quick test_undefined_instances;
       Alcotest.test_case "unknown_overrides" `Quick test_unknown_overrides;
+      Alcotest.test_case "runtime_dependency" `Quick test_runtime_dependency;
       Alcotest.test_case "pattern_connections" `Quick test_pattern_connections;
       Alcotest.test_case "passive_in_annotated" `Quick test_passive_in_annotated;
       (* Topology: bound leaf instances *)
