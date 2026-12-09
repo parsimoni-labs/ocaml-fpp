@@ -551,6 +551,22 @@ let test_includes () =
         [ ("y", ("b.fppi", 2)); ("x", ("a.fppi", 2)); ("z", ("m.fpp", 4)) ]
         names)
 
+(* An absolute path names its file wherever the including file is, as for
+   fpp-check. *)
+let test_include_absolute () =
+  Test_helpers.with_files
+    [ ("a.fppi", "constant x = 1\n") ]
+    (fun outer ->
+      Test_helpers.with_files
+        [ ("m.fpp", Fmt.str "include %S\n" (outer "a.fppi")) ]
+        (fun path ->
+          let tu = Test_helpers.parse_file ~includes:true (path "m.fpp") in
+          Alcotest.(check (list string))
+            "constants" [ "x" ]
+            (List.map
+               (fun (c : Fpp.Ast.def_constant) -> c.name.data)
+               (Fpp.constants tu))))
+
 let test_include_errors () =
   Test_helpers.with_files
     [ ("loop.fpp", "include \"loop.fpp\""); ("none.fpp", "include \"x\"") ]
@@ -717,6 +733,7 @@ let suite =
       Alcotest.test_case "reserved_words" `Quick test_reserved_words;
       Alcotest.test_case "templates" `Quick test_templates;
       Alcotest.test_case "includes" `Quick test_includes;
+      Alcotest.test_case "include_absolute" `Quick test_include_absolute;
       Alcotest.test_case "include_errors" `Quick test_include_errors;
     ]
     @ List.map
