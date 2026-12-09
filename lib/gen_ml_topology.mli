@@ -1,24 +1,123 @@
-(** Topology to OCaml code generation.
+(** The plan of the OCaml code of topologies.
 
-    [Gen_ml_topology] generates OCaml from the expansions of FPP topologies by
-    {!Topology}, and the matching [.mli]. A leaf instance becomes a module alias
-    and an instance with output connections a functor application. An unresolved
-    component parameter becomes a Cmdliner registration, and each connection
-    group a lazy binding. This module is internal to the [fpp] library;
-    {!Gen_ml} re-exports it. *)
+    [Gen_ml_topology] decides, from the expansions of FPP topologies by
+    {!Topology}, every module, call, binding and term of the OCaml code that
+    {!Gen_ml} prints: a leaf instance is a module alias, an instance with output
+    connections a functor application, an unresolved component parameter a
+    Cmdliner term, and each connection group a lazy binding. The plan names
+    everything by its OCaml spelling. This module is internal to the [fpp]
+    library. *)
 
-(** {1:topologies Topologies} *)
+(** {1:instances Instances} *)
 
-type t
+(** The type for the values of the constructor of an instance. *)
+type value =
+  | Unit  (** The constructor returns [unit], for [start]. *)
+  | T
+      (** The constructor returns a value of the abstract type of the module. *)
+
+(** The type for the definitions of the module of an instance. *)
+type definition =
+  | Given  (** The module is the component, which the code does not define. *)
+  | Alias of string  (** The module is an alias of the component path. *)
+  | Apply of string * string list
+      (** The module is the functor applied to the modules of its dependencies.
+      *)
+
+(** The type for the signatures of the module of an instance in an interface. *)
+type signature =
+  | Undeclared  (** The interface does not declare the module. *)
+  | Alias_of of string  (** The module is an alias of the path. *)
+  | Named  (** The module has the module type named after it. *)
+  | Path of string  (** The module has the module type of the path. *)
+  | Sig of { abstract_t : bool; vals : (string * string) list }
+      (** The module has an abstract type, if [abstract_t], and the values
+          [vals], each with its type. *)
+
+(** The type for the arguments of a call. *)
+type arg =
+  | Labelled of string * string  (** [~l:code] *)
+  | Optional of string * string  (** [?l:code] *)
+  | Positional of string  (** [code] *)
+
+type instance = {
+  full : string;  (** The full FPP name of the instance. *)
+  module_ : string;  (** The OCaml module of the instance. *)
+  var : string;  (** The OCaml variable of the value of the instance. *)
+  definition : definition;
+  signature : signature;
+  constructor : string;  (** The function of the module that makes the value. *)
+  sync : bool;  (** [true] iff the constructor returns its value directly. *)
+  value : value;
+  args : arg list;  (** The arguments of the constructor, never empty. *)
+}
+(** The type for the instances that generate code. *)
+
+(** {1:groups Groups} *)
+
+type step = { binder : string; instance : instance }
+(** The type for the bindings [let binder = call] of a group. *)
+
+(** The type for what a group binding returns. *)
+type result =
+  | Last of instance  (** The value of the call of its last instance. *)
+  | Tuple of instance list
+      (** The values of the instances that later groups take. *)
+
+(** The type for the bodies of a group binding. *)
+type body =
+  | Call  (** The call of its only instance. *)
+  | Chain of { import : (string * string list) option; steps : step list }
+      (** The values [vs] of the group [g] of [import = Some (g, vs)], then the
+          bindings [steps]. *)
+
+type group = { name : string; body : body; result : result }
+(** The type for the lazy bindings of the connection groups of a topology. *)
+
+type topology = {
+  name : string;  (** The FPP name of the topology. *)
+  instances : instance list;  (** In dependency order. *)
+  groups : group list;
+  let_syntax : bool;  (** [true] iff a group binds with [let*]. *)
+}
+(** The type for the topologies that generate code. *)
+
+(** {1:terms Terms} *)
+
+(** The type for the command-line specifications of a parameter. *)
+type arg_spec =
+  | Switch  (** A flag, [false] when absent. *)
+  | Default of { conv : string; default : string }
+      (** An option of the converter [conv] with the default [default]. *)
+  | Required of { conv : string }  (** An option of the converter [conv]. *)
+
+(** The type for the sources of the value of a term. *)
+type source =
+  | External of { home : string; key : string }
+      (** The term [home.key] of the module that implements the instance. *)
+  | Flag of { doc : string; flag : string; spec : arg_spec }
+      (** A term read from the command line under [flag]. *)
+
+type term = { binding : string; source : source }
+(** The type for the terms that the parameters of instances are bound to. *)
+
+(** {1:plan Plan} *)
+
+type t = {
+  module_types : (string * string) list;
+      (** The module type [X = P] of each instance [X] whose component has
+          interface ports and imports the interface [P], once each. *)
+  terms : term list;
+  topologies : topology list;
+      (** The topologies that generate code: those with an instance whose
+          component is not named [Runtime]. *)
+}
 (** The type for topologies generated together. *)
-
-type topology
-(** The type for topologies to generate OCaml from, expanded. *)
 
 val v :
   Ast.translation_unit ->
   Ast.def_topology list ->
-  (t, Check.diagnostic list) result
+  (t, Check.diagnostic list) Stdlib.result
 (** [v tu defs] is the topologies [defs] of [tu], generated together, or why
     they cannot be generated, which FPP accepts: each instance whose variable is
     spelt as that of one before it, then each value that they bind to the same
@@ -32,44 +131,6 @@ val v :
     case, or to the names of its instance and its own, joined by [_], where
     another of them has a name that is spelt the same in OCaml. *)
 
-val topologies : t -> topology list
-(** [topologies t] is the expansion of each topology of [t] that generates code:
-    one with an instance whose component is not named [Runtime]. *)
-
-val name : topology -> string
-(** [name t] is the name of [t], as defined. *)
-
-(** {1:gen Code generation} *)
-
-val pp_parameters : t Fmt.t
-(** [pp_parameters] formats the terms that the parameters of the topologies are
-    bound to, each registered once under its flag: its OCaml name in kebab case.
-    They must come before {!pp_topology}. *)
-
-val pp_topology : topology Fmt.t
-(** [pp_topology] formats a topology as OCaml code. *)
-
-val has_module_types : t -> bool
-(** [has_module_types t] is [true] iff a topology of [t] has an instance whose
-    component has interface ports and imports an interface. *)
-
-val pp_module_types : t Fmt.t
-(** [pp_module_types] formats [module type X = P] for each instance [X] of the
-    topologies whose component has interface ports and imports [P], once each,
-    after an empty line. They must come before {!pp_parameters}. *)
-
-val pp_mli_module_types : t Fmt.t
-(** [pp_mli_module_types] formats the module types of {!pp_module_types}, one
-    per line, for an interface. *)
-
-val pp_topology_mli : ?types:t -> topology Fmt.t
-(** [pp_topology_mli ~types] formats the interface of a topology: the module
-    types of [types], if any, a module declaration for each instance whose
-    component is not named [Runtime], and a [val] for each lazy group binding.
-*)
-
-(** {1:queries Queries} *)
-
-val topology_active_instance_names : topology -> (string * string) list
-(** [topology_active_instance_names t] is [(name, name)] for each lazy group
-    binding of [t], in emission order. *)
+val pp : t Fmt.t
+(** [pp] formats the structure of a plan, for tests and debugging.
+    {!Gen_ml.pp_ml} formats the code that it plans. *)

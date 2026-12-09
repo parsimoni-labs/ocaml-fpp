@@ -1,6 +1,5 @@
-(** Tests for {!Fpp.Gen_ml}: its targets and names. The state machines and
-    topologies it generates are tested by {!Test_gen_ml_sm} and
-    {!Test_gen_ml_topology}. *)
+(** Tests for {!Fpp.Gen_ml}: its targets. The state machines and topologies it
+    generates are tested by {!Test_gen_ml_sm} and {!Test_gen_ml_topology}. *)
 
 (* {1 Names} *)
 
@@ -28,16 +27,6 @@ let test_targets () =
     "unknown" None
     (Fpp.Gen_ml.target_of_string "solo5")
 
-let test_module_name () =
-  Alcotest.(check string)
-    "capitalised" "SysTop"
-    (Fpp.Gen_ml.module_name "sysTop")
-
 (* {1 Suite} *)
 
-let suite =
-  ( "gen_ml",
-    [
-      Alcotest.test_case "targets" `Quick test_targets;
-      Alcotest.test_case "module_name" `Quick test_module_name;
-    ] )
+let suite = ("gen_ml", [ Alcotest.test_case "targets" `Quick test_targets ])

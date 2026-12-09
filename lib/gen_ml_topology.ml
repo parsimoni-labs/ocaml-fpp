@@ -1,7 +1,5 @@
 open Gen_ml_names
 
-let pf = Fmt.pf
-
 (* The error at [loc] whose message [fmt] formats. *)
 let err loc fmt =
   Fmt.kstr
@@ -1058,196 +1056,174 @@ let v tu defs =
       in
       Ok { module_types = module_types instances; terms; topologies = plans }
 
-let topologies t = t.topologies
-let name (r : topology) = r.name
+(* {1:fmt Formatting} *)
 
-(* {1:printers Printers} *)
+let pp_value ppf = function
+  | Unit -> Fmt.string ppf "Unit"
+  | T -> Fmt.string ppf "T"
+
+let pp_definition ppf = function
+  | Given -> Fmt.string ppf "Given"
+  | Alias path -> Fmt.pf ppf "@[<2>Alias@ %a@]" Fmt.Dump.string path
+  | Apply (functor_, args) ->
+      Fmt.pf ppf "@[<2>Apply@ %a@]"
+        Fmt.Dump.(pair string (list string))
+        (functor_, args)
+
+let pp_signature ppf = function
+  | Undeclared -> Fmt.string ppf "Undeclared"
+  | Alias_of path -> Fmt.pf ppf "@[<2>Alias_of@ %a@]" Fmt.Dump.string path
+  | Named -> Fmt.string ppf "Named"
+  | Path path -> Fmt.pf ppf "@[<2>Path@ %a@]" Fmt.Dump.string path
+  | Sig { abstract_t; vals } ->
+      Fmt.pf ppf "@[<2>Sig@ %a@]"
+        Fmt.Dump.(
+          record
+            [
+              field "abstract_t" (Fun.const abstract_t) Fmt.bool;
+              field "vals" (Fun.const vals) (list (pair string string));
+            ])
+        ()
 
 let pp_arg ppf = function
-  | Labelled (l, c) -> pf ppf " ~%s:%s" l c
-  | Optional (l, c) -> pf ppf " ?%s:%s" l c
-  | Positional c -> pf ppf " %s" c
+  | Labelled (label, code) ->
+      Fmt.pf ppf "@[<2>Labelled@ %a@]"
+        Fmt.Dump.(pair string string)
+        (label, code)
+  | Optional (label, code) ->
+      Fmt.pf ppf "@[<2>Optional@ %a@]"
+        Fmt.Dump.(pair string string)
+        (label, code)
+  | Positional code -> Fmt.pf ppf "@[<2>Positional@ %a@]" Fmt.Dump.string code
 
-(* Emit the call of the constructor of [i]. *)
-let pp_call ppf (i : instance) =
-  pf ppf "%s.%s" i.module_ i.constructor;
-  List.iter (pp_arg ppf) i.args
+let pp_instance ppf
+    {
+      full;
+      module_;
+      var;
+      definition;
+      signature;
+      constructor;
+      sync;
+      value;
+      args;
+    } =
+  Fmt.Dump.(
+    record
+      [
+        field "full" (Fun.const full) string;
+        field "module_" (Fun.const module_) string;
+        field "var" (Fun.const var) string;
+        field "definition" (Fun.const definition) pp_definition;
+        field "signature" (Fun.const signature) pp_signature;
+        field "constructor" (Fun.const constructor) string;
+        field "sync" (Fun.const sync) Fmt.bool;
+        field "value" (Fun.const value) pp_value;
+        field "args" (Fun.const args) (list pp_arg);
+      ])
+    ppf ()
 
-(* Emit the call of [i] as a promise. *)
-let pp_promise ppf (i : instance) =
-  if i.sync then pf ppf "Lwt.return (";
-  pp_call ppf i;
-  if i.sync then pf ppf ")"
+let pp_step ppf { binder; instance } =
+  Fmt.Dump.(
+    record
+      [
+        field "binder" (Fun.const binder) string;
+        field "instance" (Fun.const instance) pp_instance;
+      ])
+    ppf ()
 
-(* Emit the result [r] of a group binding. *)
 let pp_result ppf = function
-  | Last i -> pp_promise ppf i
-  | Tuple is ->
-      pf ppf "Lwt.return (%s)"
-        (String.concat ", " (List.map (fun (i : instance) -> i.var) is))
+  | Last instance -> Fmt.pf ppf "@[<2>Last@ %a@]" pp_instance instance
+  | Tuple instances ->
+      Fmt.pf ppf "@[<2>Tuple@ %a@]" (Fmt.Dump.list pp_instance) instances
 
-(* Emit the lazy group binding [g]. Each group is a [lazy] value that
-   memoises its result, so forcing it multiple times is safe. *)
-let pp_group ppf (g : group) =
-  pf ppf "@,@,let %s = lazy (" g.name;
-  (match g.body with
-  | Call -> ()
+let pp_body ppf = function
+  | Call -> Fmt.string ppf "Call"
   | Chain { import; steps } ->
-      (match import with
-      | None -> ()
-      | Some (prev, [ v ]) -> pf ppf "@,  let* %s = Lazy.force %s in" v prev
-      | Some (prev, vs) ->
-          pf ppf "@,  let* (%s) = Lazy.force %s in" (String.concat ", " vs) prev);
-      List.iter
-        (fun { binder; instance = i } ->
-          pf ppf "@,  let%s %s = " (if i.sync then "" else "*") binder;
-          pp_call ppf i;
-          pf ppf " in")
-        steps;
-      pf ppf "@,  ");
-  pp_result ppf g.result;
-  pf ppf ")"
+      Fmt.pf ppf "@[<2>Chain@ %a@]"
+        Fmt.Dump.(
+          record
+            [
+              field "import" (Fun.const import)
+                (option (pair string (list string)));
+              field "steps" (Fun.const steps) (list pp_step);
+            ])
+        ()
 
-(* Emit the registration of the term [t]. *)
-let pp_term ppf t =
-  pf ppf "let %s =" t.binding;
-  match t.source with
+let pp_group ppf { name; body; result = returns } =
+  Fmt.Dump.(
+    record
+      [
+        field "name" (Fun.const name) string;
+        field "body" (Fun.const body) pp_body;
+        field "result" (Fun.const returns) pp_result;
+      ])
+    ppf ()
+
+let pp_topology ppf { name; instances; groups; let_syntax } =
+  Fmt.Dump.(
+    record
+      [
+        field "name" (Fun.const name) string;
+        field "instances" (Fun.const instances) (list pp_instance);
+        field "groups" (Fun.const groups) (list pp_group);
+        field "let_syntax" (Fun.const let_syntax) Fmt.bool;
+      ])
+    ppf ()
+
+let pp_arg_spec ppf = function
+  | Switch -> Fmt.string ppf "Switch"
+  | Default { conv; default } ->
+      Fmt.pf ppf "@[<2>Default@ %a@]"
+        Fmt.Dump.(
+          record
+            [
+              field "conv" (Fun.const conv) string;
+              field "default" (Fun.const default) string;
+            ])
+        ()
+  | Required { conv } ->
+      Fmt.pf ppf "@[<2>Required@ %a@]"
+        Fmt.Dump.(record [ field "conv" (Fun.const conv) string ])
+        ()
+
+let pp_source ppf = function
   | External { home; key } ->
-      pf ppf " Mirage_runtime.register_arg @@@@ %s.%s" home key
-  | Flag { doc; flag; spec } -> (
-      pf ppf "@,  let doc = Cmdliner.Arg.info ~doc:%S [%S] in" doc flag;
-      match spec with
-      | Switch ->
-          pf ppf
-            "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & flag doc)"
-      | Default { conv; default } ->
-          pf ppf
-            "@,\
-            \  Mirage_runtime.register_arg Cmdliner.Arg.(value & opt %s %s doc)"
-            conv default
-      | Required { conv } ->
-          pf ppf
-            "@,\
-            \  Mirage_runtime.register_arg Cmdliner.Arg.(required & opt (some \
-             %s) None doc)"
-            conv)
+      Fmt.pf ppf "@[<2>External@ %a@]"
+        Fmt.Dump.(
+          record
+            [
+              field "home" (Fun.const home) string;
+              field "key" (Fun.const key) string;
+            ])
+        ()
+  | Flag { doc; flag; spec } ->
+      Fmt.pf ppf "@[<2>Flag@ %a@]"
+        Fmt.Dump.(
+          record
+            [
+              field "doc" (Fun.const doc) string;
+              field "flag" (Fun.const flag) string;
+              field "spec" (Fun.const spec) pp_arg_spec;
+            ])
+        ()
 
-let pp_parameters ppf t =
-  if t.terms <> [] then pf ppf "@[<v>%a@]@." Fmt.(list ~sep:cut pp_term) t.terms
+let pp_term ppf { binding; source } =
+  Fmt.Dump.(
+    record
+      [
+        field "binding" (Fun.const binding) string;
+        field "source" (Fun.const source) pp_source;
+      ])
+    ppf ()
 
-(* A function that starts the next module declaration, after an empty line
-   before the first one. *)
-let module_breaker ppf =
-  let first = ref true in
-  fun () ->
-    if !first then (
-      pf ppf "@,";
-      first := false);
-    pf ppf "@,"
-
-(* Emit the module types [module type X = P] of [t]. *)
-let pp_module_type_decls ppf module_break t =
-  List.iter
-    (fun (m, p) ->
-      module_break ();
-      pf ppf "module type %s = %s" m p)
-    t.module_types
-
-(* Pretty-print topology body. Module aliases and functor applications are at
-   top level, followed by one function per connection group. *)
-let pp_topology_body ppf (r : topology) =
-  let module_break = module_breaker ppf in
-  List.iter
-    (fun (i : instance) ->
-      match i.definition with
-      | Alias p ->
-          module_break ();
-          pf ppf "module %s = %s" i.module_ p
-      | Given | Apply _ -> ())
-    r.instances;
-  List.iter
-    (fun (i : instance) ->
-      match i.definition with
-      | Apply (f, ms) ->
-          module_break ();
-          pf ppf "module %s = %s" i.module_ f;
-          List.iter (pf ppf "(%s)") ms
-      | Given | Alias _ -> ())
-    r.instances;
-  if r.let_syntax then pf ppf "@,@,open Lwt.Syntax";
-  List.iter (pp_group ppf) r.groups
-
-let has_module_types t = t.module_types <> []
-
-let pp_module_types ppf t =
-  let module_break () = pf ppf "@," in
-  pf ppf "@[<v>";
-  pp_module_type_decls ppf module_break t;
-  pf ppf "@]@."
-
-let pp_mli_module_types ppf t =
-  List.iter (fun (m, p) -> pf ppf "module type %s = %s@." m p) t.module_types
-
-let pp_topology ppf (r : topology) =
-  pf ppf "@[<v>(* Generated by ofpp to-ml from topology %s *)" r.name;
-  pp_topology_body ppf r;
-  pf ppf "@]@."
-
-(* Emit the signature [Sig { abstract_t; vals }]. *)
-let pp_sig ppf (abstract_t, vals) =
-  match (abstract_t, vals) with
-  | false, [] -> pf ppf "sig end"
-  | _ ->
-      pf ppf "sig";
-      if abstract_t then pf ppf "@,  type t";
-      List.iter (fun (name, ty) -> pf ppf "@,  val %s : %s" name ty) vals;
-      pf ppf "@,end"
-
-(* The OCaml type of the value of [i]. *)
-let value_type (i : instance) =
-  match i.value with Unit -> "unit" | T -> i.module_ ^ ".t"
-
-(* Emit module declarations for non-runtime instances. *)
-let pp_mli_module_decls ppf (r : topology) module_break =
-  List.iter
-    (fun (i : instance) ->
-      let decl fmt =
-        module_break ();
-        pf ppf fmt
-      in
-      match i.signature with
-      | Undeclared -> ()
-      | Named -> decl "module %s : %s" i.module_ i.module_
-      | Path p -> decl "module %s : %s" i.module_ p
-      | Alias_of p -> decl "module %s = %s" i.module_ p
-      | Sig { abstract_t; vals } ->
-          decl "module %s : %a" i.module_ pp_sig (abstract_t, vals))
-    r.instances
-
-(* Emit [val] declarations for lazy group bindings. *)
-let pp_mli_val_decls ppf groups =
-  List.iter
-    (fun (g : group) ->
-      let ret_type =
-        match g.result with
-        | Last i -> value_type i
-        | Tuple is -> "(" ^ String.concat " * " (List.map value_type is) ^ ")"
-      in
-      pf ppf
-        "@,\
-         @,\
-         val %s : %s Lwt.t Lazy.t@,\
-         (** [%s] starts the instances of its connection group when forced. *)"
-        g.name ret_type g.name)
-    groups
-
-let pp_topology_mli ?types ppf (r : topology) =
-  pf ppf "@[<v>(** Generated by ofpp to-ml from topology %s. *)" r.name;
-  let module_break = module_breaker ppf in
-  Option.iter (pp_module_type_decls ppf module_break) types;
-  pp_mli_module_decls ppf r module_break;
-  pp_mli_val_decls ppf r.groups;
-  pf ppf "@]@."
-
-let topology_active_instance_names (r : topology) =
-  List.map (fun (g : group) -> (g.name, g.name)) r.groups
+let pp ppf { module_types; terms; topologies } =
+  Fmt.Dump.(
+    record
+      [
+        field "module_types" (Fun.const module_types)
+          (list (pair string string));
+        field "terms" (Fun.const terms) (list pp_term);
+        field "topologies" (Fun.const topologies) (list pp_topology);
+      ])
+    ppf ()
