@@ -151,21 +151,26 @@ let rec resolve_name names ~scope name =
   | None when scope = "" -> None
   | None -> resolve_name names ~scope:(scope_of scope) name
 
-let target_node names ~scope (qi : Ast.qual_ident Ast.node) =
-  let scope = if Ast.is_absolute qi.data then "" else scope in
+let resolve_target names ~scope (qi : Ast.qual_ident Ast.node) =
+  let absolute = Ast.is_absolute qi.data in
+  let scope = if absolute then "" else scope in
+  let rec inside (q, node) = function
+    | [] -> Ok (q, node)
+    | (id : Ast.ident Ast.node) :: rest -> (
+        let q = qualify_name q id.data in
+        match find names q with
+        | Some node -> inside (q, node) rest
+        | None -> Error id)
+  in
   match Ast.list_of_qual_ident qi.data with
-  | [] -> None
+  | [] -> invalid_arg "resolve_target: empty name"
   | (head : Ast.ident Ast.node) :: rest -> (
       match resolve_name names ~scope head.data with
-      | None -> None
-      | Some (q, node) ->
-          let q =
-            List.fold_left
-              (fun q (id : Ast.ident Ast.node) -> qualify_name q id.data)
-              q rest
-          in
-          if rest = [] then Some (q, node)
-          else Option.map (fun node -> (q, node)) (find names q))
+      | Some found -> inside found rest
+      | None -> Error (if absolute then { head with loc = qi.loc } else head))
+
+let target_node names ~scope qi =
+  Result.to_option (resolve_target names ~scope qi)
 
 let choice_transitions (c : Ast.def_choice) = [ c.if_; c.else_ ]
 

@@ -204,7 +204,7 @@ let test_undef_choice () =
   |}
 
 let test_undef_qualified_state () =
-  expect_error ~substr:"undefined state or choice 'A.Z'"
+  expect_error ~substr:"undefined state or choice 'Z'"
     {|
     state machine M {
       signal go
@@ -218,8 +218,32 @@ let test_undef_qualified_state () =
 
 (* The first name of a qualified target is the innermost state of that name:
    [A.B] is looked up in [S.A], which has no [B]. *)
+(* An undefined target is reported at its first name that names no state or
+   choice, as fpp-check reports it, and by that name. *)
+let test_undef_target_at () =
+  let at target =
+    List.map
+      (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col, d.msg))
+      (Fmt.kstr errors
+         "state machine M {\n\
+         \  signal go\n\
+         \  initial enter A\n\
+         \  state A {\n\
+         \    initial enter X\n\
+         \    state X { on go enter %s }\n\
+         \  }\n\
+          }"
+         target)
+  in
+  let check target expected =
+    Alcotest.(check (list (triple int int string))) target expected (at target)
+  in
+  check "A.Z" [ (6, 29, "undefined state or choice 'Z'") ];
+  check "Q.Z" [ (6, 27, "undefined state or choice 'Q'") ];
+  check ".Q" [ (6, 27, "undefined state or choice 'Q'") ]
+
 let test_undef_qualified_inner () =
-  expect_error ~substr:"undefined state or choice 'A.B'"
+  expect_error ~substr:"undefined state or choice 'B'"
     {|
     state machine M {
       signal go
@@ -692,7 +716,7 @@ let test_qualified_mismatch () =
   |}
 
 let test_qualified_not_a_type () =
-  expect_error ~substr:"undefined type 'M.K'"
+  expect_error ~substr:"undefined type 'K'"
     {|
     module M {
       constant K = 1
@@ -944,6 +968,7 @@ let suite =
         test_undef_qualified_state;
       Alcotest.test_case "undef_qualified_inner" `Quick
         test_undef_qualified_inner;
+      Alcotest.test_case "undef_target_at" `Quick test_undef_target_at;
       Alcotest.test_case "nested_undef_action" `Quick test_nested_undef_action;
       Alcotest.test_case "nested_undef_guard" `Quick test_nested_undef_guard;
       Alcotest.test_case "refs_ok" `Quick test_refs_ok;

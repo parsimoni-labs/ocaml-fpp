@@ -186,7 +186,7 @@ let test_shadowing_kinds () =
       value use
   in
   expect_no_errors (constant "{ x = 2 }" "array X = [A.x] U32");
-  expect_error ~substr:"cannot access member of non-struct expression"
+  expect_error ~substr:"no member x in value of type Integer"
     (constant "3" "constant z = A.x");
   expect_error ~substr:"'E' is a type, not a constant"
     {|
@@ -380,6 +380,27 @@ let test_subscript_non_array () =
   expect_error ~substr:"Integer is not an array type"
     (prelude ^ "constant c = k[true]")
 
+(* A member selection [e.x] on a value with no member [x] is an error at [x],
+   which names the type of the value as fpp-check does. *)
+let test_member_selection () =
+  let check value select col expected =
+    Alcotest.(check (list (triple int int string)))
+      value
+      [ (2, col, expected) ]
+      (List.map
+         (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col, d.msg))
+         (Fmt.kstr errors "enum E { X }\nconstant b = a%s\nconstant a = %s"
+            select value))
+  in
+  check "3" ".x" 16 "no member x in value of type Integer";
+  check "1.e5" ".e5" 16 "no member e5 in value of type F64";
+  check {|"s"|} ".x" 16 "no member x in value of type string";
+  check "true" ".x" 16 "no member x in value of type bool";
+  check "E.X" ".x" 16 "no member x in value of type enum E";
+  check "[1, 2.5]" ".x" 16 "no member x in value of type [2] F64";
+  check "{ x = [1, 2] }" ".x.y" 18 "no member y in value of type [2] Integer";
+  check "{ x = 1 }" ".y" 16 "no member y in anonymous struct value"
+
 let suite =
   ( "check_tu_env",
     [
@@ -408,6 +429,7 @@ let suite =
         test_component_qualified_alias_format;
       Alcotest.test_case "shadowed_qualifier" `Quick test_shadowed_qualifier;
       Alcotest.test_case "shadowing_kinds" `Quick test_shadowing_kinds;
+      Alcotest.test_case "member_selection" `Quick test_member_selection;
       Alcotest.test_case "array_common_type" `Quick test_array_common_type;
       Alcotest.test_case "string_concat" `Quick test_string_concat;
       Alcotest.test_case "binop_not_numeric" `Quick test_binop_not_numeric;

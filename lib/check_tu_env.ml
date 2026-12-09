@@ -412,13 +412,12 @@ let pp_kind ppf kind =
 
 (* The first name of [qi] that [g] does not define, as fpp-check reports it:
    an absolute name is reported at its dot. *)
-let rec undefined_at g env (qi : Ast.qual_ident Ast.node) =
+let rec undefined g env (qi : Ast.qual_ident Ast.node) =
   match qi.data with
   | Ast.Qualified (q, id) ->
-      if Option.is_some (find g env q.data) then id.loc
-      else undefined_at g env q
-  | Ast.Unqualified id -> id.loc
-  | Ast.Absolute _ -> qi.loc
+      if Option.is_some (find g env q.data) then id else undefined g env q
+  | Ast.Unqualified id -> id
+  | Ast.Absolute id -> { id with loc = qi.loc }
 
 (* The kinds of symbol that a use of [kind] accepts: a component instance can
    name a topology. *)
@@ -443,11 +442,11 @@ let check_symbol_as want ~scope tu_env (qi : Ast.qual_ident Ast.node) =
           (full_name s);
       ]
   | Undefined ->
+      let id = undefined g tu_env qi in
       [
-        errorf ~scope (undefined_at g tu_env qi) "undefined %s '%s%s'"
+        errorf ~scope id.loc "undefined %s '%s'"
           (string_of_symbol_kind want)
-          (if Ast.is_absolute qi.data then "." else "")
-          (Ast.string_of_qual_ident qi.data);
+          id.data;
       ]
 
 let check_type_name ~scope tu_env (tn : Ast.type_name Ast.node) =
@@ -525,27 +524,6 @@ let rec untyped = function
   | Array vs -> Array (List.map untyped vs)
   | Struct ms -> Struct (List.map (fun (name, v) -> (name, untyped v)) ms)
   | (Int _ | Float _ | String _ | Bool _ | Unknown) as v -> v
-
-let eval_dot_access ~scope v field diags =
-  match v with
-  | Struct members -> (
-      match List.assoc_opt field.Ast.data members with
-      | Some v -> (v, diags)
-      | None ->
-          ( Unknown,
-            diags
-            @ [
-                error ~scope field.loc
-                  (Fmt.str "struct has no member '%s'" field.data);
-              ] ))
-  | Int _ | Float _ | String _ | Bool _ | Enum _ ->
-      ( Unknown,
-        diags
-        @ [
-            error ~scope field.loc
-              "cannot access member of non-struct expression";
-          ] )
-  | _ -> (Unknown, diags)
 
 (* The type of a value, as far as the value tells it: [Any] when it cannot. *)
 type value_type =
@@ -643,6 +621,24 @@ let rec value_type = function
   | Struct ms ->
       Struct_type (List.map (fun (name, v) -> (name, value_type v)) ms)
   | Unknown -> Any
+
+(* [v.field], as fpp-check selects a member: a member that [v] has not is an
+   error at [field] that names the type of [v]. *)
+let eval_dot_access ~scope v (field : Ast.ident Ast.node) diags =
+  let no_member what =
+    ( Unknown,
+      diags @ [ errorf ~scope field.loc "no member %s in %t" field.data what ]
+    )
+  in
+  match v with
+  | Struct members -> (
+      match List.assoc_opt field.data members with
+      | Some v -> (v, diags)
+      | None -> no_member (fun ppf -> Fmt.string ppf "anonymous struct value"))
+  | Int _ | Float _ | String _ | Bool _ | Enum _ | Array _ ->
+      no_member (fun ppf ->
+          Fmt.pf ppf "value of type %a" pp_value_type (value_type v))
+  | Unknown -> (Unknown, diags)
 
 (* [a[i]]: the type of the stem is checked before the index. *)
 let eval_subscript_access ~scope arr_val idx_val arr_loc idx_loc diags =
