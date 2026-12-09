@@ -7,11 +7,11 @@ module Print = Print
 module Noloc = Noloc
 module Model = Model
 
-type error = { msg : string; file : string; line : int; col : int }
+type error = { msg : string; loc : Ast.loc }
 
 exception Parse_error of error
 
-let pp_error ppf e = Fmt.pf ppf "%s:%d:%d: %s" e.file e.line e.col e.msg
+let pp_error ppf e = Fmt.pf ppf "%a: %s" Ast.pp_loc e.loc e.msg
 
 let expand tu =
   let tu, _, _ = Expand.run tu in
@@ -60,15 +60,19 @@ let newline_aware_lexer base_lexer =
     last_token := tok;
     tok
 
-let error_of_pos msg pos =
+(* The location [pos] of a file, in the inclusion that [sites] maps its file
+   to. *)
+let site sites pos =
   {
-    msg;
-    file = pos.Lexing.pos_fname;
-    line = pos.Lexing.pos_lnum;
-    col = pos.Lexing.pos_cnum - pos.Lexing.pos_bol + 1;
+    Ast.file = pos.Lexing.pos_fname;
+    line = pos.pos_lnum;
+    col = pos.pos_cnum - pos.pos_bol + 1;
+    included_at = List.assq_opt pos.pos_fname sites;
+    expanded_at = None;
   }
 
-let parse_error pos msg = raise (Parse_error (error_of_pos msg pos))
+let parse_error sites pos msg =
+  raise (Parse_error { msg; loc = site sites pos })
 
 (* The cycle that the inclusion of [key] closes in [stack], the files being
    included, outermost first. *)
@@ -81,23 +85,12 @@ let include_cycle stack key =
   from stack
 
 (* Fails at [pos] if the inclusion of [key] closes a cycle in [stack]. *)
-let check_cycle pos stack key =
+let check_cycle sites pos stack key =
   Option.iter
     (fun cycle ->
-      parse_error pos
+      parse_error sites pos
         (Fmt.str "include cycle: %s" (String.concat " includes " cycle)))
     (include_cycle stack key)
-
-(* The location [pos] of the file name of an include specifier, in the
-   inclusion that [sites] maps its file to. *)
-let site sites pos =
-  {
-    Ast.file = pos.Lexing.pos_fname;
-    line = pos.pos_lnum;
-    col = pos.pos_cnum - pos.pos_bol + 1;
-    included_at = List.assq_opt pos.pos_fname sites;
-    expanded_at = None;
-  }
 
 (* Replace [include "file"] by the tokens of the file, whose path, unless it is
    absolute, is relative to the including file. The parser takes its locations
@@ -118,8 +111,8 @@ let including_lexer base_lexer =
     let path = Path.resolve ~from:pos.Lexing.pos_fname name in
     let key = Path.normalize path in
     let stack = !root :: List.rev_map (fun (p, _, _, _) -> p) !files in
-    check_cycle pos stack key;
-    let ic = try open_in path with Sys_error e -> parse_error pos e in
+    check_cycle !sites pos stack key;
+    let ic = try open_in path with Sys_error e -> parse_error !sites pos e in
     sites := (path, site !sites pos) :: !sites;
     let lexbuf = Lexing.from_channel ic in
     lexbuf.Lexing.lex_curr_p <-
@@ -138,7 +131,7 @@ let including_lexer base_lexer =
         | Parser.STRING name ->
             enter main lexbuf.Lexing.lex_start_p name;
             next main
-        | _ -> parse_error start "syntax error")
+        | _ -> parse_error !sites start "syntax error")
     | Parser.EOF, (_, ic, _, back) :: rest ->
         close_in ic;
         files := rest;
@@ -177,10 +170,8 @@ let parse_lexbuf ?(includes = false) lexbuf =
   try
     included !sites (Parser.translation_unit (newline_aware_lexer token) lexbuf)
   with
-  | Lexer.Error (msg, pos) -> raise (Parse_error (error_of_pos msg pos))
-  | Parser.Error ->
-      raise
-        (Parse_error (error_of_pos "syntax error" lexbuf.Lexing.lex_start_p))
+  | Lexer.Error (msg, pos) -> parse_error !sites pos msg
+  | Parser.Error -> parse_error !sites lexbuf.Lexing.lex_start_p "syntax error"
 
 let parse_string ?(filename = "<string>") content =
   let lexbuf = Lexing.from_string content in
