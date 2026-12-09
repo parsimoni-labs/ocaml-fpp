@@ -172,12 +172,16 @@ Section 5.14 Pattern graph: command connections (Section 7.3)
   > }
   > EOF
   $ ofpp check t.fpp
-  +---+-------------+------------------------------------------------+
-  |   | Location    | Warning                                        |
-  +---+-------------+------------------------------------------------+
-  | ! | t.fpp:28:12 | port 'commandSequencer.cmdIn' is not connected |
-  | ! | t.fpp:29:12 | port 'eventLogger.cmdIn' is not connected      |
-  +---+-------------+------------------------------------------------+
+  +---+-------------+----------------------------------------------------------+
+  |   | Location    | Warning                                                  |
+  +---+-------------+----------------------------------------------------------+
+  | ! | t.fpp:28:12 | port 'commandSequencer.cmdIn' is not connected           |
+  | ! | t.fpp:29:12 | port 'eventLogger.cmdIn' is not connected                |
+  | ! | t.fpp:27:12 | synchronous port cycle: commandDispatcher ->             |
+  |   |             | commandSequencer -> commandDispatcher                    |
+  | ! | t.fpp:29:12 | synchronous port cycle: eventLogger -> commandDispatcher |
+  |   |             | -> eventLogger                                           |
+  +---+-------------+----------------------------------------------------------+
   ✓ t.fpp
 
 Section 5.14 Pattern graph: event connections (Section 7.3)
@@ -469,16 +473,21 @@ Section 5.14 CDH topology: from spec Example 1 (abbreviated)
   > }
   > EOF
   $ ofpp check t.fpp
-  +---+-------------+--------------------------------------------------------+
-  |   | Location    | Warning                                                |
-  +---+-------------+--------------------------------------------------------+
-  | ! | t.fpp:41:12 | port 'commandSequencer.cmdIn' is not connected         |
-  | ! | t.fpp:41:12 | port 'commandSequencer.textEventOut' is not connected  |
-  | ! | t.fpp:41:12 | port 'commandSequencer.timeGet' is not connected       |
-  | ! | t.fpp:41:12 | port 'commandSequencer.tlmOut' is not connected        |
-  | ! | t.fpp:44:12 | port 'socketGroundInterface.comTlmIn' is not connected |
-  | ! | t.fpp:43:12 | port 'timeSource.timeOut' is not connected             |
-  +---+-------------+--------------------------------------------------------+
+  +---+-------------+----------------------------------------------------------+
+  |   | Location    | Warning                                                  |
+  +---+-------------+----------------------------------------------------------+
+  | ! | t.fpp:41:12 | port 'commandSequencer.cmdIn' is not connected           |
+  | ! | t.fpp:41:12 | port 'commandSequencer.textEventOut' is not connected    |
+  | ! | t.fpp:41:12 | port 'commandSequencer.timeGet' is not connected         |
+  | ! | t.fpp:41:12 | port 'commandSequencer.tlmOut' is not connected          |
+  | ! | t.fpp:44:12 | port 'socketGroundInterface.comTlmIn' is not connected   |
+  | ! | t.fpp:43:12 | port 'timeSource.timeOut' is not connected               |
+  | ! | t.fpp:40:12 | synchronous port cycle: commandDispatcher ->             |
+  |   |             | commandSequencer -> commandDispatcher                    |
+  | ! | t.fpp:42:12 | synchronous port cycle: eventLogger ->                   |
+  |   |             | socketGroundInterface -> commandDispatcher ->            |
+  |   |             | commandSequencer -> eventLogger                          |
+  +---+-------------+----------------------------------------------------------+
   ✗ t.fpp:47:29: error: instance timeSource has no time get input port
   
   ✗ 1/1 file failed
