@@ -69,6 +69,16 @@ val run_analysis : level -> (unit -> diagnostic list) -> diagnostic list
     When [level] is {!constructor-Error}, all diagnostics returned by [f] are
     promoted to errors. *)
 
+(** {1:framework Framework definitions of string types} *)
+
+val string_length_type : string list
+(** [string_length_type] is the qualified name of the framework type that stores
+    the length of a string, [FwSizeStoreType]. *)
+
+val string_size_default : string list
+(** [string_size_default] is the qualified name of the framework constant that
+    is the size of a string type with no size, [FW_FIXED_LENGTH_STRING_SIZE]. *)
+
 (** {1:special Special ports} *)
 
 val special_port_type : Ast.special_port_kind -> string list

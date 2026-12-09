@@ -37,6 +37,9 @@ let run_analysis level f =
   | Error ->
       f () |> List.map (fun (d : diagnostic) -> { d with severity = `Error })
 
+let string_length_type = [ "FwSizeStoreType" ]
+let string_size_default = [ "FW_FIXED_LENGTH_STRING_SIZE" ]
+
 let special_port_type = function
   | Ast.Command_recv -> [ "Fw"; "Cmd" ]
   | Command_reg -> [ "Fw"; "CmdReg" ]
