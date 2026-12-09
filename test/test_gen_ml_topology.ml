@@ -1589,6 +1589,62 @@ let test_redefined_topology () =
 
 let connect = lazy (B.connect ())|}
 
+(* The library of all the state machines and topologies of [tu]. *)
+let library tu =
+  Fpp.Gen_ml.v tu
+    (Library { sms = Fpp.state_machines tu; topologies = Fpp.topologies tu })
+
+(* Each unit of a file is in a module named after its own name, or after its
+   full name where another unit has an own name that is spelt the same in
+   OCaml, as FPP accepts. *)
+let test_unit_modules () =
+  let tu =
+    parse
+      {|
+    port P
+    passive component A { async input port connect: P }
+    instance a: A base id 0x100
+    module M {
+      topology T { instance a }
+      state machine S
+    }
+    module N { topology T { instance a } }
+    state machine S |}
+  in
+  match library tu with
+  | Error ds -> Alcotest.failf "%a" Fmt.(list Fpp.Check.pp_diagnostic) ds
+  | Ok f ->
+      Alcotest.(check (list string))
+        "modules"
+        [
+          "module M_S = struct";
+          "module S = struct";
+          "module M_T = struct";
+          "module N_T = struct";
+        ]
+        (List.filter
+           (fun l -> String.starts_with ~prefix:"module " l)
+           (String.split_on_char '\n' (Fmt.str "%a" Fpp.Gen_ml.pp_ml f)))
+
+(* Two units whose modules are spelt the same in OCaml, even after their full
+   names, are an error. *)
+let test_unit_clashes () =
+  let tu =
+    parse
+      {|
+    port P
+    passive component A { async input port connect: P }
+    instance a: A base id 0x100
+    topology T { instance a }
+    state machine t |}
+  in
+  Alcotest.(check (list string))
+    "clash"
+    [ "state machine 't' and topology 'T' have the same OCaml module T" ]
+    (List.map
+       (fun (d : Fpp.Check.diagnostic) -> d.msg)
+       (match library tu with Ok _ -> [] | Error ds -> ds))
+
 let suite =
   ( "gen_ml_topology",
     [
@@ -1657,6 +1713,8 @@ let suite =
       Alcotest.test_case "imported_ports" `Quick test_imported_ports;
       Alcotest.test_case "dependency_cycles" `Quick test_dependency_cycles;
       Alcotest.test_case "redefined_topology" `Quick test_redefined_topology;
+      Alcotest.test_case "unit_modules" `Quick test_unit_modules;
+      Alcotest.test_case "unit_clashes" `Quick test_unit_clashes;
       (* Topology: OCaml keywords *)
       Alcotest.test_case "keyword_names" `Quick test_keyword_names;
       Alcotest.test_case "keyword_names_mli" `Quick test_keyword_names_mli;
