@@ -420,6 +420,45 @@ passive component C {
 }
 |}))
 
+(* As fpp-check, only an async input has a priority or a queue full
+   behaviour: a command, a general port or a special port alike. *)
+let test_async_only () =
+  Alcotest.(check (list string))
+    "errors"
+    [
+      "13:27: only async input may have a priority";
+      "14:21: only async input may have queue full behavior";
+      "15:33: only async input may have a priority";
+      "16:20: only async input may have queue full behavior";
+      "17:28: only async input may have a priority";
+      "18:28: only async input may have queue full behavior";
+    ]
+    (List.map
+       (fun (d : Fpp.Check.diagnostic) ->
+         Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
+       (errors
+          {|port P
+module Fw {
+  port Cmd
+  port CmdReg
+  port CmdResponse
+  port Time
+  port DpResponse
+}
+active component C {
+  async input port a: P
+  command recv port cr
+  command reg port cg
+  sync command c priority 1
+  guarded command g drop
+  sync input port s: P priority 1
+  output port o: P drop
+  time get port t priority 1
+  sync product recv port r drop
+  command resp port cs
+}
+|}))
+
 let test_import_interface_ok () =
   expect_no_errors
     {|
@@ -458,6 +497,7 @@ let suite =
       Alcotest.test_case "displayable_members" `Quick test_displayable_members;
       Alcotest.test_case "param_default" `Quick test_param_default;
       Alcotest.test_case "container_priority" `Quick test_container_priority;
+      Alcotest.test_case "async_only" `Quick test_async_only;
       Alcotest.test_case "undefined_type" `Quick test_undefined_type;
       Alcotest.test_case "duplicate_command_opcode" `Quick
         test_duplicate_command_opcode;
