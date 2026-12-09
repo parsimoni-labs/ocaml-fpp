@@ -448,7 +448,7 @@ let corpus =
        (fun path ->
          match parse_file path with
          | tu -> Some (path, tu)
-         | exception (Parse_error _ | Lexer_error _) -> None)
+         | exception Parse_error _ -> None)
        (List.map
           (Filename.concat Test_helpers.Upstream.dir)
           (Test_helpers.Upstream.fpp_files "")))
@@ -469,14 +469,14 @@ let test_upstream_roundtrip () =
   check_corpus "round trip" (fun tu ->
       match parse_string (print tu) with
       | tu' -> same_tree tu tu'
-      | exception (Parse_error _ | Lexer_error _) -> false)
+      | exception Parse_error _ -> false)
 
 let test_upstream_idempotent () =
   check_corpus "idempotence" (fun tu ->
       let s = print tu in
       match parse_string s with
       | tu' -> print tu' = s
-      | exception (Parse_error _ | Lexer_error _) -> false)
+      | exception Parse_error _ -> false)
 
 let suite =
   ( "print",
