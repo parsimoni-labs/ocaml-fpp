@@ -275,8 +275,6 @@ let check_command_spec ~scope ~loc tu_env (comp : Ast.def_component)
   add_all (check_duplicate_params ~scope cmd.params);
   List.rev !diags
 
-let max_throttle = 0x7FFF_FFFF
-
 (* A throttle period converts to [{ seconds: U32, useconds: U32 }], and its
    microseconds are fewer than a million. *)
 let check_throttle_period ~scope tu_env (e : Ast.expr Ast.node) =
@@ -329,18 +327,19 @@ let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
       | Some e -> add_all (check_throttle_period ~scope tu_env e)
       | None -> ());
       let v, _ = eval_expr ~scope tu_env t.count in
-      match v with
-      | Int n when n < 0 ->
-          add_all
-            [ error ~scope t.count.loc "throttle count must be non-negative" ]
-      | Int 0 -> add_all [ error ~scope loc "throttle count must be positive" ]
-      | Int n when n > max_throttle ->
-          add_all
-            [
-              errorf ~scope t.count.loc
-                "throttle count %d is out of range [1, %d]" n max_throttle;
-            ]
-      | _ -> ())
+      match int_of_value v with
+      | None -> ()
+      | Some n -> (
+          match check_int32 ~scope t.count "throttle count" n with
+          | _ :: _ as range -> add_all range
+          | [] when n < 0 ->
+              add_all
+                [
+                  error ~scope t.count.loc "throttle count must be non-negative";
+                ]
+          | [] when n = 0 ->
+              add_all [ error ~scope loc "throttle count must be positive" ]
+          | [] -> ()))
   | None -> ());
   List.rev !diags
 

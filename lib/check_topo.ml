@@ -40,24 +40,15 @@ let check_kind_props ~scope ~loc (i : Ast.def_component_instance)
 
 let check_base_id ~scope tu_env (i : Ast.def_component_instance) =
   let base_val, base_diags = eval_expr ~scope tu_env i.base_id in
-  let range_diags =
-    match base_val with
-    | Int n when n < 0 ->
-        [
+  match int_of_value base_val with
+  | Some n when n < 0 ->
+      base_diags
+      @ [
           error ~scope i.base_id.loc
             (Fmt.str "component instance '%s' has negative base ID %d"
                i.name.data n);
         ]
-    | Int n when n > 0xFFFF_FFFF ->
-        [
-          error ~scope i.base_id.loc
-            (Fmt.str
-               "component instance '%s' has base ID 0x%X exceeding maximum"
-               i.name.data n);
-        ]
-    | _ -> []
-  in
-  base_diags @ range_diags
+  | _ -> base_diags
 
 let check_duplicate_init_phases ~scope tu_env init_specs =
   let seen = Hashtbl.create 4 in
@@ -67,19 +58,23 @@ let check_duplicate_init_phases ~scope tu_env init_specs =
       let si : Ast.spec_init = n.Ast.data in
       let v, d = eval_expr ~scope tu_env si.phase in
       let dup =
-        match v with
-        | Int phase -> (
-            match Hashtbl.find_opt seen phase with
-            | Some (prev_loc : Ast.loc) ->
+        match int_of_value v with
+        | None -> []
+        | Some phase -> (
+            match
+              ( check_int32 ~scope si.phase "init phase" phase,
+                Hashtbl.find_opt seen phase )
+            with
+            | (_ :: _ as range), _ -> range
+            | [], Some (prev_loc : Ast.loc) ->
                 [
                   error ~scope n.loc
                     (Fmt.str "duplicate init phase %d (first at %a)" phase
                        Ast.pp_loc prev_loc);
                 ]
-            | None ->
+            | [], None ->
                 Hashtbl.replace seen phase n.loc;
                 [])
-        | _ -> []
       in
       d @ dup)
     init_specs
@@ -88,7 +83,7 @@ let check_init_phase_validity ~scope tu_env init_specs =
   List.concat_map
     (fun ann ->
       let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
-      check_nonneg_id ~scope tu_env si.phase "init phase"
+      check_numeric_expr ~scope tu_env si.phase "init phase"
       @ check_names ~scope tu_env si.phase)
     init_specs
 
@@ -441,22 +436,23 @@ let check_direct_connection ~scope (x : Topology.t) (conn : Ast.connection) =
 let check_port_index ~scope tu_env (idx : Ast.expr Ast.node) ~inst ~port_name
     ~size_opt label =
   let v, diags = eval_expr ~scope tu_env idx in
-  let neg =
-    match v with
-    | Int n when n < 0 ->
-        [ errorf ~scope idx.loc "negative port number %d in %s" n label ]
-    | _ -> []
+  let index_diags =
+    match int_of_value v with
+    | None -> []
+    | Some n -> (
+        match (check_int32 ~scope idx "port number" n, size_opt) with
+        | (_ :: _ as range), _ -> range
+        | [], _ when n < 0 ->
+            [ errorf ~scope idx.loc "negative port number %d in %s" n label ]
+        | [], Some sz when n >= sz ->
+            [
+              errorf ~scope idx.loc
+                "port index %d on '%s.%s' exceeds port size %d" n inst port_name
+                sz;
+            ]
+        | [], _ -> [])
   in
-  let bounds =
-    match (v, size_opt) with
-    | Int n, Some sz when n >= sz ->
-        [
-          errorf ~scope idx.loc "port index %d on '%s.%s' exceeds port size %d"
-            n inst port_name sz;
-        ]
-    | _ -> []
-  in
-  diags @ neg @ bounds
+  diags @ index_diags
 
 let check_duplicate_outputs ~scope (x : Topology.t) connections =
   let seen = Hashtbl.create 16 in
@@ -469,8 +465,8 @@ let check_duplicate_outputs ~scope (x : Topology.t) connections =
           let inst = Ast.string_of_qual_ident from_pid.component.data in
           let port = from_pid.port.data in
           let v, _ = eval_expr ~scope x.env ie in
-          match v with
-          | Int n -> (
+          match int_of_value v with
+          | Some n -> (
               let key = Fmt.str "%s.%s[%d]" inst port n in
               match Hashtbl.find_opt seen key with
               | Some (prev_loc : Ast.loc) ->
@@ -483,7 +479,7 @@ let check_duplicate_outputs ~scope (x : Topology.t) connections =
               | None ->
                   Hashtbl.replace seen key conn.from_port.loc;
                   [])
-          | _ -> [])
+          | None -> [])
       | None -> [])
     connections
 
@@ -750,8 +746,8 @@ let check_packet_ids ~scope tu_env members =
               let nonneg = check_nonneg_id ~scope tu_env id_expr "packet ID" in
               let v, _ = eval_expr ~scope tu_env id_expr in
               let dup =
-                match v with
-                | Int n -> (
+                match int_of_value v with
+                | Some n -> (
                     next_implicit := n + 1;
                     match Hashtbl.find_opt seen_ids n with
                     | Some (prev_loc : Ast.loc) ->
@@ -763,7 +759,7 @@ let check_packet_ids ~scope tu_env members =
                     | None ->
                         Hashtbl.replace seen_ids n node.loc;
                         [])
-                | _ -> []
+                | None -> []
               in
               nonneg @ dup
           | None -> (
@@ -793,9 +789,8 @@ let check_packet_groups ~scope tu_env members =
           let nonneg = check_nonneg_id ~scope tu_env g "packet group level" in
           let v, _ = eval_expr ~scope tu_env g in
           let range =
-            match v with
-            | Int n when n > 0xFFFF_FFFF ->
-                [ errorf ~scope g.loc "packet group level %d out of range" n ]
+            match int_of_value v with
+            | Some n when n >= 0 -> check_int32 ~scope g "packet group level" n
             | _ -> []
           in
           nonneg @ range
