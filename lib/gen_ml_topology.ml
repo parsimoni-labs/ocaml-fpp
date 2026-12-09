@@ -373,15 +373,6 @@ let cross_group_exports partitioned all_conns =
         List.filter (fun i -> List.mem i.name later_deps) all_up_to.(i))
     partitioned
 
-(* Whether a port is a dependency-only marker ([port Dep]). Dep ports model
-   functor arguments in the connection graph but should not surface as labeled
-   connect parameters. *)
-let is_dep_port (p : Ast.port_instance_general) =
-  match p.port with
-  | Some qi -> (
-      match qi.data with Ast.Unqualified id -> id.data = "Dep" | _ -> false)
-  | None -> true (* typeless ports are dependency-only *)
-
 (* The port definition [qi] in [env], with its scope. *)
 let port_def env (qi : Ast.qual_ident Ast.node) =
   match Check_tu_env.find `Port env qi.data with
@@ -437,16 +428,6 @@ let interface_ports (d : Topology.instance_def) =
     (fun (p : Topology.port) ->
       interface_port p.env method_name p.pre (Topology.general p.spec))
     (imported @ own)
-
-(* Whether [p] is an interface port: its port type has a return type or
-   parameters, or it is annotated [@ ocaml.type]. An interface port models an
-   operation of the module, not a dependency in the connection graph. *)
-let is_interface_port env (pre : string list) (p : Ast.port_instance_general) =
-  annotation "type" pre <> None
-  ||
-  match Option.bind p.port (port_def env) with
-  | Some (_, pd) -> pd.return <> None || pd.params <> []
-  | None -> false
 
 (* The struct definition [qi] in [env]. *)
 let struct_def env (qi : Ast.qual_ident Ast.node) =
@@ -504,32 +485,6 @@ let connect_port_params (d : Topology.instance_def) =
 let resolve_port_param_value inst_annots inst_name param_name =
   let annot_overrides = instance_param_annotations inst_annots inst_name in
   Hashtbl.find_opt annot_overrides param_name
-
-(* The input ports of the component of [i] that have no incoming connection to
-   [i]. These surface as labeled parameters of the generated [connect] function.
-   Dependency-only ports ([Dep]) and interface ports (layer 2 API declarations)
-   are excluded. *)
-let unconnected_input_ports i connections =
-  let input_ports =
-    List.filter_map
-      (fun (pre, (p : Ast.port_instance_general)) ->
-        if
-          p.kind <> Output
-          && (not (is_dep_port p))
-          && not (is_interface_port i.def.comp_env pre p)
-        then Some p
-        else None)
-      (ports i.def)
-  in
-  List.filter
-    (fun (p : Ast.port_instance_general) ->
-      let port_name = value [ p.name.data ] in
-      not
-        (List.exists
-           (fun (c : Topology.connection) ->
-             c.to_.instance = i.name && value [ c.to_.port ] = port_name)
-           connections))
-    input_ports
 
 (* The setting of a parameter of an instance: its override
    [instance i(p = v)], or the code of an init phase. *)
@@ -684,14 +639,6 @@ let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
   in
   let rt_args = runtime_labelled_args inst_name sorted connections in
   let port_params = connect_port_params i.def in
-  let config_ports = unconnected_input_ports i connections in
-  (* The constructor port names the method, not a labeled argument. *)
-  let config_ports =
-    List.filter
-      (fun (p : Ast.port_instance_general) ->
-        value [ p.name.data ] <> method_name)
-      config_ports
-  in
   pf ppf "%s.%s" mod_name method_name;
   pp_runtime_labelled_args ppf ~names rt_args;
   let has_any_arg = ref (rt_args <> []) in
@@ -699,11 +646,6 @@ let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
   pp_component_params ppf ~type_env ~names has_any_arg positional_params
     inst_annots i;
   pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params;
-  List.iter
-    (fun (p : Ast.port_instance_general) ->
-      has_any_arg := true;
-      pf ppf " ~%s" (value [ p.name.data ]))
-    config_ports;
   List.iter
     (fun target_inst ->
       has_any_arg := true;
