@@ -44,13 +44,14 @@ let config =
 
 type error = { file : string; line : int; col : int; text : string }
 
-(* [files] checked together, as [ofpp check] does. *)
-let parse files = Fpp.merge (List.map (Fpp.parse_file ~includes:true) files)
+(* [files] checked together, as [ofpp check] does: the first parse error
+   stops it. *)
+let parse files = Result.map_error List.hd (Fpp.parse_files files)
 
 (* The errors of ofpp on [files], or the parse error that stops it. *)
 let errors files =
   match parse files with
-  | tu ->
+  | Ok tu ->
       Fpp.Check.run config tu
       |> Test_helpers.with_severity `Error
       |> List.map (fun (d : Fpp.Check.diagnostic) ->
@@ -61,7 +62,7 @@ let errors files =
             text = Fmt.str "%a" Fpp.Check.pp_diagnostic d;
           })
       |> Result.ok
-  | exception Fpp.Parse_error e -> Error e
+  | Error e -> Error e
 
 (* {1 Discovery} *)
 
@@ -138,7 +139,7 @@ let parse_report txt =
 let unconnected_ports files =
   List.filter
     (fun (_, ports) -> ports <> [])
-    (Fpp.Check.unconnected (parse files))
+    (Fpp.Check.unconnected (Result.get_ok (parse files)))
 
 (* [None] when ofpp reports the unconnected ports that [fpp-check -u]
    reports. *)

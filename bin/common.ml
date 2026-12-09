@@ -60,18 +60,12 @@ let topology_name_t =
     & info [ "topology" ] ~docv:"NAME"
         ~doc:"Only output the topology named $(docv).")
 
-let parse_file file =
-  match Fpp.parse_file ~includes:true file with
-  | tu -> Some tu
-  | exception Fpp.Parse_error e ->
-      Fmt.epr "%a %a@." pp_err () Fpp.pp_error e;
-      None
-
 let parse_files files =
-  let parsed = List.map parse_file files in
-  if List.for_all Option.is_some parsed then
-    Some (Fpp.merge (List.filter_map Fun.id parsed))
-  else None
+  match Fpp.parse_files files with
+  | Ok tu -> Some tu
+  | Error errors ->
+      List.iter (fun e -> Fmt.epr "%a %a@." pp_err () Fpp.pp_error e) errors;
+      None
 
 (* The members of [xs] whose [name_of] is in [names], or all with no names. *)
 let named name_of names xs =

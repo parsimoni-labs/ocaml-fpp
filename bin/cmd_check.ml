@@ -63,7 +63,7 @@ let failed file =
   { file; status = `Fail; components = 0; state_machines = 0; topologies = 0 }
 
 let check_file config file =
-  match Common.parse_file file with
+  match Common.parse_files [ file ] with
   | None -> failed file
   | Some tu ->
       let errors, _warnings = report (Fpp.Check.run config tu) in

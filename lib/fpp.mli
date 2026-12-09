@@ -81,6 +81,14 @@ val merge : Ast.translation_unit list -> Ast.translation_unit
     the files of [tus] read as one translation unit, as [fpp-check] reads the
     files on its command line. *)
 
+val parse_files : string list -> (Ast.translation_unit, error list) result
+(** [parse_files files] is the translation unit that [files] hold, read as one,
+    as [fpp-check] reads the files on its command line: {!merge} of
+    {!parse_file} [~includes:true] of each. It is [Error errs] with the parse
+    error of each file that has one, in order.
+
+    @raise Sys_error if a file cannot be opened. *)
+
 (** {1:templates Templates} *)
 
 val expand : Ast.translation_unit -> Ast.translation_unit
