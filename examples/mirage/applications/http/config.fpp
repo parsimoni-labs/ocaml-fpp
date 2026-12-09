@@ -20,8 +20,8 @@ module Unikernel {
   }
 }
 
-instance certs_data: Kv base id 0
-instance keys_data: Kv base id 0
+instance certs_data: Kv_store base id 0
+instance keys_data: Kv_store base id 0
 instance connect: Connect.Make base id 0
 instance http_server: Paf_mirage.Make base id 0
 instance unikernel: Unikernel.Make base id 0

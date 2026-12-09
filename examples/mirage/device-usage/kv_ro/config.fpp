@@ -5,7 +5,7 @@ module Unikernel {
   }
 }
 
-instance static_t: Kv base id 0
+instance static_t: Kv_store base id 0
 instance unikernel: Unikernel.Main base id 0
 
 topology UnixKvRo {

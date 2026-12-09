@@ -7,8 +7,8 @@ module Dispatch {
   }
 }
 
-instance static_data: Kv base id 0
-instance tls_keys: Kv base id 0
+instance static_data: Kv_store base id 0
+instance tls_keys: Kv_store base id 0
 instance cohttp_server: Cohttp_mirage.Server.Make base id 0
 instance unikernel: Dispatch.HTTPS base id 0
 

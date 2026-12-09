@@ -444,7 +444,7 @@ passive component Direct_kv_ro {
   async input port connect: BlockConnect
 }
 
-passive component Kv {
+passive component Kv_store {
   import Mirage_kv.RO
 }
 

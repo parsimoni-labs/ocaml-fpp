@@ -6,7 +6,7 @@ module Unikernel {
   }
 }
 
-instance static_t: Kv base id 0
+instance static_t: Kv_store base id 0
 instance unikernel: Unikernel.Make base id 0
 
 topology UnixDocteur {
