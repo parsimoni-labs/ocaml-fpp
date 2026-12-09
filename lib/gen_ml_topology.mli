@@ -130,3 +130,7 @@ val v :
     Runtime instances give, once each. A value is bound to its own name in snake
     case, or to the names of its instance and its own, joined by [_], where
     another of them has a name that is spelt the same in OCaml. *)
+
+val pp : t Fmt.t
+(** [pp] formats the structure of a plan, for tests and debugging.
+    {!Gen_ml.pp_ml} formats the code that it plans. *)

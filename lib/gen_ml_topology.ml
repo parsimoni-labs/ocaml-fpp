@@ -1055,3 +1055,175 @@ let v tu defs =
         List.filter_map (fun b -> Option.map (term ~names b.inst) b.param) bound
       in
       Ok { module_types = module_types instances; terms; topologies = plans }
+
+(* {1:fmt Formatting} *)
+
+let pp_value ppf = function
+  | Unit -> Fmt.string ppf "Unit"
+  | T -> Fmt.string ppf "T"
+
+let pp_definition ppf = function
+  | Given -> Fmt.string ppf "Given"
+  | Alias path -> Fmt.pf ppf "@[<2>Alias@ %a@]" Fmt.Dump.string path
+  | Apply (functor_, args) ->
+      Fmt.pf ppf "@[<2>Apply@ %a@]"
+        Fmt.Dump.(pair string (list string))
+        (functor_, args)
+
+let pp_signature ppf = function
+  | Undeclared -> Fmt.string ppf "Undeclared"
+  | Alias_of path -> Fmt.pf ppf "@[<2>Alias_of@ %a@]" Fmt.Dump.string path
+  | Named -> Fmt.string ppf "Named"
+  | Path path -> Fmt.pf ppf "@[<2>Path@ %a@]" Fmt.Dump.string path
+  | Sig { abstract_t; vals } ->
+      Fmt.pf ppf "@[<2>Sig@ %a@]"
+        Fmt.Dump.(
+          record
+            [
+              field "abstract_t" (Fun.const abstract_t) Fmt.bool;
+              field "vals" (Fun.const vals) (list (pair string string));
+            ])
+        ()
+
+let pp_arg ppf = function
+  | Labelled (label, code) ->
+      Fmt.pf ppf "@[<2>Labelled@ %a@]"
+        Fmt.Dump.(pair string string)
+        (label, code)
+  | Optional (label, code) ->
+      Fmt.pf ppf "@[<2>Optional@ %a@]"
+        Fmt.Dump.(pair string string)
+        (label, code)
+  | Positional code -> Fmt.pf ppf "@[<2>Positional@ %a@]" Fmt.Dump.string code
+
+let pp_instance ppf
+    {
+      full;
+      module_;
+      var;
+      definition;
+      signature;
+      constructor;
+      sync;
+      value;
+      args;
+    } =
+  Fmt.Dump.(
+    record
+      [
+        field "full" (Fun.const full) string;
+        field "module_" (Fun.const module_) string;
+        field "var" (Fun.const var) string;
+        field "definition" (Fun.const definition) pp_definition;
+        field "signature" (Fun.const signature) pp_signature;
+        field "constructor" (Fun.const constructor) string;
+        field "sync" (Fun.const sync) Fmt.bool;
+        field "value" (Fun.const value) pp_value;
+        field "args" (Fun.const args) (list pp_arg);
+      ])
+    ppf ()
+
+let pp_step ppf { binder; instance } =
+  Fmt.Dump.(
+    record
+      [
+        field "binder" (Fun.const binder) string;
+        field "instance" (Fun.const instance) pp_instance;
+      ])
+    ppf ()
+
+let pp_result ppf = function
+  | Last instance -> Fmt.pf ppf "@[<2>Last@ %a@]" pp_instance instance
+  | Tuple instances ->
+      Fmt.pf ppf "@[<2>Tuple@ %a@]" (Fmt.Dump.list pp_instance) instances
+
+let pp_body ppf = function
+  | Call -> Fmt.string ppf "Call"
+  | Chain { import; steps } ->
+      Fmt.pf ppf "@[<2>Chain@ %a@]"
+        Fmt.Dump.(
+          record
+            [
+              field "import" (Fun.const import)
+                (option (pair string (list string)));
+              field "steps" (Fun.const steps) (list pp_step);
+            ])
+        ()
+
+let pp_group ppf { name; body; result = returns } =
+  Fmt.Dump.(
+    record
+      [
+        field "name" (Fun.const name) string;
+        field "body" (Fun.const body) pp_body;
+        field "result" (Fun.const returns) pp_result;
+      ])
+    ppf ()
+
+let pp_topology ppf { name; instances; groups; let_syntax } =
+  Fmt.Dump.(
+    record
+      [
+        field "name" (Fun.const name) string;
+        field "instances" (Fun.const instances) (list pp_instance);
+        field "groups" (Fun.const groups) (list pp_group);
+        field "let_syntax" (Fun.const let_syntax) Fmt.bool;
+      ])
+    ppf ()
+
+let pp_arg_spec ppf = function
+  | Switch -> Fmt.string ppf "Switch"
+  | Default { conv; default } ->
+      Fmt.pf ppf "@[<2>Default@ %a@]"
+        Fmt.Dump.(
+          record
+            [
+              field "conv" (Fun.const conv) string;
+              field "default" (Fun.const default) string;
+            ])
+        ()
+  | Required { conv } ->
+      Fmt.pf ppf "@[<2>Required@ %a@]"
+        Fmt.Dump.(record [ field "conv" (Fun.const conv) string ])
+        ()
+
+let pp_source ppf = function
+  | External { home; key } ->
+      Fmt.pf ppf "@[<2>External@ %a@]"
+        Fmt.Dump.(
+          record
+            [
+              field "home" (Fun.const home) string;
+              field "key" (Fun.const key) string;
+            ])
+        ()
+  | Flag { doc; flag; spec } ->
+      Fmt.pf ppf "@[<2>Flag@ %a@]"
+        Fmt.Dump.(
+          record
+            [
+              field "doc" (Fun.const doc) string;
+              field "flag" (Fun.const flag) string;
+              field "spec" (Fun.const spec) pp_arg_spec;
+            ])
+        ()
+
+let pp_term ppf { binding; source } =
+  Fmt.Dump.(
+    record
+      [
+        field "binding" (Fun.const binding) string;
+        field "source" (Fun.const source) pp_source;
+      ])
+    ppf ()
+
+let pp ppf { module_types; terms; topologies } =
+  Fmt.Dump.(
+    record
+      [
+        field "module_types" (Fun.const module_types)
+          (list (pair string string));
+        field "terms" (Fun.const terms) (list pp_term);
+        field "topologies" (Fun.const topologies) (list pp_topology);
+      ])
+    ppf ()
