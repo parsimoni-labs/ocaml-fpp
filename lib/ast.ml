@@ -1119,8 +1119,8 @@ type operand =
 
 (* The operands of a member are the expressions and type names of its slots,
    past those of the definitions that it holds, which are members of their
-   own, and of the parameter overrides of the instances of a topology, which
-   are OCaml values, such as [None]. The arguments of a template expansion are
+   own, and of the parameter overrides of the instances of a topology, whose
+   names can stand for OCaml values, such as [None]. The arguments of a template expansion are
    checked once it is expanded. *)
 let operands = function
   | Spec_template_expand _ -> []

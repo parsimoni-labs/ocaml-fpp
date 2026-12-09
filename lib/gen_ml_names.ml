@@ -93,3 +93,44 @@ let sanitize_ident name =
   let s = snake_of_camel name in
   let s = if s <> "" && s.[0] >= '0' && s.[0] <= '9' then "_" ^ s else s in
   if List.mem s ocaml_keywords then s ^ "_" else s
+
+let name_parts qs =
+  let own q = snd (Ast.split_name q) in
+  let key q = snake_of_camel (own q) in
+  let count = Hashtbl.create 16 in
+  List.iter
+    (fun q ->
+      let k = key q in
+      Hashtbl.replace count k
+        (1 + Option.value ~default:0 (Hashtbl.find_opt count k)))
+    qs;
+  fun q ->
+    if Hashtbl.find count (key q) > 1 then String.split_on_char '.' q
+    else [ own q ]
+
+type spelling = string * Ast.ident Ast.node * string
+
+let error ~scope (id : Ast.ident Ast.node) fmt =
+  Fmt.kstr
+    (fun msg -> { Check.severity = `Error; loc = id.loc; scope; msg })
+    fmt
+
+let clashes ~scope ?(taken = []) kind (spellings : spelling list) =
+  let seen = Hashtbl.create 16 in
+  List.iter (fun n -> Hashtbl.replace seen n None) taken;
+  List.filter_map
+    (fun (what, id, n) ->
+      match Hashtbl.find_opt seen n with
+      | Some (Some first) ->
+          Some
+            (error ~scope id "%s and %s have the same OCaml %s %s" first what
+               kind n)
+      | Some None ->
+          Some
+            (error ~scope id
+               "%s has the OCaml %s %s, which the generated module defines" what
+               kind n)
+      | None ->
+          Hashtbl.replace seen n (Some what);
+          None)
+    spellings

@@ -9,9 +9,22 @@
 
 (** {1:gen Code generation} *)
 
+val errors : Ast.translation_unit -> Ast.def_topology -> Check.diagnostic list
+(** [errors tu topo] is why {!pp_topology} cannot generate OCaml for [topo],
+    which FPP accepts: each parameter bound to the same name as one before it,
+    or as an instance or a group binding of [topo]. A parameter is bound to its
+    own name in snake case, or to the names of its instance and its own, joined
+    by [_], where another parameter of [topo] has a name that is spelt the same
+    in OCaml. *)
+
 val pp_topology : Ast.translation_unit -> Ast.def_topology Fmt.t
 (** [pp_topology tu] formats a topology of [tu] as OCaml code. It formats
-    nothing when {!topology_has_output} is [false]. *)
+    nothing when {!topology_has_output} is [false]. The topology must have no
+    errors in {!errors}.
+
+    @raise Invalid_argument
+      on a topology that has errors in {!errors}, and when OCaml cannot write
+      the value of an override [instance i(p = v)] in the type of [p]. *)
 
 val pp_topology_module_types : Ast.translation_unit -> Ast.def_topology Fmt.t
 (** [pp_topology_module_types tu] formats [module type X = P] for each instance
