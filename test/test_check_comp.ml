@@ -42,30 +42,39 @@ let test_queued_requires_async () =
 
 (* {1 Passive restrictions} *)
 
-let test_async_port_in_passive () =
-  expect_error ~substr:"not allowed in passive"
-    {|
-    port P
-    passive component C {
-      async input port p: P
-    }
-  |}
-
-let test_internal_port_in_passive () =
-  expect_error ~substr:"not allowed in passive"
-    {|
-    passive component C {
-      internal port ip
-    }
-  |}
-
-let test_async_command_in_passive () =
-  expect_error ~substr:"not allowed in passive"
-    {|
-    passive component C {
-      async command c
-    }
-  |}
+(* As fpp-check, a passive component has no async input, its own or imported:
+   each is an error at its specifier. *)
+let test_async_in_passive () =
+  let passive body =
+    List.filter_map
+      (fun (d : Fpp.Check.diagnostic) ->
+        if msg_contains ~substr:"passive component" d.msg then
+          Some (d.loc.line, d.msg)
+        else None)
+      (Fmt.kstr errors
+         {|port P
+state machine M
+interface I {
+  async input port i: P
+  async input port j: P
+}
+passive component C {
+  %s
+}|}
+         body)
+  in
+  let check body expected =
+    Alcotest.(check (list (pair int string))) body expected (passive body)
+  in
+  let may_not what = "passive component 'C' may not have " ^ what in
+  check "async input port p: P" [ (8, may_not "async input port 'p'") ];
+  check "async product recv port r" [ (8, may_not "async input port 'r'") ];
+  check "async command c" [ (8, may_not "async command 'c'") ];
+  check "internal port ip" [ (8, may_not "internal port 'ip'") ];
+  check "state machine instance s: M"
+    [ (8, may_not "state machine instance 's'") ];
+  check "import I"
+    [ (4, may_not "async input port 'i'"); (5, may_not "async input port 'j'") ]
 
 (* {1 Command spec checks} *)
 
@@ -479,12 +488,7 @@ let suite =
         test_active_requires_async;
       Alcotest.test_case "queued_requires_async" `Quick
         test_queued_requires_async;
-      Alcotest.test_case "async_port_in_passive" `Quick
-        test_async_port_in_passive;
-      Alcotest.test_case "internal_port_in_passive" `Quick
-        test_internal_port_in_passive;
-      Alcotest.test_case "async_command_in_passive" `Quick
-        test_async_command_in_passive;
+      Alcotest.test_case "async_in_passive" `Quick test_async_in_passive;
       Alcotest.test_case "command_negative_opcode" `Quick
         test_command_negative_opcode;
       Alcotest.test_case "event_format_mismatch" `Quick

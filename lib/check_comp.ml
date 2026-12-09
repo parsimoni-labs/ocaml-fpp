@@ -62,15 +62,6 @@ let check_no_ref_params ~scope ~loc what (name : Ast.ident Ast.node)
   then [ errorf ~scope loc "%s '%s' cannot have ref parameters" what name.data ]
   else []
 
-(* The first async input port of the interface [qi], directly or through its
-   imports, at its specifier. *)
-let interface_async_input tu_env qi =
-  List.find_map
-    (fun (_, (n : Ast.spec_port_instance Ast.node), _) ->
-      let g = Topology.general n.data in
-      if g.kind = Async_input then Some { g.name with loc = n.loc } else None)
-    (Topology.interface_members tu_env qi)
-
 (* The special ports that a kind of dictionary specifier needs, as the FPP spec
    tables them. *)
 let required_ports =
@@ -149,21 +140,46 @@ let check_product_port_reqs ~scope ~loc comp =
   check_product_ports ~scope ~loc comp
   @ check_containers_and_records ~scope comp
 
+let string_of_async_kind : Topology.async_kind -> string = function
+  | Port -> "async input port"
+  | Command -> "async command"
+  | Internal -> "internal port"
+  | State_machine -> "state machine instance"
+
+(* The async inputs of [comp], each at its specifier: those that
+   {!Topology.async_inputs} finds in the member alone. *)
+let async_inputs tu_env (comp : Ast.def_component) =
+  List.concat_map
+    (fun ann ->
+      let (n : Ast.component_member Ast.node) = Ast.unannotate ann in
+      List.map
+        (fun i -> (n.loc, i))
+        (Topology.async_inputs tu_env { comp with members = [ ann ] }))
+    comp.members
+
+(* As fpp-check, an active or queued component has an async input, and a
+   passive one has none: [comp] has the ports of its imports, each at its
+   specifier in the interface. *)
+let check_async_inputs ~scope ~loc tu_env (comp : Ast.def_component) =
+  match (comp.kind, async_inputs tu_env comp) with
+  | (Active | Queued), [] ->
+      [
+        errorf ~scope loc "%s component '%s' must have at least one async input"
+          (Ast.string_of_component_kind comp.kind)
+          comp.name.data;
+      ]
+  | (Active | Queued), _ :: _ -> []
+  | Passive, inputs ->
+      List.map
+        (fun (loc, (i : Topology.async_input)) ->
+          errorf ~scope loc "passive component '%s' may not have %s '%s'"
+            comp.name.data
+            (string_of_async_kind i.kind)
+            i.name)
+        inputs
+
 let check_port_requirements ~scope ~loc tu_env (comp : Ast.def_component) =
-  let async_diags =
-    match comp.kind with
-    | Active | Queued ->
-        if Topology.async_inputs tu_env comp = [] then
-          [
-            error ~scope loc
-              (Fmt.str "%s component '%s' must have at least one async input"
-                 (Ast.string_of_component_kind comp.kind)
-                 comp.name.data);
-          ]
-        else []
-    | Passive -> []
-  in
-  async_diags
+  check_async_inputs ~scope ~loc tu_env comp
   @ check_required_ports ~scope ~loc comp
   @ check_product_port_reqs ~scope ~loc comp
 
@@ -182,17 +198,9 @@ let check_async_only ~scope ~async (priority : Ast.expr Ast.node option)
         [ error ~scope qf.loc "only async input may have queue full behavior" ]
     | None -> []
 
-let check_command_spec ~scope ~loc tu_env (comp : Ast.def_component)
-    (cmd : Ast.spec_command) =
+let check_command_spec ~scope ~loc tu_env (cmd : Ast.spec_command) =
   let diags = ref [] in
   let add_all ds = diags := List.rev_append ds !diags in
-  if cmd.kind = Async && comp.kind = Passive then
-    add_all
-      [
-        error ~scope loc
-          (Fmt.str "async command '%s' not allowed in passive component"
-             cmd.name.data);
-      ];
   (match cmd.opcode with
   | Some e -> add_all (check_nonneg_id ~scope tu_env e "command opcode")
   | None -> ());
@@ -284,16 +292,8 @@ let check_general_port_type ~scope ~loc tu_env (g : Ast.port_instance_general) =
       else []
   | None -> []
 
-let check_general_port_spec ~scope ~loc tu_env (comp : Ast.def_component)
-    (g : Ast.port_instance_general) =
-  (if g.kind = Async_input && comp.kind = Passive then
-     [
-       error ~scope loc
-         (Fmt.str "async input port '%s' not allowed in passive component"
-            g.name.data);
-     ]
-   else [])
-  @ (match g.priority with
+let check_general_port_spec ~scope ~loc tu_env (g : Ast.port_instance_general) =
+  (match g.priority with
     | Some e -> check_numeric_expr ~scope tu_env e "port priority"
     | None -> [])
   @ check_async_only ~scope ~async:(g.kind = Async_input) g.priority
@@ -329,23 +329,15 @@ let check_special_input_kind ~scope ~loc (s : Ast.port_instance_special) =
     ]
   else []
 
-let check_special_port_spec ~scope ~loc tu_env (comp : Ast.def_component)
-    (s : Ast.port_instance_special) =
+let check_special_port_spec ~scope ~loc tu_env (s : Ast.port_instance_special) =
   let is_async = match s.input_kind with Some Async -> true | _ -> false in
   check_async_only ~scope ~async:is_async s.priority s.queue_full
   @ (match s.priority with
     | Some e -> check_numeric_expr ~scope tu_env e "special port priority"
     | None -> [])
-  @ (if is_async && comp.kind = Passive then
-       [
-         error ~scope loc
-           (Fmt.str "async special port '%s' not allowed in passive component"
-              s.name.data);
-       ]
-     else [])
   @ check_special_input_kind ~scope ~loc s
 
-let check_sm_instance ~scope ~loc tu_env (comp : Ast.def_component)
+let check_sm_instance ~scope tu_env (comp : Ast.def_component)
     (smi : Ast.spec_state_machine_instance) =
   let sm_name = Ast.string_of_qual_ident smi.machine.data in
   let is_comp_local =
@@ -356,18 +348,11 @@ let check_sm_instance ~scope ~loc tu_env (comp : Ast.def_component)
   in
   (if is_comp_local then []
    else check_symbol_as State_machine ~scope tu_env smi.machine)
-  @ (match smi.priority with
-    | Some e ->
-        check_numeric_expr ~scope tu_env e "state machine instance priority"
-    | None -> [])
   @
-  if comp.kind = Passive then
-    [
-      error ~scope loc
-        (Fmt.str "state machine instance '%s' not allowed in passive component"
-           smi.name.data);
-    ]
-  else []
+  match smi.priority with
+  | Some e ->
+      check_numeric_expr ~scope tu_env e "state machine instance priority"
+  | None -> []
 
 (* Each level appears once in [limits]. *)
 let check_duplicate_limits ~scope (limits : Ast.tlm_limit list) =
@@ -399,7 +384,7 @@ let check_limits ~scope tu_env (t : Ast.spec_tlm_channel) =
 let check_member ~scope ~loc tu_env (comp : Ast.def_component)
     (member : Ast.component_member) =
   match member with
-  | Ast.Spec_command cmd -> check_command_spec ~scope ~loc tu_env comp cmd
+  | Ast.Spec_command cmd -> check_command_spec ~scope ~loc tu_env cmd
   | Ast.Spec_event ev -> check_event_spec ~scope ~loc tu_env ev
   | Ast.Spec_param p -> (
       (match p.default with
@@ -424,23 +409,15 @@ let check_member ~scope ~loc tu_env (comp : Ast.def_component)
         | None -> [])
       @ check_limits ~scope tu_env t
   | Ast.Spec_port_instance (General g) ->
-      check_general_port_spec ~scope ~loc tu_env comp g
+      check_general_port_spec ~scope ~loc tu_env g
   | Ast.Spec_port_instance (Special s) ->
-      check_special_port_spec ~scope ~loc tu_env comp s
+      check_special_port_spec ~scope ~loc tu_env s
   | Ast.Spec_internal_port ip ->
       (match ip.priority with
         | Some e -> check_numeric_expr ~scope tu_env e "internal port priority"
         | None -> [])
       @ check_no_ref_params ~scope ~loc "internal port" ip.name ip.params
       @ check_duplicate_params ~scope ip.params
-      @
-      if comp.kind = Passive then
-        [
-          error ~scope loc
-            (Fmt.str "internal port '%s' not allowed in passive component"
-               ip.name.data);
-        ]
-      else []
   | Ast.Spec_container c -> (
       (match c.id with
         | Some e -> check_nonneg_id ~scope tu_env e "container ID"
@@ -453,7 +430,7 @@ let check_member ~scope ~loc tu_env (comp : Ast.def_component)
       match r.id with
       | Some e -> check_nonneg_id ~scope tu_env e "record ID"
       | None -> [])
-  | Ast.Spec_sm_instance smi -> check_sm_instance ~scope ~loc tu_env comp smi
+  | Ast.Spec_sm_instance smi -> check_sm_instance ~scope tu_env comp smi
   | _ -> []
 
 type ids =
@@ -580,26 +557,6 @@ let check_duplicate_special_ports ~scope members =
       | _ -> [])
     members
 
-let check_passive_async_imports ~scope tu_env (comp : Ast.def_component) =
-  if comp.kind <> Passive then []
-  else
-    List.concat_map
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Spec_import_interface qi -> (
-            let name = Ast.string_of_qual_ident qi.data in
-            match interface_async_input tu_env qi with
-            | Some port ->
-                [
-                  errorf ~scope port.loc
-                    "passive component '%s' imports async input port '%s' \
-                     through interface '%s'"
-                    comp.name.data port.data name;
-                ]
-            | None -> [])
-        | _ -> [])
-      comp.members
-
 let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
   let comp_ports = Hashtbl.create 8 in
   List.iter
@@ -674,7 +631,6 @@ let check_interface_imports ~scope tu_env (comp : Ast.def_component) =
 
 let check_import_constraints ~scope tu_env (comp : Ast.def_component) =
   check_interface_imports ~scope tu_env comp
-  @ check_passive_async_imports ~scope tu_env comp
   @ check_import_port_conflicts ~scope tu_env comp
   @ check_duplicate_interface_imports ~scope comp
 
