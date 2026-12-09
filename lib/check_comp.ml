@@ -226,24 +226,15 @@ let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
             fp.type_)
           ev.params));
   (match ev.throttle with
-  | Some t -> (
-      let count, d = eval_id ~scope tu_env t.count "throttle count" in
+  | Some t ->
+      let count, d = eval_nonneg_int32 ~scope tu_env t.count "throttle count" in
       add_all d;
       (match t.every with
       | Some e -> add_all (check_throttle_period ~scope tu_env e)
       | None -> ());
-      match count with
-      | Some n -> (
-          match check_int32 ~scope t.count n with
-          | _ :: _ as range -> add_all range
-          | [] when n = 0 ->
-              add_all
-                [
-                  error ~scope loc
-                    "event throttle count must be greater than zero";
-                ]
-          | [] -> ())
-      | _ -> ())
+      if count = Some 0 then
+        add_all
+          [ error ~scope loc "event throttle count must be greater than zero" ]
   | None -> ());
   List.rev !diags
 

@@ -103,8 +103,9 @@ exception Invalid of string
 
 let fail_invalid fmt = Fmt.kstr (fun s -> raise (Invalid s)) fmt
 
-let int_exn ~what env (e : Ast.expr Ast.node) =
-  match eval_int env e with
+(* The integer that the rule [eval] gives the [what] [e] in [env]. *)
+let int_exn eval ~what env (e : Ast.expr Ast.node) =
+  match fst (eval ~scope:[] env e what) with
   | Some n -> n
   | None ->
       fail_invalid "%a: %s is not an integer constant" Ast.pp_loc e.loc what
@@ -124,7 +125,8 @@ let ty env (tn : Ast.type_name) =
   | Int i -> Int i
   | Float f -> Float f
   | String None -> String None
-  | String (Some e) -> String (Some (int_exn ~what:"string size" env e))
+  | String (Some e) ->
+      String (Some (int_exn eval_string_size ~what:"string size" env e))
   | Qual qi -> Named (type_name env qi)
 
 let params env (ps : Ast.formal_param_list) =
@@ -161,13 +163,16 @@ let resolve_def env : type_def -> typedef = function
              {
                name = m.name.data;
                type_ = ty env m.type_.data;
-               size = Option.map (int_exn ~what:"member size" env) m.size;
+               size =
+                 Option.map
+                   (int_exn eval_array_size ~what:"member size" env)
+                   m.size;
              })
            s.members)
   | Array_def a ->
       Array
         {
-          size = int_exn ~what:"array size" env a.size;
+          size = int_exn eval_array_size ~what:"array size" env a.size;
           elt = ty env a.elt_type.data;
         }
 
@@ -213,7 +218,8 @@ let port_def t name =
 
 let constant t name =
   match Topology.definition `Value t.root name with
-  | Some (env, { def = Constant_def c; _ }) -> eval_int env c.value
+  | Some (env, { def = Constant_def c; _ }) ->
+      int_of_value (eval_constant env c)
   | Some _ | None -> None
 
 (* The ports of [comp], defined in [env], each as the general port it stands
@@ -314,7 +320,7 @@ let state_machines cenv env (comp : Ast.def_component) =
               machine;
               priority =
                 Option.map
-                  (int_exn ~what:"state machine priority" cenv)
+                  (int_exn eval_numeric ~what:"state machine priority" cenv)
                   s.priority;
               queue_full = Topology.queue_full s.queue_full;
               signals = signals sm_env d;
@@ -365,8 +371,8 @@ let resolve_instance ctx full =
       } ->
       let comp = Topology.resolve_component cenv comp in
       let env = enter_module cenv comp.name.data in
-      let opt e = Option.map (int_exn ~what:"instance constant" ienv) e in
-      let base = int_exn ~what:"base id" ienv i.base_id in
+      let opt eval what e = Option.map (int_exn eval ~what ienv) e in
+      let base = int_exn eval_id ~what:"base id" ienv i.base_id in
       let dict = Check_comp.dictionary env comp.members in
       let rel_file = Path.resolve ~from:i.name.loc.file in
       {
@@ -374,10 +380,10 @@ let resolve_instance ctx full =
         component;
         component_kind = comp.kind;
         base_id = base;
-        queue_size = opt i.queue_size;
-        stack_size = opt i.stack_size;
-        priority = opt i.priority;
-        cpu = opt i.cpu;
+        queue_size = opt eval_id "queue size" i.queue_size;
+        stack_size = opt eval_id "stack size" i.stack_size;
+        priority = opt eval_numeric "priority" i.priority;
+        cpu = opt eval_numeric "cpu" i.cpu;
         impl_type = Option.map (fun (s : string Ast.node) -> s.data) i.impl_type;
         impl_file =
           Option.map (fun (s : string Ast.node) -> rel_file s.data) i.file;

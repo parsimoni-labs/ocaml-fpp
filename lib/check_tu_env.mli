@@ -278,20 +278,9 @@ val int_of_value : eval_result -> int option
     toward zero into the range of a 32-bit signed integer, NaN being [0], as
     Java casts a [double] to an [int]. It is [None] for another value. *)
 
-val eval_int : tu_env -> Ast.expr Ast.node -> int option
-(** [eval_int env e] is {!int_of_value} of the value of [e] in [env]. It is
-    [None] when [e] has an error. *)
-
 val max_int32 : int
 (** [max_int32] is the largest 32-bit signed integer, the largest size that
     fpp-check accepts. *)
-
-val check_int32 :
-  scope:Check_env.scope -> Ast.expr Ast.node -> int -> Check_env.diagnostic list
-(** [check_int32 ~scope e n] is the error at [e], whose value is [n], that [n]
-    is outside the range of a 32-bit signed integer, which fpp-check requires of
-    a size, a port number, an init phase, a packet group and a throttle count.
-    It has fpp-check's text. *)
 
 val invalid_integer :
   scope:Check_env.scope ->
@@ -301,11 +290,6 @@ val invalid_integer :
   Check_env.diagnostic list
 (** [invalid_integer ~scope e n reason] is fpp-check's error at [e] that its
     value [n] is an invalid integer value, for [reason]. *)
-
-val check_nonnegative :
-  scope:Check_env.scope -> Ast.expr Ast.node -> int -> Check_env.diagnostic list
-(** [check_nonnegative ~scope e n] is the error at [e], whose value is [n], that
-    [n] is negative, with fpp-check's text. *)
 
 val eval_array_size :
   scope:Check_env.scope ->
@@ -378,7 +362,19 @@ val eval_numeric :
   int option * Check_env.diagnostic list
 (** [eval_numeric ~scope env e what] is {!int_of_value} of the value of [e] in
     [env], the [what], with the diagnostics of its evaluation, then
-    {!check_numeric} of its value. *)
+    {!check_numeric} of its value: fpp-check's integer value of a priority or a
+    CPU. The value is [None] when there is a diagnostic, and so it is for each
+    [eval_] function below. *)
+
+val eval_int32 :
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.expr Ast.node ->
+  string ->
+  int option * Check_env.diagnostic list
+(** [eval_int32 ~scope env e what] is {!eval_numeric}, with the error that its
+    value is outside the range of a 32-bit signed integer: fpp-check's int value
+    of an init phase. *)
 
 val eval_id :
   scope:Check_env.scope ->
@@ -386,8 +382,32 @@ val eval_id :
   Ast.expr Ast.node ->
   string ->
   int option * Check_env.diagnostic list
-(** [eval_id ~scope env e what] is {!eval_numeric}, with {!check_nonnegative} of
-    its value. The value is [None] when there is a diagnostic. *)
+(** [eval_id ~scope env e what] is {!eval_numeric}, with the error that its
+    value is negative: fpp-check's nonnegative integer value of an identifier, a
+    base ID, a queue size or a stack size. *)
+
+val eval_nonneg_int32 :
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.expr Ast.node ->
+  string ->
+  int option * Check_env.diagnostic list
+(** [eval_nonneg_int32 ~scope env e what] is {!eval_int32}, with the error that
+    its value is negative: fpp-check's nonnegative int value of a port number, a
+    packet group and a throttle count. *)
+
+val eval_string_size :
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.expr Ast.node ->
+  string ->
+  int option * Check_env.diagnostic list
+(** [eval_string_size ~scope env e what] is {!eval_numeric} of the size [e] of a
+    string type, with {!check_string_size} of its value. *)
+
+val eval_constant : tu_env -> Ast.def_constant -> eval_result
+(** [eval_constant env c] is the value of the constant [c], defined in [env], of
+    its type if it has one. Its errors are those of its definition. *)
 
 val eval_identifier :
   scope:Check_env.scope ->

@@ -177,7 +177,7 @@ type queue = Topology.queue = {
   component_kind : Ast.component_kind;
   queue_size : int option;
       (** The [queue size] of the instance, [None] if it has none or if it is
-          not a constant. *)
+          not a nonnegative integer. *)
   inputs : async_input list;  (** In the order of the component. *)
 }
 (** The type for the queue of an active or queued component instance. *)

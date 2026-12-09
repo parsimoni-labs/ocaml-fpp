@@ -56,10 +56,8 @@ let check_init_phases ~scope tu_env init_specs =
       (fun ann ->
         let n = Ast.unannotate ann in
         let si : Ast.spec_init = n.Ast.data in
-        let phase, d = eval_numeric ~scope tu_env si.phase "init phase" in
-        match Option.map (check_int32 ~scope si.phase) phase with
-        | Some (_ :: _ as range) -> (n.loc, d @ range, None)
-        | Some [] | None -> (n.loc, d, phase))
+        let phase, d = eval_int32 ~scope tu_env si.phase "init phase" in
+        (n.loc, d, phase))
       init_specs
   in
   List.concat_map (fun (_, d, _) -> d) phases
@@ -382,20 +380,15 @@ let port_number ~scope (x : Topology.t) (idx : Ast.expr Ast.node)
   let inst = Ast.string_of_qual_ident pid.data.component.data in
   let port = pid.data.port.data in
   let size = Topology.instance_port_size x (inst, port) in
-  let n, diags = eval_numeric ~scope x.env idx "port number" in
+  let n, diags = eval_nonneg_int32 ~scope x.env idx "port number" in
   let range =
-    match n with
-    | None -> []
-    | Some n -> (
-        match (check_int32 ~scope idx n, size) with
-        | (_ :: _ as range), _ -> range
-        | [], _ when n < 0 -> check_nonnegative ~scope idx n
-        | [], Some sz when n >= sz ->
-            [
-              errorf ~scope idx.loc
-                "port index %d on '%s.%s' exceeds port size %d" n inst port sz;
-            ]
-        | [], _ -> [])
+    match (n, size) with
+    | Some n, Some sz when n >= sz ->
+        [
+          errorf ~scope idx.loc "port index %d on '%s.%s' exceeds port size %d"
+            n inst port sz;
+        ]
+    | _ -> []
   in
   (Option.map (fun n -> ((inst, port, n), pid.loc)) n, diags @ range)
 
@@ -630,10 +623,7 @@ let check_packet_ids ~scope tu_env members =
 let check_packet_groups ~scope tu_env members =
   List.concat_map
     (fun (_, (pkt : Ast.tlm_packet)) ->
-      let g = pkt.group in
-      match eval_id ~scope tu_env g "packet group level" with
-      | Some n, _ -> check_int32 ~scope g n
-      | None, d -> d)
+      snd (eval_nonneg_int32 ~scope tu_env pkt.group "packet group level"))
     (packets members)
 
 let check_packet_channels ~scope (x : Topology.t) topo_instances members =

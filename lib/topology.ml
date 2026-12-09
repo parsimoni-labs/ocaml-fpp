@@ -546,7 +546,10 @@ type item = {
     locations of its two ends. *)
 
 let direct_items env members =
-  let int_of_index e = Option.bind e (eval_int env) in
+  let int_of_index e =
+    Option.bind e (fun e ->
+        fst (eval_nonneg_int32 ~scope:[] env e "port number"))
+  in
   let ends (p : Ast.port_instance_id Ast.node) =
     (Ast.string_of_qual_ident p.data.component.data, p.data.port.data)
   in
@@ -1028,7 +1031,9 @@ let queue_full = function
   | None -> Ast.Assert
 
 let async_inputs env (comp : Ast.def_component) =
-  let priority p = Option.bind p (eval_int env) in
+  let priority p =
+    Option.bind p (fun p -> fst (eval_numeric ~scope:[] env p "priority"))
+  in
   let cmd_port = special_port comp Ast.Command_recv in
   List.filter_map
     (fun ann ->
@@ -1071,7 +1076,9 @@ let queue ctx full =
           instance = full;
           component = d.comp_name;
           component_kind = d.comp.kind;
-          queue_size = Option.bind d.inst.queue_size (eval_int d.inst_env);
+          queue_size =
+            Option.bind d.inst.queue_size (fun e ->
+                fst (eval_id ~scope:[] d.inst_env e "queue size"));
           inputs = async_inputs d.comp_env (resolve_component d.comp_env d.comp);
         }
 
