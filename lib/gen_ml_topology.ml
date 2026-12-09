@@ -194,6 +194,10 @@ type role =
   | Operation of { val_ : string; type_ : string }
   | Marker
 
+(* The constructor of a component with no constructor port, which is never an
+   operation. *)
+let default_constructor = "connect"
+
 (* The ports of the component of [d], each with its role and the general port
    that it stands for, and the name of the constructor of [d]: its
    constructor port, or [connect], and whether the constructor returns a
@@ -216,7 +220,7 @@ let roles ~type_env ~runtime (d : Topology.instance_def) =
   let method_, sync =
     match constructor with
     | Some (_, g) -> (value [ g.name.data ], g.kind = Sync_input)
-    | None -> ("connect", false)
+    | None -> (default_constructor, false)
   in
   let role ((p : Topology.port), (g : Ast.port_instance_general)) =
     let name = value [ g.name.data ] in
@@ -232,7 +236,8 @@ let roles ~type_env ~runtime (d : Topology.instance_def) =
         let n = g.name.data in
         Dependency { functor_only = String.length n > 0 && n.[0] = '_' }
     | _, Sync_input
-      when name <> method_ && name <> "connect"
+      when name <> method_
+           && name <> default_constructor
            && (g.port <> None || ocaml_type <> None) ->
         let val_ = Option.value ~default:name (annotation "name" p.pre) in
         let type_ =
@@ -611,6 +616,11 @@ let partition_instances_by_group non_rt groups =
       if insts <> [] then Some (gname, insts) else None)
     group_order
 
+(* Whether one of the dependencies [deps] takes the value of the instance
+   [i]: one that the functor does not only take as a module. *)
+let takes_value deps (i : inst) =
+  List.exists (fun d -> d.target = i.full && not d.functor_only) deps
+
 (* For each group, compute which values it must return: those that later
    groups take as arguments. This includes both instances produced by this
    group and pass-through values received from earlier groups that later
@@ -633,12 +643,7 @@ let cross_group_exports partitioned =
               List.concat_map (fun i -> i.deps) later_insts)
             (List.filteri (fun j _ -> j > i) partitioned)
         in
-        List.filter
-          (fun i ->
-            List.exists
-              (fun d -> d.target = i.full && not d.functor_only)
-              later_deps)
-          all_up_to.(i))
+        List.filter (takes_value later_deps) all_up_to.(i))
     partitioned
 
 (* A value that the generated code binds at its top level: the term of the
@@ -791,12 +796,7 @@ let groups ~plan layout =
       | _ ->
           let used (i : inst) =
             List.exists (fun (e : inst) -> e.full = i.full) exports
-            || List.exists
-                 (fun j ->
-                   List.exists
-                     (fun d -> d.target = i.full && not d.functor_only)
-                     j.deps)
-                 insts
+            || takes_value (List.concat_map (fun j -> j.deps) insts) i
           in
           let steps =
             List.filter_map
@@ -989,8 +989,7 @@ let term ~type_env ~names b =
   let parts = names inst.name b.id.data in
   let source =
     match b.param with
-    | None -> External { home = fst (implementation inst); key }
-    | Some (p : Ast.spec_param) when p.external_ ->
+    | None | Some { Ast.external_ = true; _ } ->
         External { home = fst (implementation inst); key }
     | Some p ->
         let default =
