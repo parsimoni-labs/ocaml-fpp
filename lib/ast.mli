@@ -668,6 +668,15 @@ type translation_unit = { tu_members : module_member node annotated list }
 val string_of_type_int : type_int -> string
 (** [string_of_type_int t] is the keyword of [t], such as ["U32"]. *)
 
+val string_of_type_float : type_float -> string
+(** [string_of_type_float t] is the keyword of [t], such as ["F32"]. *)
+
+val string_of_limit_kind : limit_kind -> string
+(** [string_of_limit_kind k] is the keyword of [k], such as ["red"]. *)
+
+val string_of_component_kind : component_kind -> string
+(** [string_of_component_kind k] is the keyword of [k], such as ["active"]. *)
+
 val string_of_special_port_kind : special_port_kind -> string
 (** [string_of_special_port_kind k] is the keywords of [k], such as
     ["command recv"]. *)

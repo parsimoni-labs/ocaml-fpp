@@ -522,6 +522,18 @@ let string_of_type_int = function
   | U32 -> "U32"
   | U64 -> "U64"
 
+let string_of_type_float = function F32 -> "F32" | F64 -> "F64"
+
+let string_of_limit_kind = function
+  | Red -> "red"
+  | Orange -> "orange"
+  | Yellow -> "yellow"
+
+let string_of_component_kind = function
+  | Active -> "active"
+  | Passive -> "passive"
+  | Queued -> "queued"
+
 let string_of_special_port_kind = function
   | Command_recv -> "command recv"
   | Command_reg -> "command reg"

@@ -24,19 +24,19 @@ let check_inst_forbids ~scope (i : Ast.def_component_instance) kind_str
 
 let check_kind_props ~scope ~loc (i : Ast.def_component_instance)
     (kind : Ast.component_kind) =
+  let k = Ast.string_of_component_kind kind in
   match kind with
-  | Active ->
-      check_inst_requires ~scope ~loc i "active" i.queue_size "queue size"
+  | Active -> check_inst_requires ~scope ~loc i k i.queue_size "queue size"
   | Queued ->
-      check_inst_requires ~scope ~loc i "queued" i.queue_size "queue size"
-      @ check_inst_forbids ~scope i "queued" i.stack_size "stack size"
-      @ check_inst_forbids ~scope i "queued" i.priority "priority"
-      @ check_inst_forbids ~scope i "queued" i.cpu "cpu"
+      check_inst_requires ~scope ~loc i k i.queue_size "queue size"
+      @ check_inst_forbids ~scope i k i.stack_size "stack size"
+      @ check_inst_forbids ~scope i k i.priority "priority"
+      @ check_inst_forbids ~scope i k i.cpu "cpu"
   | Passive ->
-      check_inst_forbids ~scope i "passive" i.queue_size "queue size"
-      @ check_inst_forbids ~scope i "passive" i.stack_size "stack size"
-      @ check_inst_forbids ~scope i "passive" i.priority "priority"
-      @ check_inst_forbids ~scope i "passive" i.cpu "cpu"
+      check_inst_forbids ~scope i k i.queue_size "queue size"
+      @ check_inst_forbids ~scope i k i.stack_size "stack size"
+      @ check_inst_forbids ~scope i k i.priority "priority"
+      @ check_inst_forbids ~scope i k i.cpu "cpu"
 
 let check_base_id ~scope tu_env (i : Ast.def_component_instance) =
   let base_val, base_diags = eval_expr ~scope tu_env i.base_id in

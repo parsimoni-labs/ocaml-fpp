@@ -119,8 +119,7 @@ and pp_expr_node ppf e = pp_expr ppf e.data
 
 and pp_type_name ppf : type_name -> unit = function
   | Bool -> Fmt.string ppf "bool"
-  | Float F32 -> Fmt.string ppf "F32"
-  | Float F64 -> Fmt.string ppf "F64"
+  | Float t -> Fmt.string ppf (string_of_type_float t)
   | Int t -> Fmt.string ppf (string_of_type_int t)
   | String None -> Fmt.string ppf "string"
   | String (Some e) -> Fmt.pf ppf "string size %a" pp_expr_node e
@@ -348,12 +347,7 @@ let limits kw ppf = function
   | [] -> ()
   | ls ->
       let limit ppf (k, e) =
-        Fmt.pf ppf "%s %a"
-          (match k.data with
-          | Red -> "red"
-          | Orange -> "orange"
-          | Yellow -> "yellow")
-          pp_expr_node e
+        Fmt.pf ppf "%s %a" (string_of_limit_kind k.data) pp_expr_node e
       in
       Fmt.pf ppf " %s { %a }" kw (Fmt.list ~sep:comma limit) ls
 
@@ -425,10 +419,7 @@ let component_member_node ind ppf (m : component_member node) =
 
 let def_component ind ppf (c : def_component) =
   Fmt.pf ppf "%s component %a %a"
-    (match c.kind with
-    | Active -> "active"
-    | Passive -> "passive"
-    | Queued -> "queued")
+    (string_of_component_kind c.kind)
     id c.name
     (members component_member_node ind)
     c.members
