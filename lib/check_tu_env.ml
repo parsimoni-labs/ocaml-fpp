@@ -857,6 +857,14 @@ let eval_binop ~scope loc op ((_, lv) as l)
   | Ast.Div, _, _ -> arith ( / ) ( /. )
   | (Ast.Lshift | Ast.Rshift), _, _ -> eval_shift ~scope op l r diags
 
+type next_id = int option
+
+let first_id = Some 0
+
+let identifier next given =
+  let id = Option.value given ~default:next in
+  (id, Option.map succ id)
+
 let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
   match e.data with
   | Ast.Literal (Ast.Int s) -> (
@@ -1108,27 +1116,27 @@ and eval_qual_or_dot ~scope tu_env inner field =
       eval_dot_access ~scope v field diags
 
 (* The values of the constants of [e], in [env], in their order, each
-   computed when it is needed: its own, or the one before it plus one. *)
+   computed when it is needed: its own, or the one after the one before it. *)
 and enum_values ~scope env (e : Ast.def_enum) =
-  let value (d : Ast.def_enum_constant) prev =
+  let given (d : Ast.def_enum_constant) =
     match d.value with
-    | Some _ when Hashtbl.mem eval_visiting d.name.loc -> None
+    | Some _ when Hashtbl.mem eval_visiting d.name.loc -> Some None
     | Some x ->
         Hashtbl.replace eval_visiting d.name.loc ();
         let v = eval_typed ~scope env (in_enum e x) in
         Hashtbl.remove eval_visiting d.name.loc;
-        int_of_value (fst v)
-    | None -> Option.map succ prev
+        Some (int_of_value (fst v))
+    | None -> None
   in
-  let rec from prev constants () =
+  let rec from next constants () =
     match constants with
     | [] -> Seq.Nil
     | ann :: rest ->
         let d = (Ast.unannotate ann).Ast.data in
-        let v = value d prev in
-        Seq.Cons ((d, v), from v rest)
+        let v, next = identifier next (given d) in
+        Seq.Cons ((d, v), from next rest)
   in
-  from (Some (-1)) e.constants
+  from first_id e.constants
 
 let eval_expr ~scope tu_env e =
   let v, diags = eval_typed ~scope tu_env e in
@@ -1154,8 +1162,21 @@ let eval_numeric ~scope tu_env (e : Ast.expr Ast.node) what =
 
 let eval_id ~scope tu_env (e : Ast.expr Ast.node) what =
   match eval_numeric ~scope tu_env e what with
-  | Some n, diags -> (Some n, diags @ check_nonnegative ~scope e n)
-  | r -> r
+  | Some n, [] -> (
+      match check_nonnegative ~scope e n with
+      | [] -> (Some n, [])
+      | diags -> (None, diags))
+  | _, diags -> (None, diags)
+
+let eval_identifier ~scope tu_env next e what =
+  let given, diags =
+    match e with
+    | None -> (None, [])
+    | Some e ->
+        let id, diags = eval_id ~scope tu_env e what in
+        (Some id, diags)
+  in
+  (identifier next given, diags)
 
 let check_numeric_expr ~scope tu_env e what =
   snd (eval_numeric ~scope tu_env e what)
