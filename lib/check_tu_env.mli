@@ -306,6 +306,14 @@ val check_struct_expr_dupes :
 val resolve_alias : tu_env -> Ast.type_name -> Ast.type_name
 (** [resolve_alias env tn] is [tn] with type aliases followed. *)
 
+val int_type : Ast.type_int -> [ `Signed | `Unsigned ] * int
+(** [int_type k] is the signedness and the width in bits of the integer type
+    [k]. *)
+
+val numeric : Ast.type_name -> ([ `Signed | `Unsigned | `Float ] * int) option
+(** [numeric tn] is the kind and the width in bits of [tn], if it is a numeric
+    type. *)
+
 val is_integer_type : Ast.type_name -> bool
 (** [is_integer_type tn] is [true] if [tn] is an integer type. *)
 

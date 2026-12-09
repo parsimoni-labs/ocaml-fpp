@@ -72,9 +72,7 @@ let rec underlying ~visited env (tn : Ast.type_name) =
       | Some _ -> `Other)
   | Ast.Bool | Ast.Float _ | Ast.String _ -> `Other
 
-let signed = function
-  | Ast.I8 | I16 | I32 | I64 -> true
-  | U8 | U16 | U32 | U64 -> false
+let signed k = fst (int_type k) = `Signed
 
 let check_type ~scope ~loc env name def rule =
   let fail what =

@@ -545,21 +545,6 @@ let equal_type_name (a : Ast.type_name) (b : Ast.type_name) =
   | Ast.String a, Ast.String b -> Option.equal equal_expr a b
   | _ -> a = b
 
-(* Numeric types that convert to each other by widening, and their width. *)
-let numeric (tn : Ast.type_name) =
-  match tn with
-  | Int I8 -> Some (`Signed, 8)
-  | Int I16 -> Some (`Signed, 16)
-  | Int I32 -> Some (`Signed, 32)
-  | Int I64 -> Some (`Signed, 64)
-  | Int U8 -> Some (`Unsigned, 8)
-  | Int U16 -> Some (`Unsigned, 16)
-  | Int U32 -> Some (`Unsigned, 32)
-  | Int U64 -> Some (`Unsigned, 64)
-  | Float F32 -> Some (`Float, 32)
-  | Float F64 -> Some (`Float, 64)
-  | _ -> None
-
 (* [same_type ~tu_env a b] is [true] if [a] and [b] name one type of the
    translation unit [tu_env], whatever their spelling. *)
 let same_type ~tu_env (a : Ast.type_name) (b : Ast.type_name) =
@@ -572,18 +557,19 @@ let same_type ~tu_env (a : Ast.type_name) (b : Ast.type_name) =
   | Ast.Qual a, Ast.Qual b -> String.equal (full_name a) (full_name b)
   | _ -> equal_type_name a b
 
-(* Whether a value of type [a] can be passed where [b] is expected. *)
+(* Whether data of type [a] can be passed where [b] is expected, as fpp-check
+   decides it for state machines: [a] and [b] are the same type or, once
+   aliases are followed, two string types or two numeric types where [b]
+   widens [a]. An alias is not the type that it names. *)
 let converts ~tu_env a b =
-  equal_type_name a b
-  ||
-  let a = Check_tu_env.resolve_alias tu_env a
-  and b = Check_tu_env.resolve_alias tu_env b in
   same_type ~tu_env a b
   ||
-  match (a, b) with
+  match
+    (Check_tu_env.resolve_alias tu_env a, Check_tu_env.resolve_alias tu_env b)
+  with
   | Ast.String _, Ast.String _ -> true
-  | _ -> (
-      match (numeric a, numeric b) with
+  | a, b -> (
+      match (Check_tu_env.numeric a, Check_tu_env.numeric b) with
       | Some (ka, wa), Some (kb, wb) -> ka = kb && wa <= wb
       | _ -> false)
 

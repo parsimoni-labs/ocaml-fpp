@@ -712,6 +712,22 @@ let eval_subscript_access ~scope arr_val idx_val arr_loc idx_loc diags =
       else (List.nth elts n, diags)
   | _ -> (Unknown, diags)
 
+let int_type : Ast.type_int -> [ `Signed | `Unsigned ] * int = function
+  | I8 -> (`Signed, 8)
+  | I16 -> (`Signed, 16)
+  | I32 -> (`Signed, 32)
+  | I64 -> (`Signed, 64)
+  | U8 -> (`Unsigned, 8)
+  | U16 -> (`Unsigned, 16)
+  | U32 -> (`Unsigned, 32)
+  | U64 -> (`Unsigned, 64)
+
+let numeric : Ast.type_name -> _ = function
+  | Ast.Int k -> Some (int_type k :> [ `Signed | `Unsigned | `Float ] * int)
+  | Ast.Float F32 -> Some (`Float, 32)
+  | Ast.Float F64 -> Some (`Float, 64)
+  | Ast.Bool | Ast.String _ | Ast.Qual _ -> None
+
 (* Whether the type [tn] names in [env] is displayable, so that it has a
    known size: an abstract type, and a type that contains one, is not. A
    type that names nothing is reported elsewhere. *)
@@ -865,20 +881,17 @@ let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
   | Ast.Literal (Ast.Bool b) -> (Bool b, [])
   | Ast.Paren inner -> eval_typed ~scope tu_env inner
   | Ast.Sizeof t -> (
-      match t.data with
-      | Bool | Int (I8 | U8) -> (Int 1, [])
-      | Int (I16 | U16) -> (Int 2, [])
-      | Int (I32 | U32) | Float F32 -> (Int 4, [])
-      | Int (I64 | U64) | Float F64 -> (Int 8, [])
-      | String _ -> (Unknown, [])
-      | Qual qi when not (displayable ~visited:[] tu_env t.data) ->
+      match (t.data, numeric t.data) with
+      | _, Some (_, bits) -> (Int (bits / 8), [])
+      | Bool, None -> (Int 1, [])
+      | Qual qi, None when not (displayable ~visited:[] tu_env t.data) ->
           ( Unknown,
             [
               errorf ~scope t.loc
                 "size of type '%s' is not known: it is not displayable"
                 (Ast.string_of_qual_ident qi.data);
             ] )
-      | Qual _ -> (Unknown, []))
+      | _, None -> (Unknown, []))
   | Ast.Unop (Ast.Minus, inner) -> (
       let v, diags = eval_typed ~scope tu_env inner in
       match v with
