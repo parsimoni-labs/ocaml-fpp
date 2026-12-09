@@ -271,11 +271,11 @@ let enter_module env name =
   | Some child -> overlay_env ~parent:env ~child
   | None -> env
 
-(* [find env field qi] looks [qi] up in the maps that [field] selects. The
-   first identifier is searched in all the enclosing modules, or only at the
-   top level if [qi] is absolute, and each other one only in the module before
-   it. Returns the definition, and the environment to resolve the names that it
-   uses. *)
+(* [find env field qi] is the definition of [qi] in the maps that [field]
+   selects, with the environment that resolves the names it uses. The first
+   identifier is searched in all the enclosing modules, or only at the top
+   level if [qi] is absolute, and each other one only in the module before
+   it. *)
 let find env field (qi : Ast.qual_ident) =
   let rec walk ~scope env = function
     | [] -> None
@@ -360,44 +360,6 @@ let check_symbol_as_type ~scope tu_env (qi : Ast.qual_ident Ast.node) =
              (article kind)
              (string_of_symbol_kind kind));
       ]
-
-let check_symbol_as_constant ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Constant ] tu_env qi.data with
-  | Some (Constant, _) -> []
-  | Some (Type, _) ->
-      [
-        error ~sm_name:scope qi.loc
-          (Fmt.str "'%s' is a type, not a constant"
-             (Ast.string_of_qual_ident qi.data));
-      ]
-  | Some (kind, _) ->
-      [
-        error ~sm_name:scope qi.loc
-          (Fmt.str "'%s' is %s %s, not a constant"
-             (Ast.string_of_qual_ident qi.data)
-             (article kind)
-             (string_of_symbol_kind kind));
-      ]
-  | None -> []
-
-let check_symbol_as_component ~scope tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Component ] tu_env qi.data with
-  | Some (Component, _) -> []
-  | Some (Module, _) ->
-      [
-        error ~sm_name:scope qi.loc
-          (Fmt.str "'%s' is a module, not a component"
-             (Ast.string_of_qual_ident qi.data));
-      ]
-  | Some (kind, _) ->
-      [
-        error ~sm_name:scope qi.loc
-          (Fmt.str "'%s' is %s %s, not a component"
-             (Ast.string_of_qual_ident qi.data)
-             (article kind)
-             (string_of_symbol_kind kind));
-      ]
-  | None -> undefined ~want:[ Component ] ~scope tu_env qi "component"
 
 let check_symbol_as_topology ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   match resolve_symbol ~want:[ Topology ] tu_env qi.data with
