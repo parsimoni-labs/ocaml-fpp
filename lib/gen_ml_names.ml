@@ -163,6 +163,17 @@ let name_parts qs =
     if Hashtbl.find count (key q) > 1 then String.split_on_char '.' q
     else [ own q ]
 
+let first_of ~key xs =
+  let seen = Hashtbl.create 16 in
+  List.filter
+    (fun x ->
+      let k = key x in
+      if Hashtbl.mem seen k then false
+      else (
+        Hashtbl.add seen k ();
+        true))
+    xs
+
 type spelling = string * Ast.ident Ast.node * string
 
 let error ~scope loc fmt =

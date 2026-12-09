@@ -288,18 +288,6 @@ type inst = {
 }
 (* An instance of the expanded topology, as the builder sees it. *)
 
-(* The members of [xs] whose [key] is not that of one before them. *)
-let first_of ~key xs =
-  let seen = Hashtbl.create 16 in
-  List.filter
-    (fun x ->
-      let k = key x in
-      if Hashtbl.mem seen k then false
-      else (
-        Hashtbl.add seen k ();
-        true))
-    xs
-
 (* The instance of full name [full], defined by [def], with the OCaml name
    [parts] of [full] and the overrides [overrides], before its dependencies and
    arguments are known: {!connect} gives them. *)
@@ -1131,7 +1119,8 @@ let hidden_modules plans =
 (* The plan of the topology [t] of instances [non_rt], with the OCaml names
    [names] of the values that the generated code binds, and the overrides that
    OCaml cannot write. *)
-let topology ~type_env ~names ((t : Topology.t), non_rt, construction) =
+let topology ~type_env ~names ~module_ ((t : Topology.t), non_rt, construction)
+    =
   let layout = layout non_rt construction in
   let returned = List.concat_map returned layout in
   let plans =
@@ -1147,7 +1136,7 @@ let topology ~type_env ~names ((t : Topology.t), non_rt, construction) =
   let groups = groups ~plan layout in
   ( {
       name = t.topo.name.data;
-      module_ = module_ [ t.topo.name.data ];
+      module_;
       instances = List.map (fun (_, (i, _)) -> i) plans;
       groups;
       let_syntax =
@@ -1198,32 +1187,36 @@ let clashes_of ~names instances bound (topologies : topology list) =
          (fun b -> (what b, b.id, value (names b.inst.name b.id.data)))
          bound)
 
+(* The definition of each instance of the expansions [expanded], once each,
+   and the error of each whose component is not defined, at its first
+   occurrence. *)
+let definitions ctx expanded =
+  List.partition_map
+    (fun (full, (ci : Ast.spec_comp_instance)) ->
+      match Topology.instance_def ctx full with
+      | Ok def -> Left (full, def)
+      | Error e -> Right (err ci.instance.loc "instance '%s': %s" full e))
+    (first_of ~key:fst
+       (List.concat_map
+          (fun ((t : Topology.t), _) -> Topology.instance_names t.members)
+          expanded))
+
 let v tu defs =
   let type_env = build_type_env tu in
   let ctx = Topology.of_translation_unit tu in
   let all = Topology.expand_all tu in
-  let expanded =
+  let found =
     List.filter_map
-      (fun d ->
-        Option.map (fun t -> (t, Topology.connections t)) (Topology.find all d))
+      (fun (d, m) -> Option.map (fun t -> (t, m)) (Topology.find all d))
       defs
   in
+  let expanded = List.map (fun (t, _) -> (t, Topology.connections t)) found in
   let parts =
     name_parts
       (first_of ~key:Fun.id
          (List.concat_map (fun (t, conns) -> full_names t conns) expanded))
   in
-  let defs, undefined =
-    List.partition_map
-      (fun (full, (ci : Ast.spec_comp_instance)) ->
-        match Topology.instance_def ctx full with
-        | Ok def -> Left (full, def)
-        | Error e -> Right (err ci.instance.loc "instance '%s': %s" full e))
-      (first_of ~key:fst
-         (List.concat_map
-            (fun ((t : Topology.t), _) -> Topology.instance_names t.members)
-            expanded))
-  in
+  let defs, undefined = definitions ctx expanded in
   let def full = List.assoc_opt full defs in
   let built, wiring =
     List.split (List.map (instances ~def ~type_env ~parts) expanded)
@@ -1235,7 +1228,12 @@ let v tu defs =
       (List.concat_map (fun (_, non_rt, _) -> bindings non_rt) built)
   in
   let names = binding_names bound in
-  let topologies = List.map (topology ~type_env ~names) built in
+  let topologies =
+    List.map
+      (fun ((t, _, _) as b) ->
+        topology ~type_env ~names ~module_:(List.assq t found) b)
+      built
+  in
   let plans = List.map fst topologies in
   let instances = List.concat_map (fun (_, non_rt, _) -> non_rt) built in
   (* An instance of several topologies, or a module that hides one in the code

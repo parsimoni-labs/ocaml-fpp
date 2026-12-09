@@ -66,8 +66,12 @@ type job =
 
 val v : Ast.translation_unit -> job -> (file, Check.diagnostic list) result
 (** [v tu job] is the code of [job], or why it cannot be generated, which FPP
-    accepts: the errors that {!Check.run} reports in its state machines, or else
-    those of {!Gen_ml_sm.v}, then those of {!Gen_ml_topology.v} in its
+    accepts. Each state machine and topology of [job] is a unit, once by its
+    full name, in a module named after its own name, or after its full name, its
+    parts joined by [_], where another unit has an own name that is spelt the
+    same in OCaml. The errors are each unit whose module is spelt as that of one
+    before it, then the errors that {!Check.run} reports in its state machines,
+    or else those of {!Gen_ml_sm.v}, then those of {!Gen_ml_topology.v} in its
     topologies. In a unikernel, the entry point parses [Mirage_bootvar.argv],
     sets up logging and the random number generator, forces the last lazy group
     binding of the last topology, and runs the main loop of the OS module of the

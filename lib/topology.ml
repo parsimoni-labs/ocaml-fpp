@@ -14,7 +14,8 @@ type t = {
 
 type ctx = {
   root : tu_env;
-  expanded : (string, t) Hashtbl.t;
+  expanded : (Ast.loc, t) Hashtbl.t;
+      (** The expansions, by the location of the name of their definition. *)
   mutable expanding : string list;  (** Topologies whose expansion has begun. *)
   comps : (string, Ast.def_component_instance * Ast.def_component) Hashtbl.t;
 }
@@ -206,16 +207,15 @@ let errorf error loc fmt = Fmt.kstr (error loc) fmt
 let interface_instance env (qi : Ast.qual_ident Ast.node) =
   symbol `Instance env qi.data
 
-(** [port_of_topology ctx error ~inner loc name port] is the instance port that
-    the port [port] of the topology [name] stands for, if its instance is in
-    that topology: the topology reports it otherwise. [inner] is the names of
-    the topologies and instances in scope. *)
-let port_of_topology ctx error ~inner loc name port =
-  match Hashtbl.find_opt ctx.expanded name with
-  | _ when not (List.mem name inner) ->
+(** [port_of_topology error ~inner loc name port] is the instance port that the
+    port [port] of the topology [name] stands for, if its instance is in that
+    topology: the topology reports it otherwise. [inner] is the expansions of
+    the topologies in scope. *)
+let port_of_topology error ~inner loc name port =
+  match List.find_opt (fun t -> t.full_name = name) inner with
+  | None ->
       errorf error loc "instance '%s' not in topology" name;
       None
-  | None -> None
   | Some t -> (
       let alias =
         List.find_map
@@ -246,10 +246,10 @@ let defined env error (qi : Ast.qual_ident Ast.node) =
       List.iter (fun (d : diagnostic) -> error d.loc d.msg) ds;
       false
 
-(** [resolve_port_id ctx env error ~inner p] is [p], [instance.port] or
+(** [resolve_port_id env error ~inner p] is [p], [instance.port] or
     [topology.port], as a port of an instance named by its full name, or [None]
     when it names no instance or topology. *)
-let resolve_port_id ctx env error ~inner (p : Ast.port_instance_id Ast.node) =
+let resolve_port_id env error ~inner (p : Ast.port_instance_id Ast.node) =
   let qi = p.data.component in
   match interface_instance env qi with
   | Some ({ def = Instance_def _; _ } as s) ->
@@ -270,7 +270,7 @@ let resolve_port_id ctx env error ~inner (p : Ast.port_instance_id Ast.node) =
             }
           in
           { p with data })
-        (port_of_topology ctx error ~inner p.loc full_name p.data.port.data)
+        (port_of_topology error ~inner p.loc full_name p.data.port.data)
   | _ -> if defined env error qi then Some p else None
 
 let resolve_connection env ~port
@@ -402,7 +402,7 @@ let instance_components ctx members own =
     (instance_names members |> List.map fst |> List.append (connection_ends own))
 
 let rec expand ctx full env (topo : Ast.def_topology) =
-  match Hashtbl.find_opt ctx.expanded full with
+  match Hashtbl.find_opt ctx.expanded topo.name.loc with
   | Some t -> t
   | None ->
       let outer = ctx.expanding in
@@ -412,7 +412,7 @@ let rec expand ctx full env (topo : Ast.def_topology) =
           ~finally:(fun () -> ctx.expanding <- outer)
           (fun () -> expand_members ctx full env topo)
       in
-      Hashtbl.replace ctx.expanded full t;
+      Hashtbl.replace ctx.expanded topo.name.loc t;
       t
 
 and expand_members ctx full env topo =
@@ -421,8 +421,7 @@ and expand_members ctx full env topo =
   let unique = unique_members env error topo.Ast.members in
   let parts = expand_parts ctx env unique in
   let transitive = transitive_parts parts in
-  let inner = List.map (fun p -> p.full_name) transitive in
-  let port = resolve_port_id ctx env error ~inner in
+  let port = resolve_port_id env error ~inner:transitive in
   let seen_ports = Hashtbl.create 8 in
   let own = List.filter_map (own_member env error ~port seen_ports) unique in
   let members =
@@ -464,7 +463,7 @@ and expand_parts ctx env members =
     members
 
 (** The topologies of a translation unit, with their full name and scope. *)
-let topologies root (tu : Ast.translation_unit) =
+let scoped_topologies root (tu : Ast.translation_unit) =
   let topology ~scope env (n : Ast.module_member Ast.node) =
     match n.data with
     | Ast.Def_topology t -> [ (qualified scope t.name.data, env, t) ]
@@ -476,7 +475,12 @@ let expand_all (tu : Ast.translation_unit) =
   let ctx = of_translation_unit tu in
   List.map
     (fun (full, env, t) -> expand ctx full env t)
-    (topologies ctx.root tu)
+    (scoped_topologies ctx.root tu)
+
+let topologies tu =
+  List.map
+    (fun (full, _, t) -> (full, t))
+    (scoped_topologies (of_translation_unit tu).root tu)
 
 let find all (topo : Ast.def_topology) =
   match List.find_opt (fun t -> t.topo == topo) all with
@@ -1003,6 +1007,7 @@ type async_kind = Port | Command | Internal | State_machine
 type async_input = {
   kind : async_kind;
   name : string;
+  loc : Ast.loc;
   port : string option;
   size : int option;
   priority : int option;
@@ -1024,13 +1029,22 @@ let queue_full = function
 
 let async_inputs env (comp : Ast.def_component) =
   let priority p = Option.bind p (eval_int env) in
-  let input ?port ?(size = Some 1) kind name p q =
-    { kind; name; port; size; priority = priority p; queue_full = queue_full q }
-  in
   let cmd_port = special_port comp Ast.Command_recv in
   List.filter_map
     (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
+      let (n : Ast.component_member Ast.node) = Ast.unannotate ann in
+      let input ?port ?(size = Some 1) kind name p q =
+        {
+          kind;
+          name;
+          loc = n.loc;
+          port;
+          size;
+          priority = priority p;
+          queue_full = queue_full q;
+        }
+      in
+      match n.data with
       | Ast.Spec_port_instance p when (general p).kind = Async_input ->
           let g = general p in
           let size = Check_tu_env.port_size env g in
