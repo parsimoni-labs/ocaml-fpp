@@ -349,10 +349,20 @@ let test_command_pattern_targets () =
     ]
     conns
 
+(* The warnings of [src] about its unconnected ports, with the other analyses
+   off. *)
+let unconnected_warnings src =
+  diags_with_config
+    ~warning_spec:[ Disable_all; Enable Unconnected ]
+    ~error_spec:[] src
+  |> with_severity `Warning
+  |> List.map (fun (d : Fpp.Check.diagnostic) -> d.msg)
+
 (* The inputs of a pattern source are connected by the pattern. *)
 let test_pattern_inputs_connected () =
-  expect_no_warnings
-    {|
+  Alcotest.(check (list string)) "no unconnected port" []
+  @@ unconnected_warnings
+       {|
     module Fw {
       port Time
     }
@@ -387,8 +397,7 @@ let test_command_source_inputs_connected () =
   Alcotest.(check (list string))
     "only the output port is not connected"
     [ "port 'd.seqRespOut' is not connected" ]
-  @@ List.map (fun (d : Fpp.Check.diagnostic) -> d.msg)
-  @@ warnings
+  @@ unconnected_warnings
        {|
     module Fw {
       port Cmd
@@ -940,12 +949,21 @@ let test_queues () =
     [ "M.Sub M.r Q 4 " ^ inputs; "T M.r Q 4 " ^ inputs; "T M.q Q 10 " ^ inputs ]
     got
 
+(* The synchronous port cycles that [src] warns of, each at its line and
+   column. *)
+let sync_cycles src =
+  warnings src
+  |> List.filter_map (fun (d : Fpp.Check.diagnostic) ->
+      if msg_contains ~substr:"cycle" d.msg then
+        Fmt.kstr Option.some "%d:%d: %s" d.loc.line d.loc.col d.msg
+      else None)
+
 (* The synchronous port cycles of the instances that a topology declares, at
    the declaration of the first: connections to other instances are errors,
    as in fpp-check, and take no part. *)
 let test_sync_cycles () =
   let cycles declared =
-    Fmt.str
+    Fmt.kstr sync_cycles
       {|port P
 passive component C {
   sync input port i: P
@@ -964,17 +982,86 @@ topology T {
 }
 |}
       declared
-    |> warnings
-    |> List.filter_map (fun (d : Fpp.Check.diagnostic) ->
-        if msg_contains ~substr:"cycle" d.msg then
-          Fmt.kstr Option.some "%d:%d: %s" d.loc.line d.loc.col d.msg
-        else None)
   in
   Alcotest.(check (list string))
     "declared"
     [ "11:12: synchronous port cycle: b -> c -> b" ]
     (cycles "instance a\n  instance b\n  instance c");
   Alcotest.(check (list string)) "undeclared" [] (cycles "instance a")
+
+(* The connections that a pattern makes are connections of the topology, and
+   can close a synchronous cycle, as those of an imported topology and those
+   through the ports of a topology do. *)
+let test_sync_cycle_connections () =
+  let c =
+    {|port P
+passive component C {
+  sync input port i: P
+  output port o: P
+}
+instance a: C base id 0x100
+instance b: C base id 0x200
+|}
+  in
+  Alcotest.(check (list string))
+    "pattern"
+    [ "14:12: synchronous port cycle: timer -> c -> timer" ]
+    (sync_cycles
+       {|module Fw { port Time }
+port P
+passive component Timer {
+  sync input port timeGetIn: Fw.Time
+  output port out: P
+}
+passive component C {
+  sync input port inp: P
+  time get port timeGetOut
+}
+instance timer: Timer base id 0x100
+instance c: C base id 0x200
+topology T {
+  instance timer
+  instance c
+  time connections instance timer
+  connections G { timer.out -> c.inp }
+}
+|});
+  Alcotest.(check (list string))
+    "import"
+    [ "9:12: synchronous port cycle: a -> b -> a" ]
+    (sync_cycles
+       (c
+      ^ {|topology Sub {
+  instance a
+  instance b
+  connections X { a.o -> b.i }
+}
+topology T {
+  import Sub
+  connections Y { b.o -> a.i }
+}
+|}
+       ));
+  Alcotest.(check (list string))
+    "topology ports"
+    [ "9:12: synchronous port cycle: a -> b -> a" ]
+    (sync_cycles
+       (c
+      ^ {|topology Sub {
+  instance a
+  port pi = a.i
+  port po = a.o
+}
+topology T {
+  instance Sub
+  instance b
+  connections Y {
+    b.o -> Sub.pi
+    Sub.po -> b.i
+  }
+}
+|}
+       ))
 
 (* As fpp-check, a value where an integer is expected stands for its integer
    part: a port size of 2.5 is 2, a queue size of 10.5 is 10. *)
@@ -1188,6 +1275,8 @@ let suite =
       Alcotest.test_case "template_instance_args" `Quick
         test_template_instance_args;
       Alcotest.test_case "sync_cycles" `Quick test_sync_cycles;
+      Alcotest.test_case "sync_cycle_connections" `Quick
+        test_sync_cycle_connections;
       Alcotest.test_case "float_sizes" `Quick test_float_sizes;
       Alcotest.test_case "unmatched_either_end" `Quick test_unmatched_either_end;
       Alcotest.test_case "integer_values" `Quick test_integer_values;
