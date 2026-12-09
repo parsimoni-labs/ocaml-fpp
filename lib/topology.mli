@@ -168,6 +168,13 @@ type async_input = {
 }
 (** The type for inputs that put a message on their component's queue. *)
 
+val async_inputs : Check_tu_env.tu_env -> Ast.def_component -> async_input list
+(** [async_inputs env comp] is the asynchronous inputs of [comp], defined in
+    [env], in its order: its asynchronous input ports, general or special, its
+    asynchronous commands, its internal ports and its state machine instances.
+    The ports of the interfaces it imports count once {!resolve_component} has
+    put them in [comp]. *)
+
 val queue_full : Ast.queue_full Ast.node option -> Ast.queue_full
 (** [queue_full q] is the behaviour on a full queue that [q] gives, [Assert] if
     none, as the FPP specification says (section 5.4). *)

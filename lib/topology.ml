@@ -1019,8 +1019,6 @@ let queue_full = function
   | Some (q : Ast.queue_full Ast.node) -> q.data
   | None -> Ast.Assert
 
-(* The asynchronous inputs of [comp], resolved as {!resolve_component} does,
-   with the names it uses defined in [env]. *)
 let async_inputs env (comp : Ast.def_component) =
   let priority p = Option.bind p (eval_int env) in
   let input ?port ?(size = Some 1) kind name p q =
@@ -1030,14 +1028,12 @@ let async_inputs env (comp : Ast.def_component) =
   List.filter_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_port_instance (General g) when g.kind = Async_input ->
+      | Ast.Spec_port_instance p when (general p).kind = Async_input ->
+          let g = general p in
           let size = Check_tu_env.port_size env g in
           Some
             (input ~port:g.name.data ~size Port g.name.data g.priority
                g.queue_full)
-      | Ast.Spec_port_instance (Special s) when s.input_kind = Some Ast.Async ->
-          Some
-            (input ~port:s.name.data Port s.name.data s.priority s.queue_full)
       | Ast.Spec_command c when c.kind = Async ->
           Some
             (input ?port:cmd_port Command c.name.data c.priority c.queue_full)
