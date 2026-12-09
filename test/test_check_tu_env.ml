@@ -64,6 +64,10 @@ let test_binary_ops () =
     constant e = a / 2
   |}
 
+(* fpp-check's reason that an index is not one of an array of [n + 1]
+   elements. *)
+let outside n = Fmt.str "index value is not in the range [0, %d]" n
+
 (* A shift takes integer or enum operands and an amount in [0, 255], and
    binds less tightly than [+]; the out-of-bounds subscripts show the values.
 *)
@@ -79,11 +83,11 @@ let test_shifts () =
   List.iter
     (fun (e, substr) -> expect_error ~substr ("constant c = " ^ e))
     [
-      ("[0][1 + 2 >> 1]", "array index 1 is out of bounds");
-      ("[0][64 >> 2 >> 1]", "array index 8 is out of bounds");
-      ("[0][3 << 2]", "array index 12 is out of bounds");
-      ("[0][-8 >> 1]", "array index -4 is negative");
-      ("[0][-7 >> 1]", "array index -4 is negative");
+      ("[0][1 + 2 >> 1]", "invalid integer value 1: " ^ outside 0);
+      ("[0][64 >> 2 >> 1]", "invalid integer value 8: " ^ outside 0);
+      ("[0][3 << 2]", "invalid integer value 12: " ^ outside 0);
+      ("[0][-8 >> 1]", "invalid integer value -4: value may not be negative");
+      ("[0][-7 >> 1]", "invalid integer value -4: value may not be negative");
       ("2 << -1", "invalid shift amount");
       ("2 >> 256", "invalid shift amount");
       ("1.5 << 2", "F64 is not an integer or enum type");
@@ -355,12 +359,27 @@ let test_sizeof_values () =
     (framework
    ^ "\nstruct S { x: U32, y: [2] bool }\nenum E { A = sizeof(S), B = 5 }")
 
+(* An integer literal has its value however large, and fpp-check reports a
+   value out of the range of its use, at the literal: here an array size. *)
+let test_large_literals () =
+  let size literal value =
+    Alcotest.(check (list string))
+      literal
+      [ Fmt.str "1:12: invalid integer value %s: value out of range" value ]
+      (Fmt.kstr error_lines "array A = [%s] U32" literal)
+  in
+  size "4611686018427387904" "4611686018427387904";
+  size "0x4000000000000000" "4611686018427387904";
+  size "0x7FFFFFFFFFFFFFFF" "9223372036854775807";
+  size "0xFFFFFFFFFFFFFFFF" "18446744073709551615"
+
 (* {1 Array promotion} *)
 
 (* A scalar element of an array expression is promoted to the array type of
    the other elements. *)
 let test_array_promotion () =
-  expect_error ~substr:"array index 3 is out of bounds (length 3)"
+  expect_error
+    ~substr:("invalid integer value 3: " ^ outside 2)
     {|
     constant c = [ 1, [ 2, 3, 5 ] ]
     constant e = c[0][3]
@@ -515,6 +534,7 @@ let suite =
       Alcotest.test_case "not_numeric" `Quick test_not_numeric;
       Alcotest.test_case "sizeof_displayable" `Quick test_sizeof_displayable;
       Alcotest.test_case "sizeof_values" `Quick test_sizeof_values;
+      Alcotest.test_case "large_literals" `Quick test_large_literals;
       Alcotest.test_case "array_promotion" `Quick test_array_promotion;
       Alcotest.test_case "enum_conversion" `Quick test_enum_conversion;
       Alcotest.test_case "enum_as_number" `Quick test_enum_as_number;

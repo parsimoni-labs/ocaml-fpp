@@ -149,9 +149,14 @@ let test_event_throttle_ranges () =
     (event "throttle -0x100000000");
   expect_error ~substr:"cannot convert"
     (event "throttle 10 every { seconds = 1, minutes = 10 }");
-  expect_error ~substr:"useconds"
+  expect_error
+    ~substr:
+      "invalid integer value 1000000: useconds must be in the range [0, 999999]"
     (event "throttle 10 every { useconds = 1000000 }");
-  expect_error ~substr:"seconds" (event "throttle 10 every { seconds = -1 }")
+  expect_error
+    ~substr:
+      "invalid integer value -1: seconds must be in the range [0, 4294967295]"
+    (event "throttle 10 every { seconds = -1 }")
 
 (* Each level of limit appears once in a specifier, and each limit converts
    to the type of the channel. *)
