@@ -114,6 +114,26 @@ let test_duplicate_enum_constant () =
     enum E { X, X }
   |}
 
+(* Components and state machines are scopes in the name groups of modules,
+   and their enums and structs are checked as those of a module. *)
+let test_nested_scopes () =
+  let sm body =
+    Fmt.str "state machine S {\n  initial enter A\n  state A\n%s\n}" body
+  in
+  let component body = Fmt.str "passive component C {\n%s\n}" body in
+  expect_error ~substr:"redefinition of symbol 'E'"
+    (sm "constant E = 1\nenum E { X }");
+  expect_error ~substr:"redefinition of symbol 'X'" (sm "enum E { X, X }");
+  expect_error ~substr:"duplicate struct member 'x'"
+    (sm "struct T { x: U8, x: U8 }");
+  expect_error ~substr:"redefinition of symbol 'X'"
+    (component "enum E { X, X }");
+  expect_error ~substr:"duplicate struct member 'x'"
+    (component "struct T { x: U8, x: U8 }");
+  expect_error ~substr:"redefinition of symbol 'X'"
+    (component (sm "enum E { X, X }"));
+  expect_no_errors (sm "constant T = 1\ntype T")
+
 (* The definitions of an expansion come after those of its module, so the
    redefinition is the one of the expansion, as in fpp-check. *)
 let test_redefinition_in_expansion () =
@@ -154,4 +174,5 @@ let suite =
         test_duplicate_struct_member;
       Alcotest.test_case "duplicate_enum_constant" `Quick
         test_duplicate_enum_constant;
+      Alcotest.test_case "nested_scopes" `Quick test_nested_scopes;
     ] )
