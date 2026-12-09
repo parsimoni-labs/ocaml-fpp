@@ -606,9 +606,25 @@ let test_duplicates () =
 constant d = { x = 1, x = 2, x = 3 }
 |})
 
+(* A string size is in [0, 2^31 - 1], as fpp-check words it. *)
+let test_string_size () =
+  let size s =
+    Fmt.kstr error_lines "type FwSizeStoreType = U16\ntype T = string size %s" s
+  in
+  Alcotest.(check (list string))
+    "negative"
+    [ "2:22: invalid string size -1" ]
+    (size "-1.5");
+  Alcotest.(check (list string))
+    "too large"
+    [ "2:22: invalid string size 2147483648" ]
+    (size "0x80000000");
+  Alcotest.(check (list string)) "largest" [] (size "0x7FFFFFFF")
+
 let suite =
   ( "check_def",
     [
+      Alcotest.test_case "string_size" `Quick test_string_size;
       Alcotest.test_case "duplicates" `Quick test_duplicates;
       Alcotest.test_case "locate_once" `Quick test_locate_once;
       Alcotest.test_case "locate_file" `Quick test_locate_file;
