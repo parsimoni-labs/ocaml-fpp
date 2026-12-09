@@ -100,11 +100,10 @@ let scalar_name = function
   | Float -> "float"
   | String | Named -> "string"
 
-let ocaml_type_of_fpp_type ?(type_env = []) (tn : Ast.type_name) =
+let ocaml_type_of_fpp_type ?(named = fun _ -> None) (tn : Ast.type_name) =
   match tn with
   | Qual qi -> (
-      let name = Ast.string_of_qual_ident qi.data in
-      match List.assoc_opt name type_env with
+      match named qi.data with
       | Some t -> t
       | None -> (
           let parts = List.map Ast.unnode (Ast.list_of_qual_ident qi.data) in

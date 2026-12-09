@@ -42,6 +42,34 @@ let import_sig_path (d : Topology.instance_def) =
       | _ -> None)
     d.comp.members
 
+(* The OCaml types of the FPP types of [tu] annotated [@ ocaml.type T], abstract
+   types, enums and structs in modules at any depth, by full name. *)
+let build_type_env (tu : Ast.translation_unit) =
+  let rec walk scope members =
+    List.concat_map
+      (fun ((pre, node, _) : Ast.module_member Ast.node Ast.annotated) ->
+        let named (id : Ast.ident Ast.node) =
+          Option.to_list
+            (Option.map
+               (fun ty -> (Check_tu_env.qualified scope id.data, ty))
+               (annotation "type" pre))
+        in
+        match node.Ast.data with
+        | Ast.Def_abs_type t -> named t.name
+        | Ast.Def_enum e -> named e.name
+        | Ast.Def_struct s -> named s.name
+        | Ast.Def_module m ->
+            walk (scope @ [ (`Module, m.name.data) ]) m.members
+        | _ -> [])
+      members
+  in
+  walk [] tu.tu_members
+
+(* The OCaml type [type_env] gives to the FPP type that [qi] names in [env]. *)
+let named_type ~type_env env qi =
+  Option.bind (Check_tu_env.full_name_of Type env qi) (fun full ->
+      List.assoc_opt full type_env)
+
 (* The OCaml code of the override [instance i(p = e)] of a parameter [p] of
    the type [tn]. {!Topology} gives [e] as the literal of its value when it has
    one, so that [e] has the same value in any scope [env], and leaves a name
@@ -57,7 +85,7 @@ let override_code ~type_env env (tn : Ast.type_name) (e : Ast.expr Ast.node) =
       match (literal tn v, tn, v) with
       | None, _, _ -> None
       | Some code, Qual qi, String _ -> (
-          match List.assoc_opt (Ast.string_of_qual_ident qi.data) type_env with
+          match named_type ~type_env env qi.data with
           | Some t when String.ends_with ~suffix:".t" t ->
               let m = String.sub t 0 (String.length t - 2) in
               Fmt.kstr Option.some "(%s.of_string_exn %s)" m code
@@ -83,40 +111,24 @@ let struct_def env (qi : Ast.qual_ident Ast.node) =
   | Some (_, Struct_def s) -> Some s
   | _ -> None
 
-(* Build an association list mapping FPP type names to OCaml type strings, from
-   [@ ocaml.type X] annotations on abstract type, enum, and struct definitions.
-*)
-let build_type_env tu =
-  let from_members members =
-    List.filter_map
-      (fun ((pre, node, _) : Ast.module_member Ast.node Ast.annotated) ->
-        match node.Ast.data with
-        | Ast.Def_abs_type t ->
-            Option.map (fun ty -> (t.name.data, ty)) (annotation "type" pre)
-        | Ast.Def_enum e ->
-            Option.map (fun ty -> (e.name.data, ty)) (annotation "type" pre)
-        | Ast.Def_struct s ->
-            Option.map (fun ty -> (s.name.data, ty)) (annotation "type" pre)
-        | _ -> None)
-      members
-  in
-  from_members tu.Ast.tu_members
-
 (* The OCaml type of an operation of FPP port type [port_def]:
    [t -> params -> return], or [t -> unit] when the port type is unknown. *)
 let port_val_type ~type_env = function
   | None -> "t -> unit"
-  | Some (_, (port_def : Ast.def_port)) ->
+  | Some (env, (port_def : Ast.def_port)) ->
+      let ocaml_type_of_fpp_type =
+        ocaml_type_of_fpp_type ~named:(named_type ~type_env env)
+      in
       let param_types =
         List.map
           (fun ann ->
             let (fp : Ast.formal_param) = (Ast.unannotate ann).Ast.data in
-            ocaml_type_of_fpp_type ~type_env fp.type_.data)
+            ocaml_type_of_fpp_type fp.type_.data)
           port_def.params
       in
       let ret =
         match port_def.return with
-        | Some tn -> ocaml_type_of_fpp_type ~type_env tn.data
+        | Some tn -> ocaml_type_of_fpp_type tn.data
         | None -> "unit"
       in
       String.concat " -> " (("t" :: param_types) @ [ ret ])
