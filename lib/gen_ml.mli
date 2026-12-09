@@ -53,9 +53,22 @@ type topologies
 type topology
 (** The type for topologies to generate OCaml from, expanded. *)
 
-val topologies : Ast.translation_unit -> Ast.def_topology list -> topologies
-(** [topologies tu defs] is the topologies [defs] of [tu], generated together.
-*)
+val topologies :
+  Ast.translation_unit ->
+  Ast.def_topology list ->
+  (topologies, Check.diagnostic list) result
+(** [topologies tu defs] is the topologies [defs] of [tu], generated together,
+    or why they cannot be generated, which FPP accepts: each instance whose
+    variable is spelt as that of one before it, then each value that they bind
+    to the same name as one before it, or as an instance or a group binding of a
+    topology, then each override [instance i(p = v)] that OCaml cannot write in
+    the type of [p]. An instance is named after its own name, or after its full
+    name, its parts joined by [_], where another instance has an own name that
+    is spelt the same in OCaml. The values bound are the terms of the parameters
+    that are not optional and that no override or init spec sets, and the
+    arguments that Runtime instances give, once each. A value is bound to its
+    own name in snake case, or to the names of its instance and its own, joined
+    by [_], where another of them has a name that is spelt the same in OCaml. *)
 
 val topology_list : topologies -> topology list
 (** [topology_list t] is the expansion of each topology of [t] that generates
@@ -64,33 +77,13 @@ val topology_list : topologies -> topology list
 val topology_name : topology -> string
 (** [topology_name t] is the name of [t], as defined. *)
 
-val topology_errors : topologies -> Check.diagnostic list
-(** [topology_errors t] is why {!pp_parameters} cannot generate OCaml for [t],
-    which FPP accepts: each instance of the topologies of [t] whose variable is
-    spelt as that of one before it, then each value that they bind to the same
-    name as one before it, or as an instance or a group binding of a topology of
-    [t]. An instance is named after its own name, or after its full name, its
-    parts joined by [_], where another instance has an own name that is spelt
-    the same in OCaml. The values bound are the terms of the parameters that are
-    not optional and that no override or init spec sets, and the arguments that
-    Runtime instances give, once each. A value is bound to its own name in snake
-    case, or to the names of its instance and its own, joined by [_], where
-    another of them has a name that is spelt the same in OCaml. *)
-
 val pp_parameters : topologies Fmt.t
 (** [pp_parameters] formats the terms that the parameters of the topologies are
     bound to, each registered once under its flag: its OCaml name in kebab case.
-    They must come before {!pp_topology}.
-
-    @raise Invalid_argument
-      on topologies that have errors in {!topology_errors}. *)
+    They must come before {!pp_topology}. *)
 
 val pp_topology : topology Fmt.t
-(** [pp_topology] formats a topology as OCaml code.
-
-    @raise Invalid_argument
-      when OCaml cannot write the value of an override [instance i(p = v)] in
-      the type of [p]. *)
+(** [pp_topology] formats a topology as OCaml code. *)
 
 val topology_active_instance_names : topology -> (string * string) list
 (** [topology_active_instance_names t] is [(name, name)] for each lazy group
