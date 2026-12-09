@@ -459,6 +459,29 @@ let test_undefined_instances () =
        (fun (d : Fpp.Check.diagnostic) -> d.msg)
        (match generated tu with Ok _ -> [] | Error ds -> ds))
 
+(* An override that names no parameter of the component of its instance, and
+   no formal of its constructor port, is an error. *)
+let test_unknown_overrides () =
+  let tu =
+    parse
+      {|
+    port P
+    passive component A {
+      async input port connect: P
+      param gain: U32
+    }
+    instance a: A base id 0x100
+    topology T {
+      instance a(gian = 3)
+    } |}
+  in
+  Alcotest.(check (list string))
+    "unknown"
+    [ "instance 'a' has no parameter gian" ]
+    (List.map
+       (fun (d : Fpp.Check.diagnostic) -> d.msg)
+       (match generated tu with Ok _ -> [] | Error ds -> ds))
+
 (* A pattern connects special ports, which are ports like the others: the
    instance that a time get port reaches is an argument of its functor and its
    constructor. *)
@@ -1448,6 +1471,7 @@ let suite =
       Alcotest.test_case "instance_clashes" `Quick test_instance_clashes;
       Alcotest.test_case "hidden_modules" `Quick test_hidden_modules;
       Alcotest.test_case "undefined_instances" `Quick test_undefined_instances;
+      Alcotest.test_case "unknown_overrides" `Quick test_unknown_overrides;
       Alcotest.test_case "pattern_connections" `Quick test_pattern_connections;
       Alcotest.test_case "passive_in_annotated" `Quick test_passive_in_annotated;
       (* Topology: bound leaf instances *)
