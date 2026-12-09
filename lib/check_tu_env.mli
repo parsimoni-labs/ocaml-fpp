@@ -323,14 +323,24 @@ val check_expr :
   Check_env.diagnostic list
 (** [check_expr ~scope env e] checks an expression for type errors. *)
 
+val check_numeric :
+  scope:Check_env.scope ->
+  Ast.loc ->
+  string ->
+  eval_result ->
+  Check_env.diagnostic list
+(** [check_numeric ~scope loc what v] is the error at [loc] that [what], whose
+    value is [v], is not a number, if [v] is a Boolean, a string, an array or a
+    struct. *)
+
 val check_numeric_expr :
   scope:Check_env.scope ->
   tu_env ->
   Ast.expr Ast.node ->
   string ->
   Check_env.diagnostic list
-(** [check_numeric_expr ~scope env e what] checks that [e] evaluates to a
-    numeric value. [what] describes the context for error messages. *)
+(** [check_numeric_expr ~scope env e what] is the diagnostics of the evaluation
+    of [e] in [env], then {!check_numeric} of its value. *)
 
 val check_nonneg_id :
   scope:Check_env.scope ->
@@ -338,8 +348,8 @@ val check_nonneg_id :
   Ast.expr Ast.node ->
   string ->
   Check_env.diagnostic list
-(** [check_nonneg_id ~scope env e what] checks that [e] evaluates to a
-    non-negative integer. *)
+(** [check_nonneg_id ~scope env e what] is {!check_numeric_expr}, or the error
+    that [e] is negative. *)
 
 val check_array_expr :
   scope:Check_env.scope ->

@@ -532,6 +532,11 @@ let int_of_value = function
               (Float.max (Float.of_int min_int32) f)))
   | String _ | Bool _ | Array _ | Struct _ | Unknown -> None
 
+let check_numeric ~scope loc what = function
+  | Int _ | Float _ | Enum _ | Unknown -> []
+  | Bool _ | String _ | Array _ | Struct _ ->
+      [ errorf ~scope loc "%s must be a numeric expression" what ]
+
 let rec untyped = function
   | Enum { value; _ } -> Int value
   | Array vs -> Array (List.map untyped vs)
@@ -663,10 +668,8 @@ let eval_subscript_access ~scope arr_val idx_val arr_loc idx_loc diags =
             errorf ~scope arr_loc "%a is not an array type" pp_value_type
               (value_type arr_val);
           ] )
-  | _, (Bool _ | String _) ->
-      ( Unknown,
-        diags
-        @ [ error ~scope idx_loc "array index must be a numeric expression" ] )
+  | _, (Bool _ | String _ | Array _ | Struct _) ->
+      (Unknown, diags @ check_numeric ~scope idx_loc "array index" idx_val)
   | Array elts, (Int n | Enum { value = n; _ }) ->
       if n < 0 then
         ( Unknown,
@@ -1037,24 +1040,14 @@ let check_expr ~scope tu_env (e : Ast.expr Ast.node) =
 
 let check_numeric_expr ~scope tu_env (e : Ast.expr Ast.node) what =
   let v, diags = eval_expr ~scope tu_env e in
-  match v with
-  | String _ ->
-      diags
-      @ [ error ~scope e.loc (Fmt.str "%s must be a numeric expression" what) ]
-  | Bool _ ->
-      diags
-      @ [ error ~scope e.loc (Fmt.str "%s must be a numeric expression" what) ]
-  | _ -> diags
+  diags @ check_numeric ~scope e.loc what v
 
 let check_nonneg_id ~scope tu_env (e : Ast.expr Ast.node) what =
   let v, diags = eval_expr ~scope tu_env e in
-  match (v, int_of_value v) with
-  | _, Some n when n < 0 ->
-      diags @ [ error ~scope e.loc (Fmt.str "%s must be non-negative" what) ]
-  | String _, _ ->
-      diags
-      @ [ error ~scope e.loc (Fmt.str "%s must be a numeric expression" what) ]
-  | _ -> diags
+  match int_of_value v with
+  | Some n when n < 0 ->
+      diags @ [ errorf ~scope e.loc "%s must be non-negative" what ]
+  | _ -> diags @ check_numeric ~scope e.loc what v
 
 (* Whether a value of type [t] converts to the type [tn] in [env]. A value
    or a type that does not tell, such as an abstract type, converts. An enum
