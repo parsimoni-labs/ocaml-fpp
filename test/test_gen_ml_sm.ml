@@ -50,6 +50,7 @@ end = struct
     { state = State S1 }
 end|}
 
+(* A U32 is an OCaml [int], the type of the U32 parameters of a topology. *)
 let test_typed_signal () =
   check_output ~msg:"signal carrying U32"
     (render
@@ -68,7 +69,7 @@ type _ state =
 type any = State : _ state -> any
 
 type signal =
-  | S of int32
+  | S of int
 
 module Make : sig
   type t
@@ -371,16 +372,16 @@ type _ state =
 type any = State : _ state -> any
 
 type signal =
-  | Reading of int32
+  | Reading of int
 
 module type ACTIONS = sig
   type ctx
-  val report : ctx -> int32 -> unit
+  val report : ctx -> int -> unit
 end
 
 module type GUARDS = sig
   type ctx
-  val over_limit : ctx -> int32 -> bool
+  val over_limit : ctx -> int -> bool
 end
 
 module Make (A : ACTIONS) (G : GUARDS with type ctx = A.ctx) : sig

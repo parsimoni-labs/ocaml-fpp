@@ -839,6 +839,7 @@ val start : unit Lwt.t Lazy.t
 
 (* {1 Topology .mli: typed ports} *)
 
+(* A U32 is an OCaml [int], as the MTU of [Mirage_net.S] is. *)
 let test_mli_typed_ports () =
   check_output ~msg:"typed input ports appear as val in .mli"
     (render_topo_mli
@@ -870,7 +871,7 @@ let test_mli_typed_ports () =
 module Eth : sig
   type t
   val mac : t -> Macaddr.t
-  val mtu : t -> int32
+  val mtu : t -> int
 end
 
 val connect : Eth.t Lwt.t Lazy.t

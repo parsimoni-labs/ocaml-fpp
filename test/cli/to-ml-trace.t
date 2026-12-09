@@ -402,17 +402,17 @@ value on
   $ cat >> sm.ml <<'IMPL'
   > module A = struct
   >   type ctx = unit
-  >   let note () v = Printf.printf "note %ld\n" v
+  >   let note () v = Printf.printf "note %d\n" v
   > end
   > module G = struct
   >   type ctx = unit
   >   let ready () = true
-  >   let small () v = v < 10l
+  >   let small () v = v < 10
   > end
   > module M = Make (A) (G)
   > let () =
   >   let m = M.create () in
-  >   let m = M.step m (S 3l) in
+  >   let m = M.step m (S 3) in
   >   assert (M.state m = State T)
   > IMPL
   $ compile && run

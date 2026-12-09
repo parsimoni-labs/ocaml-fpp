@@ -131,11 +131,11 @@ Type definitions (enum, struct, array, abstract type)
     | Y
   
   type s = {
-    x : int32;
+    x : int;
     y : e;
   }
   
-  type a = int32 array
+  type a = int array
   type s1
   
   type _ state =
