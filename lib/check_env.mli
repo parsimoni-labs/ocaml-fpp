@@ -71,9 +71,9 @@ val run_analysis : level -> (unit -> diagnostic list) -> diagnostic list
 
 (** {1:special Special ports} *)
 
-val special_port_type : Ast.special_port_kind -> string
-(** [special_port_type k] is the name of the [Fw] port type that a special port
-    of kind [k] has, such as ["Fw.Cmd"] for [command recv]. *)
+val special_port_type : Ast.special_port_kind -> string list
+(** [special_port_type k] is the qualified name of the [Fw] port type that a
+    special port of kind [k] has, such as [["Fw"; "Cmd"]] for [command recv]. *)
 
 val general_of_special : Ast.port_instance_special -> Ast.port_instance_general
 (** [general_of_special s] is [s] as the general port it stands for: its type is

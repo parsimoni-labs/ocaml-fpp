@@ -700,6 +700,13 @@ val split_name : string -> string list * ident
 (** [split_name n] is the qualifiers and the last identifier of the qualified
     name [n]: [split_name "A.B.c"] is [(["A"; "B"], "c")]. *)
 
+val qual_ident_of_path : loc -> string list -> qual_ident
+(** [qual_ident_of_path loc p] is the absolute qualified identifier of the
+    definition whose qualified name is [p], outermost first, with each
+    identifier at [loc]: [qual_ident_of_path loc ["A"; "b"]] is [.A.b].
+
+    @raise Invalid_argument if [p] is empty. *)
+
 val qual_ident_of_list : ident node list -> qual_ident
 (** [qual_ident_of_list ids] is the qualified identifier whose identifiers are
     [ids], outermost first.

@@ -43,14 +43,6 @@ type action =
    members being renamed. *)
 type renamer = string list -> group -> ident node -> action
 
-let abs_qi loc = function
-  | [] -> invalid_arg "Expand.abs_qi"
-  | x :: rest ->
-      List.fold_left
-        (fun q y -> Qualified (node loc q, node loc y))
-        (Absolute (node loc x))
-        rest
-
 let abs_expr loc = function
   | [] -> invalid_arg "Expand.abs_expr"
   | x :: rest ->
@@ -64,7 +56,7 @@ let rec qi (r : renamer) inner g (q : qual_ident node) =
     match q.data with
     | Unqualified id -> (
         match r inner g id with
-        | Path p -> abs_qi id.loc p
+        | Path p -> qual_ident_of_path id.loc p
         | Qual q -> q.data
         | Keep | Expr _ | Type_name _ -> q.data)
     | Absolute _ -> q.data
@@ -114,7 +106,11 @@ let rec mapper (r : renamer) inner =
         | Qual ({ data = Unqualified id; _ } as q) -> (
             match r inner `Type id with
             | Type_name a -> a
-            | Path p -> { t with data = Qual { q with data = abs_qi id.loc p } }
+            | Path p ->
+                {
+                  t with
+                  data = Qual { q with data = qual_ident_of_path id.loc p };
+                }
             | Keep | Expr _ | Qual _ -> t)
         | _ -> default_mapper.type_name m t);
     qual_ident = (fun _ g q -> qi r inner g q);

@@ -569,6 +569,14 @@ let split_name n =
         String.sub n (i + 1) (String.length n - i - 1) )
   | None -> ([], n)
 
+let qual_ident_of_path loc = function
+  | [] -> invalid_arg "qual_ident_of_path: empty path"
+  | x :: rest ->
+      List.fold_left
+        (fun q y -> Qualified (node loc q, node loc y))
+        (Absolute (node loc x))
+        rest
+
 let qual_ident_of_list = function
   | [] -> invalid_arg "qual_ident_of_list: empty list"
   | id :: rest ->

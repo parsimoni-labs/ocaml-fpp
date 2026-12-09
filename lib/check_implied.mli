@@ -19,10 +19,6 @@ val of_type_name : Ast.type_name -> use list
 (** [of_type_name tn] is the implied uses of [tn], not counting those of its
     size. *)
 
-val qual_ident : Ast.loc -> use -> Ast.qual_ident
-(** [qual_ident loc u] is the absolute name of the definition that [u] uses, at
-    [loc]. *)
-
 val run :
   scope:Check_env.scope ->
   Check_tu_env.tu_env ->

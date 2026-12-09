@@ -27,10 +27,8 @@ let ctx root =
     comps = Hashtbl.create 64;
   }
 
-let qual_ident_of_name loc full : Ast.qual_ident =
-  String.split_on_char '.' full
-  |> List.map (Ast.node loc)
-  |> Ast.qual_ident_of_list
+let qual_ident_of_name loc full =
+  Ast.qual_ident_of_path loc (String.split_on_char '.' full)
 
 let definition g root full = named g root (String.split_on_char '.' full)
 
@@ -570,7 +568,7 @@ let pattern (kind : Ast.graph_pattern_kind) =
      keywords of [k]. *)
   let typed_as ?what (k : Ast.special_port_kind) ~input =
     let what = Option.value what ~default:(Ast.string_of_special_port_kind k) in
-    typed what ~input (special_port_type k)
+    typed what ~input (String.concat "." (special_port_type k))
   in
   let into graph (kind : Ast.special_port_kind) =
     let input = typed_as kind ~input:true in

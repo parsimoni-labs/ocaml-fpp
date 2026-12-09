@@ -30,7 +30,7 @@ let use : Ast.use -> _ = function
   | Type_use tn -> (
       List.map
         (fun (u : Check_implied.use) ->
-          (u.kind, Check_implied.qual_ident tn.loc u))
+          (u.kind, Ast.qual_ident_of_path tn.loc u.name))
         (Check_implied.of_type_name tn.data)
       @ match tn.data with Ast.Qual qi -> [ (Type, qi.data) ] | _ -> [])
 

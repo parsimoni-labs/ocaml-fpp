@@ -38,30 +38,24 @@ let run_analysis level f =
       f () |> List.map (fun (d : diagnostic) -> { d with severity = `Error })
 
 let special_port_type = function
-  | Ast.Command_recv -> "Fw.Cmd"
-  | Command_reg -> "Fw.CmdReg"
-  | Command_resp -> "Fw.CmdResponse"
-  | Event -> "Fw.Log"
-  | Param_get -> "Fw.PrmGet"
-  | Param_set -> "Fw.PrmSet"
-  | Product_get -> "Fw.DpGet"
-  | Product_recv -> "Fw.DpResponse"
-  | Product_request -> "Fw.DpRequest"
-  | Product_send -> "Fw.DpSend"
-  | Telemetry -> "Fw.Tlm"
-  | Text_event -> "Fw.LogText"
-  | Time_get -> "Fw.Time"
+  | Ast.Command_recv -> [ "Fw"; "Cmd" ]
+  | Command_reg -> [ "Fw"; "CmdReg" ]
+  | Command_resp -> [ "Fw"; "CmdResponse" ]
+  | Event -> [ "Fw"; "Log" ]
+  | Param_get -> [ "Fw"; "PrmGet" ]
+  | Param_set -> [ "Fw"; "PrmSet" ]
+  | Product_get -> [ "Fw"; "DpGet" ]
+  | Product_recv -> [ "Fw"; "DpResponse" ]
+  | Product_request -> [ "Fw"; "DpRequest" ]
+  | Product_send -> [ "Fw"; "DpSend" ]
+  | Telemetry -> [ "Fw"; "Tlm" ]
+  | Text_event -> [ "Fw"; "LogText" ]
+  | Time_get -> [ "Fw"; "Time" ]
 
 let general_of_special (s : Ast.port_instance_special) :
     Ast.port_instance_general =
   let loc = s.name.loc in
-  let port =
-    match String.split_on_char '.' (special_port_type s.kind) with
-    | [ m; p ] ->
-        Ast.Qualified
-          (Ast.node loc (Ast.Unqualified (Ast.node loc m)), Ast.node loc p)
-    | _ -> assert false
-  in
+  let port = Ast.qual_ident_of_path loc (special_port_type s.kind) in
   let gen_kind : Ast.general_port_kind =
     match (s.kind, s.input_kind) with
     | Command_recv, _ | Product_recv, (None | Some Sync) -> Sync_input
