@@ -569,107 +569,579 @@ let qual_ident_of_list = function
         (fun acc id -> Qualified (node id.loc acc, id))
         (Unqualified id) rest
 
+type group =
+  [ `Component
+  | `Instance
+  | `Interface
+  | `Port
+  | `State_machine
+  | `System
+  | `Template
+  | `Type
+  | `Value ]
+
+type scope = Named of ident node | Enum of def_enum
+
+type mapper = {
+  location : loc -> loc;
+  expr : mapper -> expr node -> expr node;
+  type_name : mapper -> type_name node -> type_name node;
+  qual_ident : mapper -> group -> qual_ident node -> qual_ident node;
+  enter : mapper -> scope -> mapper;
+  module_member : mapper -> module_member -> module_member;
+  component_member : mapper -> component_member -> component_member;
+  state_machine_member : mapper -> state_machine_member -> state_machine_member;
+  topology_member : mapper -> topology_member -> topology_member;
+}
+
+(* The slots of a node are mapped in source order, so that a mapper that
+   records what it visits records it in that order. *)
+
+let map_node m f (n : _ node) = { loc = m.location n.loc; data = f n.data }
+let leaf m n = map_node m Fun.id n
+
+let map_members m f l =
+  List.map (fun (pre, n, post) -> (pre, map_node m f n, post)) l
+
+let ex m e = m.expr m e
+let exo m = Option.map (ex m)
+let ty m t = m.type_name m t
+let qi m g q = m.qual_ident m g q
+let str m = Option.map (leaf m)
+
+let rec qual_ident_data m = function
+  | Unqualified x -> Unqualified (leaf m x)
+  | Absolute x -> Absolute (leaf m x)
+  | Qualified (q, x) -> Qualified (map_node m (qual_ident_data m) q, leaf m x)
+
+(* A name that is not a use in a name group: a state of a state machine, or
+   the name of a location specifier. *)
+let local m q = map_node m (qual_ident_data m) q
+
+let default_expr m e =
+  map_node m
+    (function
+      | Array es -> Array (List.map (ex m) es)
+      | Binop (l, op, r) ->
+          let l = ex m l in
+          Binop (l, op, ex m r)
+      | Dot (e, x) -> Dot (ex m e, leaf m x)
+      | Ident x -> Ident (leaf m x)
+      | Absolute_ident x -> Absolute_ident (leaf m x)
+      | Literal _ as e -> e
+      | Paren e -> Paren (ex m e)
+      | Sizeof t -> Sizeof (ty m t)
+      | Struct ms ->
+          Struct
+            (List.map
+               (map_node m (fun (s : struct_member) : struct_member ->
+                    { name = leaf m s.name; value = ex m s.value }))
+               ms)
+      | Subscript (e, i) ->
+          let e = ex m e in
+          Subscript (e, ex m i)
+      | Unop (op, e) -> Unop (op, ex m e))
+    e
+
+let default_type_name m t =
+  map_node m
+    (function
+      | (Bool | Float _ | Int _) as t -> t
+      | String e -> String (exo m e)
+      | Qual q -> Qual (qi m `Type q))
+    t
+
+let formal_params m ps =
+  map_members m
+    (fun (p : formal_param) ->
+      { p with name = leaf m p.name; type_ = ty m p.type_ })
+    ps
+
+let def_abs_type m (d : def_abs_type) = { name = leaf m d.name }
+
+let def_alias_type m (d : def_alias_type) =
+  { d with name = leaf m d.name; type_ = ty m d.type_ }
+
+let def_array m (d : def_array) =
+  let size = ex m d.size in
+  let elt_type = ty m d.elt_type in
+  let default = exo m d.default in
+  {
+    d with
+    name = leaf m d.name;
+    size;
+    elt_type;
+    default;
+    format = str m d.format;
+  }
+
+let def_enum m (d : def_enum) =
+  let type_ = Option.map (ty m) d.type_ in
+  let inside = m.enter m (Enum d) in
+  let constants =
+    map_members m
+      (fun (c : def_enum_constant) : def_enum_constant ->
+        { name = leaf m c.name; value = exo inside c.value })
+      d.constants
+  in
+  let default = exo inside d.default in
+  { d with name = leaf m d.name; type_; constants; default }
+
+let def_struct m (d : def_struct) =
+  let members =
+    map_members m
+      (fun (s : struct_type_member) : struct_type_member ->
+        let type_ = ty m s.type_ in
+        let size = exo m s.size in
+        { name = leaf m s.name; type_; size; format = str m s.format })
+      d.members
+  in
+  let default = exo m d.default in
+  { d with name = leaf m d.name; members; default }
+
+let def_constant m (d : def_constant) =
+  { d with name = leaf m d.name; value = ex m d.value }
+
+let def_port m (d : def_port) : def_port =
+  let params = formal_params m d.params in
+  { name = leaf m d.name; params; return = Option.map (ty m) d.return }
+
+let port_instance m : spec_port_instance -> spec_port_instance = function
+  | General g ->
+      let size = exo m g.size in
+      let priority = exo m g.priority in
+      General
+        {
+          g with
+          name = leaf m g.name;
+          size;
+          port = Option.map (qi m `Port) g.port;
+          priority;
+          queue_full = str m g.queue_full;
+        }
+  | Special s ->
+      Special
+        {
+          s with
+          name = leaf m s.name;
+          priority = exo m s.priority;
+          queue_full = str m s.queue_full;
+        }
+
+let transition m t =
+  map_node m
+    (fun (t : transition_expr) ->
+      { actions = List.map (leaf m) t.actions; target = local m t.target })
+    t
+
+let def_choice m (c : def_choice) : def_choice =
+  {
+    name = leaf m c.name;
+    guard = leaf m c.guard;
+    if_ = transition m c.if_;
+    else_ = transition m c.else_;
+  }
+
+let rec state_member m : state_member -> state_member = function
+  | Def_choice c -> Def_choice (def_choice m c)
+  | Def_state s -> Def_state (def_state m s)
+  | Entry a -> Entry (List.map (leaf m) a)
+  | Exit a -> Exit (List.map (leaf m) a)
+  | Initial t -> Initial (transition m t)
+  | Transition t ->
+      let action : transition_or_do =
+        match t.action with
+        | Transition t -> Transition (transition m t)
+        | Do a -> Do (List.map (leaf m) a)
+      in
+      Transition { signal = leaf m t.signal; guard = str m t.guard; action }
+  | Include s -> Include (leaf m s)
+
+and def_state m (s : def_state) : def_state =
+  { name = leaf m s.name; members = map_members m (state_member m) s.members }
+
+let default_state_machine_member m :
+    state_machine_member -> state_machine_member =
+  let typed name type_ = (leaf m name, Option.map (ty m) type_) in
+  function
+  | Def_abs_type d -> Def_abs_type (def_abs_type m d)
+  | Def_action d ->
+      let name, type_ = typed d.name d.type_ in
+      Def_action { name; type_ }
+  | Def_alias_type d -> Def_alias_type (def_alias_type m d)
+  | Def_array d -> Def_array (def_array m d)
+  | Def_choice c -> Def_choice (def_choice m c)
+  | Def_constant d -> Def_constant (def_constant m d)
+  | Def_enum d -> Def_enum (def_enum m d)
+  | Def_guard d ->
+      let name, type_ = typed d.name d.type_ in
+      Def_guard { name; type_ }
+  | Def_signal d ->
+      let name, type_ = typed d.name d.type_ in
+      Def_signal { name; type_ }
+  | Def_state s -> Def_state (def_state m s)
+  | Def_struct d -> Def_struct (def_struct m d)
+  | Initial t -> Initial (transition m t)
+  | Include s -> Include (leaf m s)
+
+let def_state_machine m (d : def_state_machine) : def_state_machine =
+  let inside = m.enter m (Named d.name) in
+  {
+    name = leaf m d.name;
+    members =
+      Option.map
+        (map_members inside (inside.state_machine_member inside))
+        d.members;
+  }
+
+let spec_command m (c : spec_command) =
+  let params = formal_params m c.params in
+  let opcode = exo m c.opcode in
+  let priority = exo m c.priority in
+  {
+    c with
+    name = leaf m c.name;
+    params;
+    opcode;
+    priority;
+    queue_full = str m c.queue_full;
+  }
+
+let spec_event m (e : spec_event) =
+  let params = formal_params m e.params in
+  let id = exo m e.id in
+  let throttle =
+    Option.map
+      (fun (t : event_throttle) : event_throttle ->
+        let count = ex m t.count in
+        { count; every = exo m t.every })
+      e.throttle
+  in
+  {
+    e with
+    name = leaf m e.name;
+    params;
+    id;
+    format = leaf m e.format;
+    throttle;
+  }
+
+let spec_param m (p : spec_param) =
+  let type_ = ty m p.type_ in
+  let default = exo m p.default in
+  let id = exo m p.id in
+  let set_opcode = exo m p.set_opcode in
+  {
+    p with
+    name = leaf m p.name;
+    type_;
+    default;
+    id;
+    set_opcode;
+    save_opcode = exo m p.save_opcode;
+  }
+
+let spec_tlm_channel m (t : spec_tlm_channel) =
+  let limits =
+    List.map (fun (k, e) ->
+        let k = leaf m k in
+        (k, ex m e))
+  in
+  let type_ = ty m t.type_ in
+  let id = exo m t.id in
+  let low = limits t.low in
+  {
+    t with
+    name = leaf m t.name;
+    type_;
+    id;
+    format = str m t.format;
+    low;
+    high = limits t.high;
+  }
+
+let default_component_member m : component_member -> component_member = function
+  | Def_abs_type d -> Def_abs_type (def_abs_type m d)
+  | Def_alias_type d -> Def_alias_type (def_alias_type m d)
+  | Def_array d -> Def_array (def_array m d)
+  | Def_constant d -> Def_constant (def_constant m d)
+  | Def_enum d -> Def_enum (def_enum m d)
+  | Def_state_machine d -> Def_state_machine (def_state_machine m d)
+  | Def_struct d -> Def_struct (def_struct m d)
+  | Spec_command c -> Spec_command (spec_command m c)
+  | Spec_container c ->
+      let id = exo m c.id in
+      Spec_container
+        {
+          name = leaf m c.name;
+          id;
+          default_priority = exo m c.default_priority;
+        }
+  | Spec_event e -> Spec_event (spec_event m e)
+  | Spec_internal_port p ->
+      let params = formal_params m p.params in
+      Spec_internal_port
+        {
+          name = leaf m p.name;
+          params;
+          priority = exo m p.priority;
+          queue_full = str m p.queue_full;
+        }
+  | Spec_param p -> Spec_param (spec_param m p)
+  | Spec_port_instance p -> Spec_port_instance (port_instance m p)
+  | Spec_port_matching p ->
+      Spec_port_matching { port1 = leaf m p.port1; port2 = leaf m p.port2 }
+  | Spec_record r ->
+      let type_ = ty m r.type_ in
+      Spec_record { r with name = leaf m r.name; type_; id = exo m r.id }
+  | Spec_sm_instance i ->
+      Spec_sm_instance
+        {
+          name = leaf m i.name;
+          machine = qi m `State_machine i.machine;
+          priority = exo m i.priority;
+          queue_full = str m i.queue_full;
+        }
+  | Spec_tlm_channel t -> Spec_tlm_channel (spec_tlm_channel m t)
+  | Spec_include s -> Spec_include (leaf m s)
+  | Spec_import_interface q -> Spec_import_interface (qi m `Interface q)
+
+let def_component m (c : def_component) =
+  let inside = m.enter m (Named c.name) in
+  {
+    c with
+    name = leaf m c.name;
+    members = map_members inside (inside.component_member inside) c.members;
+  }
+
+let def_component_instance m (i : def_component_instance) :
+    def_component_instance =
+  let base_id = ex m i.base_id in
+  let queue_size = exo m i.queue_size in
+  let stack_size = exo m i.stack_size in
+  let priority = exo m i.priority in
+  let cpu = exo m i.cpu in
+  let init =
+    map_members m
+      (fun (s : spec_init) -> { phase = ex m s.phase; code = leaf m s.code })
+      i.init
+  in
+  {
+    name = leaf m i.name;
+    component = qi m `Component i.component;
+    base_id;
+    impl_type = str m i.impl_type;
+    file = str m i.file;
+    queue_size;
+    stack_size;
+    priority;
+    cpu;
+    init;
+  }
+
+let port_instance_id m =
+  map_node m (fun (p : port_instance_id) : port_instance_id ->
+      { component = qi m `Instance p.component; port = leaf m p.port })
+
+let connection m (c : connection) =
+  let from_index = exo m c.from_index in
+  {
+    c with
+    from_port = port_instance_id m c.from_port;
+    from_index;
+    to_port = port_instance_id m c.to_port;
+    to_index = exo m c.to_index;
+  }
+
+let tlm_packet_set_member m : tlm_packet_set_member -> tlm_packet_set_member =
+  function
+  | Packet p ->
+      let id = exo m p.id in
+      Packet
+        {
+          name = leaf m p.name;
+          id;
+          group = ex m p.group;
+          channels = List.map (qi m `Instance) p.channels;
+        }
+  | Include s -> Include (leaf m s)
+
+let default_topology_member m : topology_member -> topology_member = function
+  | Comp_instance c ->
+      Comp_instance
+        {
+          instance = qi m `Instance c.instance;
+          params =
+            List.map
+              (fun (x, e) ->
+                let x = leaf m x in
+                (x, ex m e))
+              c.params;
+        }
+  | Connection_graph (Direct g) ->
+      Connection_graph
+        (Direct
+           {
+             graph_name = leaf m g.graph_name;
+             graph_connections =
+               map_members m (connection m) g.graph_connections;
+           })
+  | Connection_graph (Pattern p) ->
+      Connection_graph
+        (Pattern
+           {
+             p with
+             pattern_source = qi m `Instance p.pattern_source;
+             pattern_targets = List.map (qi m `Instance) p.pattern_targets;
+           })
+  | Include s -> Include (leaf m s)
+  | Port p -> Port { name = leaf m p.name; port = port_instance_id m p.port }
+  | Tlm_packet_set s ->
+      Tlm_packet_set
+        {
+          name = leaf m s.name;
+          members = map_members m (tlm_packet_set_member m) s.members;
+          omit = List.map (qi m `Instance) s.omit;
+        }
+  | Top_import q -> Top_import (qi m `Instance q)
+
+let def_topology m (t : def_topology) =
+  {
+    t with
+    name = leaf m t.name;
+    implements = List.map (qi m `Interface) t.implements;
+    members = map_members m (m.topology_member m) t.members;
+  }
+
+let def_interface m (i : def_interface) : def_interface =
+  {
+    name = leaf m i.name;
+    members =
+      map_members m
+        (function
+          | Port_instance p -> Port_instance (port_instance m p)
+          | Import q -> Import (qi m `Interface q))
+        i.members;
+  }
+
+let template_param m : template_param -> template_param = function
+  | Constant_param p ->
+      Constant_param { name = leaf m p.name; type_ = ty m p.type_ }
+  | Instance_param p ->
+      Instance_param
+        { name = leaf m p.name; interface = qi m `Interface p.interface }
+  | Type_param n -> Type_param (leaf m n)
+
+let template_arg m : template_arg -> template_arg = function
+  | Constant_arg e -> Constant_arg (ex m e)
+  | Instance_arg q -> Instance_arg (qi m `Instance q)
+  | Type_arg t -> Type_arg (ty m t)
+
+(* The members of a template land in the module of each expansion, so they
+   enter no scope. *)
+let default_module_member m : module_member -> module_member = function
+  | Def_abs_type d -> Def_abs_type (def_abs_type m d)
+  | Def_alias_type d -> Def_alias_type (def_alias_type m d)
+  | Def_array d -> Def_array (def_array m d)
+  | Def_component d -> Def_component (def_component m d)
+  | Def_component_instance d ->
+      Def_component_instance (def_component_instance m d)
+  | Def_constant d -> Def_constant (def_constant m d)
+  | Def_enum d -> Def_enum (def_enum m d)
+  | Def_interface d -> Def_interface (def_interface m d)
+  | Def_module d ->
+      let inside = m.enter m (Named d.name) in
+      Def_module
+        {
+          name = leaf m d.name;
+          members = map_members inside (inside.module_member inside) d.members;
+        }
+  | Def_module_template t ->
+      let params = map_members m (template_param m) t.params in
+      Def_module_template
+        {
+          name = leaf m t.name;
+          params;
+          members = map_members m (m.module_member m) t.members;
+        }
+  | Def_port d -> Def_port (def_port m d)
+  | Def_state_machine d -> Def_state_machine (def_state_machine m d)
+  | Def_struct d -> Def_struct (def_struct m d)
+  | Def_system s ->
+      Def_system { name = leaf m s.name; topology = qi m `Instance s.topology }
+  | Def_topology d -> Def_topology (def_topology m d)
+  | Spec_include s -> Spec_include (leaf m s)
+  | Spec_loc l ->
+      Spec_loc { l with name = local m l.name; path = leaf m l.path }
+  | Spec_template_expand e ->
+      let args = List.map (map_node m (template_arg m)) e.args in
+      Spec_template_expand
+        {
+          template = qi m `Template e.template;
+          args;
+          members = Option.map (map_members m (m.module_member m)) e.members;
+        }
+
+let default_mapper =
+  {
+    location = Fun.id;
+    expr = default_expr;
+    type_name = default_type_name;
+    qual_ident = (fun m _ q -> local m q);
+    enter = (fun m _ -> m);
+    module_member = default_module_member;
+    component_member = default_component_member;
+    state_machine_member = default_state_machine_member;
+    topology_member = default_topology_member;
+  }
+
+let scope_name = function Named id -> id.data | Enum e -> e.name.data
+
 type operand =
   | Expr of expr node
   | Type_name of type_name node
   | Enum_expr of def_enum * expr node
 
-let opt f = Option.fold ~none:[] ~some:f
-let each f l = List.concat_map (fun (_, n, _) -> f n.data) l
-let expr e = [ Expr e ]
-let type_name t = [ Type_name t ]
-let params ps = each (fun (p : formal_param) -> type_name p.type_) ps
-
-let def_array (a : def_array) =
-  expr a.size @ type_name a.elt_type @ opt expr a.default
-
-let def_enum (e : def_enum) =
-  let in_enum x = [ Enum_expr (e, x) ] in
-  opt type_name e.type_
-  @ each (fun (c : def_enum_constant) -> opt in_enum c.value) e.constants
-  @ opt in_enum e.default
-
-let def_struct (s : def_struct) =
-  each
-    (fun (m : struct_type_member) -> type_name m.type_ @ opt expr m.size)
-    s.members
-  @ opt expr s.default
-
-let port_instance = function
-  | General g -> opt expr g.size @ opt expr g.priority
-  | Special s -> opt expr s.priority
-
-(* The operands of a specifier of a component: those of its definitions are
-   those of module members. *)
-let component_member = function
-  | Spec_command c -> params c.params @ opt expr c.opcode @ opt expr c.priority
-  | Spec_container c -> opt expr c.id @ opt expr c.default_priority
-  | Spec_event e ->
-      params e.params @ opt expr e.id
-      @ opt (fun t -> expr t.count @ opt expr t.every) e.throttle
-  | Spec_internal_port p -> params p.params @ opt expr p.priority
-  | Spec_param p ->
-      type_name p.type_ @ opt expr p.default @ opt expr p.id
-      @ opt expr p.set_opcode @ opt expr p.save_opcode
-  | Spec_port_instance p -> port_instance p
-  | Spec_record r -> type_name r.type_ @ opt expr r.id
-  | Spec_sm_instance s -> opt expr s.priority
-  | Spec_tlm_channel t ->
-      let limits = List.concat_map (fun (_, e) -> expr e) in
-      type_name t.type_ @ opt expr t.id @ limits t.low @ limits t.high
-  | Def_abs_type _ | Def_alias_type _ | Def_array _ | Def_constant _
-  | Def_enum _ | Def_state_machine _ | Def_struct _ | Spec_port_matching _
-  | Spec_include _ | Spec_import_interface _ ->
-      []
-
-let state_machine_member = function
-  | Def_action { type_; _ } | Def_guard { type_; _ } | Def_signal { type_; _ }
-    ->
-      opt type_name type_
-  | Def_abs_type _ | Def_alias_type _ | Def_array _ | Def_choice _
-  | Def_constant _ | Def_enum _ | Def_state _ | Def_struct _ | Initial _
-  | Include _ ->
-      []
-
-(* The parameter overrides of an instance are OCaml values, such as [None]. *)
-let topology_member = function
-  | Connection_graph (Direct d) ->
-      each
-        (fun c -> opt expr c.from_index @ opt expr c.to_index)
-        d.graph_connections
-  | Tlm_packet_set s ->
-      each
-        (function Packet p -> opt expr p.id @ expr p.group | Include _ -> [])
-        s.members
-  | Comp_instance _
-  | Connection_graph (Pattern _)
-  | Include _ | Port _ | Top_import _ ->
-      []
-
+(* The operands of a member are the expressions and type names of its slots,
+   past those of the definitions that it holds, which are members of their
+   own, and of the parameter overrides of the instances of a topology, which
+   are OCaml values, such as [None]. The arguments of a template expansion are
+   checked once it is expanded. *)
 let operands = function
-  | Def_alias_type t -> type_name t.type_
-  | Def_array a -> def_array a
-  | Def_component c -> each component_member c.members
-  | Def_component_instance i ->
-      expr i.base_id @ opt expr i.queue_size @ opt expr i.stack_size
-      @ opt expr i.priority @ opt expr i.cpu
-      @ each (fun (s : spec_init) -> expr s.phase) i.init
-  | Def_constant c -> expr c.value
-  | Def_enum e -> def_enum e
-  | Def_interface i ->
-      each
-        (function Port_instance p -> port_instance p | Import _ -> [])
-        i.members
-  | Def_module_template t ->
-      each
-        (function
-          | Constant_param { type_; _ } -> type_name type_
-          | Instance_param _ | Type_param _ -> [])
-        t.params
-  | Def_port p -> params p.params @ opt type_name p.return
-  | Def_state_machine sm -> opt (each state_machine_member) sm.members
-  | Def_struct s -> def_struct s
-  | Def_topology t -> each topology_member t.members
-  | Def_abs_type _ | Def_module _ | Def_system _ | Spec_include _ | Spec_loc _
-  | Spec_template_expand _ ->
-      []
+  | Spec_template_expand _ -> []
+  | member ->
+      let found = ref [] in
+      let add o x =
+        found := o :: !found;
+        x
+      in
+      let rec mapper enum =
+        {
+          default_mapper with
+          expr =
+            (fun _ e ->
+              add
+                (match enum with None -> Expr e | Some d -> Enum_expr (d, e))
+                e);
+          type_name = (fun _ t -> add (Type_name t) t);
+          enter = (fun m -> function Enum d -> mapper (Some d) | Named _ -> m);
+          module_member = (fun _ m -> m);
+          component_member =
+            (fun m -> function
+              | ( Def_abs_type _ | Def_alias_type _ | Def_array _
+                | Def_constant _ | Def_enum _ | Def_state_machine _
+                | Def_struct _ ) as d ->
+                  d
+              | s -> default_component_member m s);
+          state_machine_member =
+            (fun m -> function
+              | (Def_action _ | Def_guard _ | Def_signal _) as s ->
+                  default_state_machine_member m s
+              | d -> d);
+          topology_member =
+            (fun m -> function
+              | Comp_instance _ as i -> i | t -> default_topology_member m t);
+        }
+      in
+      ignore (default_module_member (mapper None) member);
+      List.rev !found

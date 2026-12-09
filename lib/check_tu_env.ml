@@ -1,15 +1,6 @@
 open Check_env
 
-type group =
-  [ `Component
-  | `Instance
-  | `Interface
-  | `Port
-  | `State_machine
-  | `System
-  | `Template
-  | `Type
-  | `Value ]
+type group = Ast.group
 
 type symbol_kind =
   | Type

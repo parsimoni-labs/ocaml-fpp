@@ -157,13 +157,15 @@ let included sites tu =
   match sites with
   | [] -> tu
   | _ ->
-      let module I = Noloc.Map (struct
-        let loc (l : Ast.loc) =
-          match List.assq_opt l.file sites with
-          | Some site -> { l with included_at = Some site }
-          | None -> l
-      end) in
-      I.translation_unit tu
+      let location (l : Ast.loc) =
+        match List.assq_opt l.file sites with
+        | Some site -> { l with included_at = Some site }
+        | None -> l
+      in
+      let m = { Ast.default_mapper with location } in
+      {
+        Ast.tu_members = Ast.map_members m (m.module_member m) tu.Ast.tu_members;
+      }
 
 let parse_lexbuf ?(includes = false) lexbuf =
   let token, close, sites =
