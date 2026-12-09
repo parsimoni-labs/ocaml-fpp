@@ -125,7 +125,7 @@ let constructor_port (comp : Ast.def_component) =
    [connect]. *)
 let method_name (comp : Ast.def_component) =
   match constructor_port comp with
-  | Some p -> snake_of_camel p.name.data
+  | Some p -> sanitize_ident p.name.data
   | None -> "connect"
 
 (* Whether the constructor of [comp] returns a value that is not a promise: a
@@ -417,7 +417,7 @@ let build_type_env tu =
 let interface_port env method_name pre (p : Ast.port_instance_general) =
   if p.kind <> Sync_input then None
   else
-    let fpp_name = snake_of_camel p.name.data in
+    let fpp_name = sanitize_ident p.name.data in
     if fpp_name = method_name || fpp_name = "connect" then None
     else
       let ot = annotation "type" pre in
@@ -578,7 +578,7 @@ let pp_runtime_labelled_args ppf ~names args =
   List.iter
     (fun (src, (id : Ast.ident Ast.node), optional) ->
       if not optional then
-        pf ppf " ~%s:(%s ())" (snake_of_camel id.data)
+        pf ppf " ~%s:(%s ())" (sanitize_ident id.data)
           (param_binding (names src.name id.data)))
     args
 
@@ -668,7 +668,7 @@ let pp_component_params ppf ~type_env ~names has_any_arg positional_params
           else
             pf ppf " %s%s:%s"
               (if optional then "?" else "~")
-              (snake_of_camel p.name.data)
+              (sanitize_ident p.name.data)
               code)
         code)
     (args inst_annots inst)
@@ -684,7 +684,7 @@ let pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params =
         then String.sub raw_name 1 (String.length raw_name - 1)
         else raw_name
       in
-      let param_name = snake_of_camel base_name in
+      let param_name = sanitize_ident base_name in
       let annot_name = snake_of_camel raw_name in
       match resolve_port_param_value inst_annots inst_name annot_name with
       | Some e ->
@@ -713,7 +713,7 @@ let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
   let config_ports =
     List.filter
       (fun (p : Ast.port_instance_general) ->
-        snake_of_camel p.name.data <> method_name)
+        sanitize_ident p.name.data <> method_name)
       config_ports
   in
   pf ppf "%s.%s" mod_name method_name;
@@ -828,7 +828,7 @@ let pp_group_function ppf ~type_env ~names ~prev_group group_name insts
    [inst] for an [external param], or else one that reads the flag of the OCaml
    name of [p], with the value of its default. *)
 let pp_term ppf ~names inst (p : Ast.spec_param) =
-  let param_name = snake_of_camel p.name.data in
+  let param_name = sanitize_ident p.name.data in
   let parts = names inst.name p.name.data in
   pf ppf "let %s =" (param_binding parts);
   if p.external_ then
@@ -931,7 +931,7 @@ type topology = {
    not named [Dataflow], by graph, in the order of their first connection. The
    [Dataflow] graphs model runtime callbacks, not functor dependencies. *)
 let construction_groups connections =
-  let graph (c : Topology.connection) = snake_of_camel c.graph in
+  let graph (c : Topology.connection) = sanitize_ident c.graph in
   let connections = List.filter (fun c -> graph c <> "dataflow") connections in
   let names =
     List.fold_left
