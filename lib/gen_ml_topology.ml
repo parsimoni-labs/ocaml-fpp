@@ -840,16 +840,20 @@ let pp_one_cmdliner_term ppf ~base_id (p : Ast.spec_param) =
     pf ppf "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & flag doc)"
   else
     let conv = cmdliner_conv_of_fpp_type p.type_.data in
-    let default =
-      match p.default with
-      | Some e ->
-          let lit = ocaml_literal_of_expr e.data in
-          if is_int64 then lit ^ "L" else lit
-      | None -> if is_int64 then "0L" else "\"\""
-    in
-    pf ppf
-      "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & opt %s %s doc)"
-      conv default
+    match p.default with
+    | Some e ->
+        let lit = ocaml_literal_of_expr e.data in
+        let default = if is_int64 then lit ^ "L" else lit in
+        pf ppf
+          "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & opt %s %s doc)"
+          conv default
+    | None ->
+        (* A parameter with no default is required on the command line. *)
+        pf ppf
+          "@,\
+          \  Mirage_runtime.register_arg Cmdliner.Arg.(required & opt (some \
+           %s) None doc)"
+          conv
 
 (* Emit a single registration for an [external param]: reference the module's
    own Cmdliner term via [Mirage_runtime.register_arg @@ Module.param]. *)
