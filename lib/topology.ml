@@ -27,6 +27,27 @@ let ctx root =
     comps = Hashtbl.create 64;
   }
 
+(* The contexts of the translation units still alive, by physical identity, so
+   that each consumer of a unit shares its expansions. *)
+module Units = Ephemeron.K1.Make (struct
+  type t = Ast.translation_unit
+
+  let equal = ( == )
+  let hash = Hashtbl.hash
+end)
+
+let units = Units.create 4
+
+let of_translation_unit (tu : Ast.translation_unit) =
+  match Units.find_opt units tu with
+  | Some c -> c
+  | None ->
+      let c = ctx (build_tu_env tu.tu_members) in
+      Units.replace units tu c;
+      c
+
+let root c = c.root
+
 let qual_ident_of_name loc full =
   Ast.qual_ident_of_path loc (String.split_on_char '.' full)
 
@@ -384,9 +405,13 @@ let rec expand ctx full env (topo : Ast.def_topology) =
   match Hashtbl.find_opt ctx.expanded full with
   | Some t -> t
   | None ->
-      ctx.expanding <- full :: ctx.expanding;
-      let t = expand_members ctx full env topo in
-      ctx.expanding <- List.tl ctx.expanding;
+      let outer = ctx.expanding in
+      ctx.expanding <- full :: outer;
+      let t =
+        Fun.protect
+          ~finally:(fun () -> ctx.expanding <- outer)
+          (fun () -> expand_members ctx full env topo)
+      in
       Hashtbl.replace ctx.expanded full t;
       t
 
@@ -448,9 +473,10 @@ let topologies root (tu : Ast.translation_unit) =
   in_scopes topology ~scope:[] root (merge_modules tu.tu_members)
 
 let expand_all (tu : Ast.translation_unit) =
-  let root = build_tu_env tu.tu_members in
-  let ctx = ctx root in
-  List.map (fun (full, env, t) -> expand ctx full env t) (topologies root tu)
+  let ctx = of_translation_unit tu in
+  List.map
+    (fun (full, env, t) -> expand ctx full env t)
+    (topologies ctx.root tu)
 
 let of_definition tu (topo : Ast.def_topology) =
   let all = expand_all tu in
@@ -1036,13 +1062,11 @@ let queue ctx full =
         }
 
 let queues (tu : Ast.translation_unit) =
-  let root = build_tu_env tu.tu_members in
-  let ctx = ctx root in
+  let ctx = of_translation_unit tu in
   List.map
-    (fun (full, env, topo) ->
-      let t = expand ctx full env topo in
-      ( full,
+    (fun t ->
+      ( t.full_name,
         List.filter_map
           (fun (name, _) -> queue ctx name)
           (instance_names t.members) ))
-    (topologies root tu)
+    (expand_all tu)

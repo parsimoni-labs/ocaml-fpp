@@ -8,9 +8,10 @@
 val run :
   unconnected:Check_env.level ->
   sync_cycle:Check_env.level ->
-  Check_tu_env.tu_env ->
+  Topology.ctx ->
   Ast.module_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
-(** [run ~unconnected ~sync_cycle env members] is the diagnostics of the
-    translation unit [members], whose names are those of [env]. [unconnected]
-    and [sync_cycle] are the levels of the two topology analyses. *)
+(** [run ~unconnected ~sync_cycle ctx members] is the diagnostics of the
+    translation unit [members], whose names and topology expansions are those of
+    [ctx]. [unconnected] and [sync_cycle] are the levels of the two topology
+    analyses. *)

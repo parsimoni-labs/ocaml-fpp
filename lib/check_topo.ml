@@ -1113,21 +1113,13 @@ let check_one_system ~scope tu_env members =
             name Ast.pp_loc first)
         rest
 
-let unconnected tu_env members =
-  let ctx = Topology.ctx tu_env in
-  let topology ~scope env (n : Ast.module_member Ast.node) =
-    match n.data with
-    | Ast.Def_topology t ->
-        let full_name = qualified scope t.name.data in
-        let x = Topology.expand ctx full_name env t in
-        let ports = unconnected_ports x in
-        [ (full_name, List.map fst ports) ]
-    | _ -> []
-  in
-  in_scopes topology ~scope:[] tu_env members
+let unconnected tu =
+  List.map
+    (fun (x : Topology.t) -> (x.full_name, List.map fst (unconnected_ports x)))
+    (Topology.expand_all tu)
 
-let run ~scope ~unconnected ~sync_cycle tu_env members =
-  let ctx = Topology.ctx tu_env in
+let run ~scope ~unconnected ~sync_cycle ctx members =
+  let tu_env = Topology.root ctx in
   let instance ~scope env (n : Ast.module_member Ast.node) =
     match n.data with
     | Ast.Def_component_instance i ->

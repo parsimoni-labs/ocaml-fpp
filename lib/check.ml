@@ -176,8 +176,8 @@ let state_machine_in ~sm ~tu_env ~loc config (def : Ast.def_state_machine) =
 
 (* Each constant argument converts to the type of its parameter, and each
    instance argument implements the interface of its parameter. *)
-let argument_errors tu_env arguments =
-  let ctx = Topology.ctx tu_env in
+let argument_errors ctx arguments =
+  let tu_env = Topology.root ctx in
   List.concat_map
     (function
       | Expand.Constant { scope; name; type_; value } ->
@@ -203,11 +203,12 @@ let argument_errors tu_env arguments =
       | Expand.Type _ -> [])
     arguments
 
-(* [tu] expanded, with its modules merged, and its environment. *)
+(* [tu] expanded, with its modules merged. *)
 let model tu =
   let tu, expansions, arguments = Expand.run tu in
-  let tu = { Ast.tu_members = Check_tu_env.merge_modules tu.tu_members } in
-  (tu, expansions, arguments, Check_tu_env.build_tu_env tu.Ast.tu_members)
+  ( { Ast.tu_members = Check_tu_env.merge_modules tu.tu_members },
+    expansions,
+    arguments )
 
 (* The diagnostics of the bodies of the state machines of [tu], each in its
    scope. *)
@@ -223,11 +224,13 @@ let state_machine_bodies config tu_env (tu : Ast.translation_unit) =
     ~scope:[] tu_env tu.tu_members
 
 let unconnected tu =
-  let tu, _, _, tu_env = model tu in
-  Check_topo.unconnected tu_env tu.tu_members
+  let tu, _, _ = model tu in
+  Check_topo.unconnected tu
 
 let run config (tu : Ast.translation_unit) =
-  let tu, expansions, arguments, tu_env = model tu in
+  let tu, expansions, arguments = model tu in
+  let ctx = Topology.of_translation_unit tu in
+  let tu_env = Topology.root ctx in
   let type_args =
     List.filter_map
       (function
@@ -242,10 +245,10 @@ let run config (tu : Ast.translation_unit) =
     Check_tu.run
       ~unconnected:(level_of config Unconnected)
       ~sync_cycle:(level_of config Sync_cycle)
-      tu_env tu.Ast.tu_members
+      ctx tu.Ast.tu_members
   in
   let sm_diags = state_machine_bodies config tu_env tu in
-  expansions @ argument_errors tu_env arguments @ implied @ tu_diags @ sm_diags
+  expansions @ argument_errors ctx arguments @ implied @ tu_diags @ sm_diags
 
 let state_machines config tu names =
   List.filter

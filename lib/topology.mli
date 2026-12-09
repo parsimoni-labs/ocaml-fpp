@@ -42,7 +42,17 @@ val definition :
     the name group [g]. *)
 
 val ctx : Check_tu_env.tu_env -> ctx
-(** [ctx root] is an empty context for the translation unit of [root]. *)
+(** [ctx root] is a new, empty context for the translation unit of [root].
+    {!of_translation_unit} is the one that the consumers of a unit share. *)
+
+val of_translation_unit : Ast.translation_unit -> ctx
+(** [of_translation_unit tu] is the context of [tu]: the same for the same [tu],
+    physically, while [tu] is alive, so that each topology of [tu] is expanded
+    once, whichever of {!expand_all}, {!of_definition}, {!queues}, the checks or
+    the generators asks for it first. *)
+
+val root : ctx -> Check_tu_env.tu_env
+(** [root ctx] is the top-level scope of the translation unit of [ctx]. *)
 
 val expand : ctx -> string -> Check_tu_env.tu_env -> Ast.def_topology -> t
 (** [expand ctx full_name env topo] expands [topo], which is defined in the
@@ -116,7 +126,8 @@ val instance_port_size : t -> string * string -> int option
     {!field-components}. *)
 
 val expand_all : Ast.translation_unit -> t list
-(** [expand_all tu] expands all the topologies of [tu]. *)
+(** [expand_all tu] is the expansion of each topology of [tu] and of its
+    modules, in the context {!of_translation_unit}. *)
 
 val of_definition : Ast.translation_unit -> Ast.def_topology -> t option
 (** [of_definition tu topo] is the expansion of [topo], a topology of [tu]. *)
