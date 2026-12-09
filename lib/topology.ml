@@ -497,6 +497,16 @@ let ports (comp : Ast.def_component) =
       | _ -> None)
     comp.members
 
+let port (comp : Ast.def_component) name =
+  List.find_map
+    (fun ann ->
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
+      | Ast.Spec_port_instance p when (Ast.port_instance_name p).data = name ->
+          Some { n with data = p }
+      | _ -> None)
+    comp.members
+
 let special_port comp kind =
   List.find_map
     (function
@@ -509,11 +519,8 @@ let general : Ast.spec_port_instance -> Ast.port_instance_general = function
   | Special s -> general_of_special s
 
 let port_size env comp name =
-  Option.bind
-    (List.find_opt
-       (fun (g : Ast.port_instance_general) -> g.name.data = name)
-       (List.map general (ports comp)))
-    (Check_tu_env.port_size env)
+  Option.bind (port comp name) (fun p ->
+      Check_tu_env.port_size env (general p.Ast.data))
 
 type item = {
   graph : string;

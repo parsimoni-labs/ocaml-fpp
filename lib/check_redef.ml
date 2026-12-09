@@ -103,8 +103,8 @@ let component_definition : Ast.component_member -> _ = function
   | Ast.Spec_tlm_channel t -> Some (t.name, [ `Telemetry ])
   | Ast.Spec_container c -> Some (c.name, [ `Container ])
   | Ast.Spec_record r -> Some (r.name, [ `Record ])
-  | Ast.Spec_port_instance (General g) -> Some (g.name, [ `Port_instance ])
-  | Ast.Spec_port_instance (Special s) -> Some (s.name, [ `Port_instance ])
+  | Ast.Spec_port_instance p ->
+      Some (Ast.port_instance_name p, [ `Port_instance ])
   | Ast.Spec_internal_port p -> Some (p.name, [ `Port_instance ])
   | Ast.Spec_sm_instance i -> Some (i.name, [ `State_machine_instance ])
   | Ast.Spec_port_matching _ | Ast.Spec_include _ | Ast.Spec_import_interface _

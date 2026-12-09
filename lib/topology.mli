@@ -91,6 +91,13 @@ val resolve_component :
 (** [resolve_component env comp] is [comp], defined in the scope [env], with its
     interface imports replaced by their ports, and full names for port types. *)
 
+val port : Ast.def_component -> string -> Ast.spec_port_instance Ast.node option
+(** [port comp name] is the port instance [name] of [comp], at its specifier. *)
+
+val general : Ast.spec_port_instance -> Ast.port_instance_general
+(** [general p] is [p] as the general port it stands for, as
+    {!Check_env.general_of_special} gives a special port. *)
+
 val port_size : Check_tu_env.tu_env -> Ast.def_component -> string -> int option
 (** [port_size env comp name] is the number of ports of the port [name] of
     [comp], defined in [env], as {!Check_tu_env.port_size}; a special port is

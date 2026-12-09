@@ -706,10 +706,8 @@ let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
     (fun ann ->
       let n = Ast.unannotate ann in
       match n.Ast.data with
-      | Ast.Spec_port_instance (General g) ->
-          Hashtbl.replace comp_ports g.name.data n.loc
-      | Ast.Spec_port_instance (Special s) ->
-          Hashtbl.replace comp_ports s.name.data n.loc
+      | Ast.Spec_port_instance p ->
+          Hashtbl.replace comp_ports (Ast.port_instance_name p).data n.loc
       | _ -> ())
     comp.members;
   List.concat_map
@@ -720,9 +718,7 @@ let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
           let name = Ast.string_of_qual_ident qi.data in
           List.filter_map
             (fun (_, (p : Ast.spec_port_instance Ast.node), _) ->
-              let port =
-                match p.data with General g -> g.name | Special s -> s.name
-              in
+              let port = Ast.port_instance_name p.data in
               match Hashtbl.find_opt comp_ports port.data with
               | Some (prev_loc : Ast.loc) ->
                   Some

@@ -217,16 +217,11 @@ let check_duplicate_patterns ~scope members =
 let resolve_instance_comp (x : Topology.t) name =
   SMap.find_opt name x.components
 
-let component_port (comp : Ast.def_component) port_name =
-  List.find_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_port_instance (General g) when g.name.data = port_name ->
-          Some g
-      | Ast.Spec_port_instance (Special s) when s.name.data = port_name ->
-          Some (general_of_special s)
-      | _ -> None)
-    comp.members
+(* The port [port_name] of [comp], as the general port it stands for. *)
+let component_port comp port_name =
+  Option.map
+    (fun (p : _ Ast.node) -> Topology.general p.data)
+    (Topology.port comp port_name)
 
 let is_internal_port (comp : Ast.def_component) port_name =
   List.exists
@@ -482,19 +477,6 @@ let check_duplicate_outputs ~scope (x : Topology.t) connections =
       | None -> [])
     connections
 
-(* The location of the specifier of port [port_name] of [comp]. *)
-let port_spec_loc (comp : Ast.def_component) port_name =
-  List.find_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Spec_port_instance (General g) when g.name.data = port_name ->
-          Some n.loc
-      | Ast.Spec_port_instance (Special s) when s.name.data = port_name ->
-          Some n.loc
-      | _ -> None)
-    comp.members
-
 (* Spec: the number of connections at an output port is in bounds for its
    size. The error is at the port specifier. *)
 let check_output_counts ~scope (x : Topology.t) connections =
@@ -514,10 +496,10 @@ let check_output_counts ~scope (x : Topology.t) connections =
       match resolve_instance_comp x inst with
       | Some comp -> (
           match
-            (Topology.port_size x.env comp port, port_spec_loc comp port)
+            (Topology.port_size x.env comp port, Topology.port comp port)
           with
-          | Some sz, Some loc when count > sz ->
-              errorf ~scope loc
+          | Some sz, Some p when count > sz ->
+              errorf ~scope p.loc
                 "too many connections on output port %s.%s (%d connections, \
                  port size %d)"
                 inst port count sz
@@ -1009,18 +991,6 @@ let signature tu_env : Ast.spec_port_instance -> signature = function
       General_port (g.kind, Option.map port_type g.port, size)
   | Special s -> Special_port (s.kind, s.input_kind)
 
-let port_instance_name : Ast.spec_port_instance -> string = function
-  | General g -> g.name.data
-  | Special s -> s.name.data
-
-let port_instance (comp : Ast.def_component) name =
-  List.find_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_port_instance p when port_instance_name p = name -> Some p
-      | _ -> None)
-    comp.members
-
 let topology_ports (x : Topology.t) =
   List.filter_map
     (fun (_, (m : Ast.topology_member Ast.node), _) ->
@@ -1030,8 +1000,8 @@ let topology_ports (x : Topology.t) =
           let instance = Ast.string_of_qual_ident pid.component.data in
           Option.bind (resolve_instance_comp x instance) (fun comp ->
               Option.map
-                (fun i -> (p.name.data, signature x.env i))
-                (port_instance comp pid.port.data))
+                (fun (i : _ Ast.node) -> (p.name.data, signature x.env i.data))
+                (Topology.port comp pid.port.data))
       | _ -> None)
     x.own
 
@@ -1046,7 +1016,7 @@ let instance_ports ctx tu_env (qi : Ast.qual_ident Ast.node) =
             (fun ann ->
               match (Ast.unannotate ann).Ast.data with
               | Ast.Spec_port_instance p ->
-                  Some (port_instance_name p, signature tu_env p)
+                  Some ((Ast.port_instance_name p).data, signature tu_env p)
               | _ -> None)
             comp.members)
         (Topology.instance ctx (full_name s))
@@ -1059,7 +1029,7 @@ let instance_ports ctx tu_env (qi : Ast.qual_ident Ast.node) =
 let unimplemented tu_env q ports =
   List.filter_map
     (fun (_, (p : Ast.spec_port_instance Ast.node), _) ->
-      let name = port_instance_name p.data in
+      let name = (Ast.port_instance_name p.data).data in
       let problem =
         match List.assoc_opt name ports with
         | None -> Some "is missing"
