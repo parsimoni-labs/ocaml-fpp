@@ -435,3 +435,13 @@ val component : tu_env -> Ast.qual_ident Ast.node -> Ast.def_component option
 val interface : tu_env -> Ast.qual_ident -> Ast.def_interface option
 (** [interface env qi] is the port interface that [qi] names in [env], as
     {!find} resolves it. *)
+
+val interface_ports :
+  tu_env ->
+  Ast.qual_ident ->
+  (tu_env * Ast.spec_port_instance Ast.node Ast.annotated) list
+(** [interface_ports env qi] is the port instances of the interface that [qi]
+    names in [env] and of the interfaces that it imports, at any depth, in their
+    order, each with the scopes around its interface, where its names resolve.
+    An interface that imports itself, directly or not, adds nothing the second
+    time. *)

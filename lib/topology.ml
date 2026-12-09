@@ -67,21 +67,11 @@ let resolve_port env (p : Ast.spec_port_instance) : Ast.spec_port_instance =
         }
   | Special s -> Special { s with priority = Option.map (value env) s.priority }
 
-let interface_members env qi =
-  let rec go visited env (qi : Ast.qual_ident Ast.node) =
-    match find `Interface env qi.data with
-    | Some (_, { def = Interface_def i; _ }) when List.memq i visited -> []
-    | Some (env, { def = Interface_def i; _ }) ->
-        List.concat_map
-          (fun (pre, n, post) ->
-            match n.Ast.data with
-            | Ast.Port_instance p ->
-                [ (pre, { n with Ast.data = resolve_port env p }, post) ]
-            | Ast.Import qi -> go (i :: visited) env qi)
-          i.Ast.members
-    | Some _ | None -> []
-  in
-  go [] env qi
+let interface_members env (qi : Ast.qual_ident Ast.node) =
+  List.map
+    (fun (env, (pre, (n : _ Ast.node), post)) ->
+      (pre, { n with data = resolve_port env n.data }, post))
+    (interface_ports env qi.data)
 
 let resolve_component env (comp : Ast.def_component) =
   let comp_members =
