@@ -578,6 +578,24 @@ let test_include_errors () =
           | exception Fpp.Parse_error _ -> ())
         [ "loop.fpp"; "none.fpp" ])
 
+(* A parse error in an included file is at its place in that file, included
+   at the file name of the include specifier, as a check locates an error. *)
+let test_include_error_location () =
+  Test_helpers.with_files
+    [
+      ("m.fpp", "module M {\n  include \"a.fppi\"\n}\n");
+      ("a.fppi", "constant = 1\n");
+    ]
+    (fun path ->
+      match Fpp.parse_file ~includes:true (path "m.fpp") with
+      | _ -> Alcotest.fail "accepted"
+      | exception Fpp.Parse_error e ->
+          Alcotest.(check string)
+            "error"
+            (Fmt.str "%s:1:10, included at %s:2:11: syntax error"
+               (path "a.fppi") (path "m.fpp"))
+            (Fmt.str "%a" Fpp.pp_error e))
+
 (* {1 Upstream tests} *)
 
 (* The fpp-syntax tests are the functions that [run] lists. Each runs
@@ -733,6 +751,8 @@ let suite =
       Alcotest.test_case "reserved_words" `Quick test_reserved_words;
       Alcotest.test_case "templates" `Quick test_templates;
       Alcotest.test_case "includes" `Quick test_includes;
+      Alcotest.test_case "include_error_location" `Quick
+        test_include_error_location;
       Alcotest.test_case "include_absolute" `Quick test_include_absolute;
       Alcotest.test_case "include_errors" `Quick test_include_errors;
     ]

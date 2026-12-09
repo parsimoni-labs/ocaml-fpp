@@ -92,7 +92,7 @@ Report an include cycle, through the file given on the command line too
   > include "cycle.fpp"
   > EOF
   $ ofpp check cycle.fpp
-  ✗ ./cycle.fppi:1:9: include cycle: cycle.fpp includes cycle.fppi includes cycle.fpp
+  ✗ ./cycle.fppi:1:9, included at cycle.fpp:1:9: include cycle: cycle.fpp includes cycle.fppi includes cycle.fpp
   
   ✗ 1/1 file failed
   [1]
@@ -103,7 +103,7 @@ Report an include cycle, through the file given on the command line too
   > include "self.fppi"
   > EOF
   $ ofpp check self.fpp
-  ✗ ./self.fppi:1:9: include cycle: self.fppi includes self.fppi
+  ✗ ./self.fppi:1:9, included at self.fpp:1:9: include cycle: self.fppi includes self.fppi
   
   ✗ 1/1 file failed
   [1]
@@ -115,7 +115,7 @@ Report an include cycle, through the file given on the command line too
   > include "../up.fpp"
   > EOF
   $ ofpp check up.fpp
-  ✗ ./up/up.fppi:1:9: include cycle: up.fpp includes up/up.fppi includes up.fpp
+  ✗ ./up/up.fppi:1:9, included at up.fpp:1:9: include cycle: up.fpp includes up/up.fppi includes up.fpp
   
   ✗ 1/1 file failed
   [1]
