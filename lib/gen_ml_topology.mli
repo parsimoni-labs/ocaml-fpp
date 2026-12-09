@@ -121,10 +121,10 @@ val v :
   (t, Check.diagnostic list) Stdlib.result
 (** [v tu defs] is the topologies [defs] of [tu], generated together, or why
     they cannot be generated: each instance whose component is not defined, then
-    each instance that depends on a Runtime instance, then, among those that FPP
-    accepts, each instance whose variable is spelt as that of one before it,
-    then each value that they bind to the same name as one before it, or as an
-    instance or a group binding of a topology, then each override
+    each instance that depends on a Runtime instance or on itself, then, among
+    those that FPP accepts, each instance whose variable is spelt as that of one
+    before it, then each value that they bind to the same name as one before it,
+    or as an instance or a group binding of a topology, then each override
     [instance i(p = v)] whose [p] is no parameter of the component of [i] nor a
     formal of its constructor port, or that OCaml cannot write in the type of
     [p], then each instance whose component is in a module that the module of an
