@@ -589,9 +589,32 @@ passive component C {
     ]
     (error_lines (src "import I\n  sync input port i: Q"))
 
+(* A throttle period converts to [{ seconds: U32, useconds: U32 }] as any
+   value converts to a type: each message is fpp-check's. *)
+let test_throttle_period () =
+  let period every =
+    Fmt.kstr errors
+      {| passive component C { event E severity activity low format "" throttle 1 every %s } |}
+      every
+    |> List.filter_map (fun (d : Fpp.Check.diagnostic) ->
+        if msg_contains ~substr:"convert" d.msg then Some d.msg else None)
+  in
+  let check every msg =
+    Alcotest.(check (list string))
+      every
+      [ Fmt.str "cannot convert %s to { seconds: U32, useconds: U32 }" msg ]
+      (period every)
+  in
+  check "true" "bool";
+  check {|"a"|} "string";
+  check "[1, 2]" "[2] Integer";
+  check "{ seconds = 1, x = 2 }" "{ seconds: Integer, x: Integer }";
+  check "{ seconds = true }" "{ seconds: bool }"
+
 let suite =
   ( "check_comp",
     [
+      Alcotest.test_case "throttle_period" `Quick test_throttle_period;
       Alcotest.test_case "duplicates" `Quick test_duplicates;
       Alcotest.test_case "imported_duplicates" `Quick test_imported_duplicates;
       Alcotest.test_case "passive_component" `Quick test_passive_component;

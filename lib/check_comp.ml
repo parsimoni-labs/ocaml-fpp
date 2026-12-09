@@ -210,33 +210,23 @@ let check_command_spec ~scope ~loc tu_env (cmd : Ast.spec_command) =
 (* A throttle period converts to [{ seconds: U32, useconds: U32 }], and its
    microseconds are fewer than a million. *)
 let check_throttle_period ~scope tu_env (e : Ast.expr Ast.node) =
-  let period = "{ seconds: U32, useconds: U32 }" in
-  let range name max = function
+  let members = [ ("seconds", 0xFFFF_FFFF); ("useconds", 999_999) ] in
+  let range (name, max) = function
     | (Int n | Enum { value = n; _ }) when n < 0 || n > max ->
         [ errorf ~scope e.loc "%s %d is out of range [0, %d]" name n max ]
-    | Int _ | Float _ | Enum _ | Unknown -> []
-    | Bool _ | String _ | Array _ | Struct _ ->
-        [ errorf ~scope e.loc "cannot convert %s to U32" name ]
+    | _ -> []
   in
-  let members = [ ("seconds", 0xFFFF_FFFF); ("useconds", 999_999) ] in
-  let v, diags = eval_expr ~scope tu_env e in
+  let v, diags = eval_typed ~scope tu_env e in
+  let period = List.map (fun (m, _) -> (m, Ast.Int U32)) members in
   diags
   @
-  match v with
-  | Struct ms -> (
-      match List.find_opt (fun (m, _) -> not (List.mem_assoc m members)) ms with
-      | Some (m, _) ->
-          [
-            errorf ~scope e.loc "cannot convert a struct with member %s to %s" m
-              period;
-          ]
-      | None ->
-          List.concat_map (fun (m, v) -> range m (List.assoc m members) v) ms)
-  | (Int _ | Float _ | Enum _) as v ->
-      List.concat_map (fun (m, max) -> range m max v) members
-  | Unknown -> []
-  | Bool _ | String _ | Array _ ->
-      [ errorf ~scope e.loc "cannot convert to %s" period ]
+  match check_value_converts ~scope tu_env e v (`Struct period) with
+  | _ :: _ as errs -> errs
+  | [] -> (
+      match v with
+      | Struct ms ->
+          List.concat_map (fun (m, v) -> range (m, List.assoc m members) v) ms
+      | v -> List.concat_map (fun m -> range m v) members)
 
 let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
   let diags = ref [] in

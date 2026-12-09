@@ -96,17 +96,22 @@ let constant_rule = function
   | String_size -> "a string size constant"
 
 let check_constant ~scope ~loc env name (c : Ast.def_constant) rule =
-  let invalid what n =
-    [
-      errorf ~scope c.value.loc
-        "invalid %s %d: framework definition '%s' must be %s" what n name
-        (constant_rule rule);
-    ]
+  let invalid diags =
+    List.map
+      (fun (d : diagnostic) ->
+        {
+          d with
+          msg =
+            Fmt.str "%s: framework definition '%s' must be %s" d.msg name
+              (constant_rule rule);
+        })
+      diags
   in
+  let integer n = [ errorf ~scope c.value.loc "invalid integer value %d" n ] in
   match (fst (eval_typed ~scope env c.value), rule) with
-  | Int n, Nonnegative when n < 0 -> invalid "integer value" n
-  | Int n, Positive when n <= 0 -> invalid "integer value" n
-  | Int n, String_size when n < 0 || n > max_int32 -> invalid "string size" n
+  | Int n, Nonnegative when n < 0 -> invalid (integer n)
+  | Int n, Positive when n <= 0 -> invalid (integer n)
+  | Int n, String_size -> invalid (check_string_size ~scope c.value n)
   | (Int _ | Unknown), _ -> []
   | (Float _ | String _ | Bool _ | Enum _ | Array _ | Struct _), _ ->
       [

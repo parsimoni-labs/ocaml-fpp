@@ -1078,31 +1078,13 @@ and converts_def ~visited env t = function
           && converts ~visited env t a.elt_type.data
       | Struct_type _ -> false
       | _ -> converts ~visited env t a.elt_type.data)
-  | Struct_def s -> (
-      let members =
-        List.map
-          (fun ann : Ast.struct_type_member -> (Ast.unannotate ann).Ast.data)
-          s.members
-      in
-      let member name =
-        List.find_opt
-          (fun (m : Ast.struct_type_member) -> m.name.data = name)
-          members
-      in
-      match t with
-      | Struct_type ms ->
-          List.for_all
-            (fun (name, t) ->
-              match member name with
-              | Some m -> converts ~visited env t m.type_.data
-              | None -> false)
-            ms
-      | Array_type _ -> false
-      | _ ->
-          List.for_all
-            (fun (m : Ast.struct_type_member) ->
-              converts ~visited env t m.type_.data)
-            members)
+  | Struct_def s ->
+      converts_members ~visited env t
+        (List.map
+           (fun ann ->
+             let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
+             (m.name.data, m.type_.data))
+           s.members)
   | Enum_def e -> (
       match t with
       | Enum_type { at; _ } -> at = e.name.loc
@@ -1111,6 +1093,21 @@ and converts_def ~visited env t = function
           false
       | Any -> true)
   | Abstract_def -> true
+
+(* Whether a value of type [t] converts to a struct type whose members are
+   [members], each with its type in [env]: a struct value has some of them,
+   each of which converts, and a scalar converts to each. *)
+and converts_members ~visited env t members =
+  match t with
+  | Struct_type ms ->
+      List.for_all
+        (fun (name, t) ->
+          match List.assoc_opt name members with
+          | Some tn -> converts ~visited env t tn
+          | None -> false)
+        ms
+  | Array_type _ -> false
+  | _ -> List.for_all (fun (_, tn) -> converts ~visited env t tn) members
 
 (* The type [tn] of [env] as fpp-check names it: an array, an enum or a struct
    by its kind and its name, another defined type by its name, and a primitive
@@ -1129,14 +1126,29 @@ let pp_type env ppf (tn : Ast.type_name) =
       | _ -> pp_type_name ppf tn)
   | Bool | Int _ | Float _ | String _ -> pp_type_name ppf tn
 
-let check_converts ~scope env (e : Ast.expr Ast.node) (tn : Ast.type_name) =
-  let t = value_type (fst (eval_typed ~scope env e)) in
-  if converts ~visited:[] env t tn then []
+let check_value_converts ~scope env (e : Ast.expr Ast.node) v target =
+  let t = value_type v in
+  let ok, pp_target =
+    match target with
+    | `Type tn -> (converts ~visited:[] env t tn, fun ppf -> pp_type env ppf tn)
+    | `Struct members ->
+        let pp_member ppf (name, tn) =
+          Fmt.pf ppf "%s: %a" name pp_type_name tn
+        in
+        ( converts_members ~visited:[] env t members,
+          fun ppf ->
+            Fmt.pf ppf "{ %a }" Fmt.(list ~sep:(any ", ") pp_member) members )
+  in
+  if ok then []
   else
-    [
-      errorf ~scope e.loc "cannot convert %a to %a" pp_value_type t
-        (pp_type env) tn;
-    ]
+    [ errorf ~scope e.loc "cannot convert %a to %t" pp_value_type t pp_target ]
+
+let check_converts ~scope env (e : Ast.expr Ast.node) tn =
+  check_value_converts ~scope env e (fst (eval_typed ~scope env e)) (`Type tn)
+
+let check_string_size ~scope (e : Ast.expr Ast.node) n =
+  if n >= 0 && n <= max_int32 then []
+  else [ errorf ~scope e.loc "invalid string size %d" n ]
 
 let displayable env tn = displayable ~visited:[] env tn
 

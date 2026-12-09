@@ -387,6 +387,23 @@ val check_converts :
     convert to the type [tn] of [env], if it does not, with the type named as
     fpp-check names it. The errors of the evaluation of [e] are not in it. *)
 
+val check_value_converts :
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.expr Ast.node ->
+  eval_result ->
+  [ `Type of Ast.type_name | `Struct of (string * Ast.type_name) list ] ->
+  Check_env.diagnostic list
+(** [check_value_converts ~scope env e v target] is {!check_converts} of [e],
+    whose value is [v], to [target]: [`Type tn], the type [tn] of [env], or
+    [`Struct ms], the anonymous struct type whose members are [ms], each name
+    with its type. *)
+
+val check_string_size :
+  scope:Check_env.scope -> Ast.expr Ast.node -> int -> Check_env.diagnostic list
+(** [check_string_size ~scope e n] is the error at [e] that [n] is not a string
+    size, from [0] to {!max_int32}. *)
+
 val displayable : tu_env -> Ast.type_name -> bool
 (** [displayable env tn] is [true] iff the type [tn] of [env] is displayable: no
     abstract type is part of it. *)

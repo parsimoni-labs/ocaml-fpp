@@ -175,11 +175,8 @@ let check_type_string_size ~scope tu_env (type_node : Ast.type_name Ast.node) =
       d
       @
       match int_of_value v with
-      | Some n when n < 0 ->
-          [ error ~scope sz.loc "string size must be non-negative" ]
-      | Some n when n > max_int32 ->
-          [ error ~scope sz.loc "string size too large" ]
-      | _ -> check_numeric ~scope sz.loc "string size" v)
+      | Some n -> check_string_size ~scope sz n
+      | None -> check_numeric ~scope sz.loc "string size" v)
   | _ -> []
 
 let check_format_against_type ~scope tu_env fmt_opt type_node =

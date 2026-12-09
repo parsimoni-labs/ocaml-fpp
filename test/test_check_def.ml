@@ -376,7 +376,8 @@ let test_struct_unknown_default_member () =
 let test_type_alias_valid () = expect_no_errors {| type T = U32 |}
 
 let test_string_negative_size () =
-  expect_error ~substr:"non-negative" {| array A = [3] string size -1 |}
+  expect_error ~substr:"invalid string size -1"
+    {| array A = [3] string size -1 |}
 
 (* A size and an enum value that are floating-point values are truncated
    toward zero into the 32-bit range, as fpp-check converts them. Each case is
@@ -394,7 +395,7 @@ let test_float_sizes_and_values () =
   expect_error ~substr:"must be positive (got 0)" {| struct S { x: [0.5] U8 } |};
   expect_no_errors (string_size "1e10");
   expect_no_errors (string_size "-0.5");
-  expect_error ~substr:"string size must be non-negative" (string_size "-1.5");
+  expect_error ~substr:"invalid string size -1" (string_size "-1.5");
   expect_error ~substr:"same value 1 as 'A'" {| enum E { A = 1, B = 1.5 } |}
 
 (* {1 Constant pass cases} *)
@@ -606,9 +607,25 @@ let test_duplicates () =
 constant d = { x = 1, x = 2, x = 3 }
 |})
 
+(* A string size is in [0, 2^31 - 1], as fpp-check words it. *)
+let test_string_size () =
+  let size s =
+    Fmt.kstr error_lines "type FwSizeStoreType = U16\ntype T = string size %s" s
+  in
+  Alcotest.(check (list string))
+    "negative"
+    [ "2:22: invalid string size -1" ]
+    (size "-1.5");
+  Alcotest.(check (list string))
+    "too large"
+    [ "2:22: invalid string size 2147483648" ]
+    (size "0x80000000");
+  Alcotest.(check (list string)) "largest" [] (size "0x7FFFFFFF")
+
 let suite =
   ( "check_def",
     [
+      Alcotest.test_case "string_size" `Quick test_string_size;
       Alcotest.test_case "duplicates" `Quick test_duplicates;
       Alcotest.test_case "locate_once" `Quick test_locate_once;
       Alcotest.test_case "locate_file" `Quick test_locate_file;
