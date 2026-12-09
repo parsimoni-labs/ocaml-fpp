@@ -24,9 +24,9 @@ let check_constant_exprs ~scope tu_env (n : Ast.module_member Ast.node) =
    specifiers of these definitions only. *)
 let module_dictionary_flags members =
   let flags = Hashtbl.create 16 in
-  let rec go members =
+  let rec add members =
     List.iter
-      (fun ann ->
+      (fun (_, ann) ->
         match (Ast.unannotate ann).Ast.data with
         | Ast.Def_abs_type t -> Hashtbl.replace flags t.name.loc false
         | Ast.Def_alias_type t -> Hashtbl.replace flags t.name.loc t.dictionary
@@ -34,12 +34,11 @@ let module_dictionary_flags members =
         | Ast.Def_struct s -> Hashtbl.replace flags s.name.loc s.dictionary
         | Ast.Def_enum e -> Hashtbl.replace flags e.name.loc e.dictionary
         | Ast.Def_constant c -> Hashtbl.replace flags c.name.loc c.dictionary
-        | Ast.Def_module m -> go m.members
-        | Ast.Def_module_template t -> go t.members
+        | Ast.Def_module_template t -> add t.members
         | _ -> ())
-      members
+      (Ast.in_modules members)
   in
-  go members;
+  add members;
   flags
 
 (* The file that the path of [sl] names: relative to the file of [sl]. *)
@@ -154,23 +153,13 @@ let check_spec_loc ~scope ~seen ~flags ~loc tu_env (sl : Ast.spec_loc) =
 let check_spec_locs ~scope tu_env root =
   let seen = Hashtbl.create 16 in
   let flags = module_dictionary_flags root in
-  let rec go ~scope tu_env members =
-    List.concat_map
-      (fun ann ->
-        let n = Ast.unannotate ann in
-        match n.Ast.data with
-        | Ast.Spec_loc sl ->
-            check_spec_loc ~scope ~seen ~flags ~loc:n.loc tu_env sl
-        | Ast.Def_module m ->
-            go
-              ~scope:(scope @ [ (`Module, m.name.data) ])
-              (enter_module tu_env m.name.data)
-              m.members
-        | Ast.Def_module_template t -> go ~scope tu_env t.members
-        | _ -> [])
-      members
+  let rec go ~scope tu_env (n : Ast.module_member Ast.node) =
+    match n.data with
+    | Ast.Spec_loc sl -> check_spec_loc ~scope ~seen ~flags ~loc:n.loc tu_env sl
+    | Ast.Def_module_template t -> in_scopes go ~scope tu_env t.members
+    | _ -> []
   in
-  go ~scope tu_env root
+  in_scopes go ~scope tu_env root
 
 let check_type_string_size ~scope tu_env (type_node : Ast.type_name Ast.node) =
   match type_node.data with

@@ -407,14 +407,12 @@ let check_params full ~scope ~at (t : def_module_template) =
       | Constant_param _ | Type_param _ -> [])
     t.params
 
-let rec templates path ms =
-  List.concat_map
-    (fun (_, (m : module_member node), _) ->
-      match m.data with
-      | Def_module d -> templates (path @ [ d.name.data ]) d.members
-      | Def_module_template t -> [ (path, t) ]
-      | _ -> [])
-    ms
+(* The templates of [ms], with the path of their module. *)
+let templates ms =
+  List.filter_map
+    (fun (path, (_, (m : module_member node), _)) ->
+      match m.data with Def_module_template t -> Some (path, t) | _ -> None)
+    (in_modules ms)
 
 let check_template full (at, (t : def_module_template)) =
   let scope = diagnostic_scope at in
@@ -436,8 +434,8 @@ let rec interface_ports full ~seen path (i : def_interface) =
 
 (* The errors of the ports that the members [ms] of an expansion use through
    an instance parameter, which must be ports of its interface. *)
-let rec check_param_ports ~scope local params inner ms =
-  let endpoint (pid : port_instance_id node) =
+let check_param_ports ~scope local params ms =
+  let endpoint inner (pid : port_instance_id node) =
     match pid.data.component.data with
     | Unqualified id when Option.is_none (resolve local inner `Instance id.data)
       -> (
@@ -453,25 +451,22 @@ let rec check_param_ports ~scope local params inner ms =
         | _ -> [])
     | _ -> []
   in
-  let topology_member (_, (m : topology_member node), _) =
+  let topology_member inner (_, (m : topology_member node), _) =
     match m.data with
     | Connection_graph (Direct d) ->
         List.concat_map
           (fun (_, (c : connection node), _) ->
-            endpoint c.data.from_port @ endpoint c.data.to_port)
+            endpoint inner c.data.from_port @ endpoint inner c.data.to_port)
           d.graph_connections
-    | Port p -> endpoint p.port
+    | Port p -> endpoint inner p.port
     | _ -> []
   in
   List.concat_map
-    (fun (_, (m : module_member node), _) ->
+    (fun (inner, (_, (m : module_member node), _)) ->
       match m.data with
-      | Def_module d ->
-          check_param_ports ~scope local params (inner @ [ d.name.data ])
-            d.members
-      | Def_topology t -> List.concat_map topology_member t.members
+      | Def_topology t -> List.concat_map (topology_member inner) t.members
       | _ -> [])
-    ms
+    (in_modules ms)
 
 let param_group : template_param -> group = function
   | Constant_param _ -> `Value
@@ -600,7 +595,7 @@ let check_expansion full p =
       p.pairs
   in
   ( check_param_names ~scope local p.pairs
-    @ check_param_ports ~scope local instance_params [] p.members,
+    @ check_param_ports ~scope local instance_params p.members,
     arguments )
 
 (* The members [ms] of a template, copied into the expansion at [at]. *)
@@ -614,12 +609,11 @@ let copy ~at ms =
   map_members m (m.module_member m) ms
 
 (* The names of the constants that [ms] defines, in [listed]. *)
-let rec list_constants listed ms =
+let list_constants listed ms =
   List.iter
-    (fun (_, (m : module_member node), _) ->
+    (fun (_, (_, (m : module_member node), _)) ->
       match m.data with
       | Def_constant c -> Hashtbl.replace listed c.name.loc ()
-      | Def_module d -> list_constants listed d.members
       | Def_component c ->
           List.iter
             (fun (_, (m : component_member node), _) ->
@@ -628,7 +622,7 @@ let rec list_constants listed ms =
               | _ -> ())
             c.members
       | _ -> ())
-    ms
+    (in_modules ms)
 
 (* The members that the expansion [e] at [path] stands for, before renaming;
    [queue] records what to rename them with, [listed] the constants of its
@@ -678,7 +672,7 @@ let run (tu : translation_unit) =
   let listed = Hashtbl.create 16 in
   let spliced = walk (splice source pending listed report) [] tu.tu_members in
   let full = Check_tu_env.build_tu_env spliced in
-  report (List.concat_map (check_template full) (templates [] tu.tu_members));
+  report (List.concat_map (check_template full) (templates tu.tu_members));
   let arguments = ref [] in
   let second _ _ _ =
     match Queue.take pending with

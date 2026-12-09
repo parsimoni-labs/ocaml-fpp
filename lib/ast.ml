@@ -562,6 +562,19 @@ let rec qual_ident_of_expr e =
 let int_literal e =
   match e.data with Literal (Int s) -> int_of_string_opt s | _ -> None
 
+let in_modules ms =
+  let rec go path ms =
+    List.concat_map
+      (fun ((_, m, _) as member) ->
+        (path, member)
+        ::
+        (match m.data with
+        | Def_module d -> go (path @ [ d.name.data ]) d.members
+        | _ -> []))
+      ms
+  in
+  go [] ms
+
 let port_instance_name = function General g -> g.name | Special s -> s.name
 
 let split_name n =

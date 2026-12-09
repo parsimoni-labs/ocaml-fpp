@@ -696,6 +696,13 @@ val int_literal : expr node -> int option
 (** [int_literal e] is the value of [e] if it is an integer literal that an
     [int] holds. *)
 
+val in_modules :
+  module_member node annotated list ->
+  (string list * module_member node annotated) list
+(** [in_modules ms] is each member of [ms] and of the modules in [ms], at any
+    depth, with the path of the module that it is in, relative to [ms], in
+    source order: a module comes before its members. *)
+
 val port_instance_name : spec_port_instance -> ident node
 (** [port_instance_name p] is the name of the port instance [p]. *)
 
