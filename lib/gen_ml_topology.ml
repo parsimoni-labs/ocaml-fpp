@@ -486,9 +486,10 @@ let partition_instances_by_group non_rt groups =
       if insts <> [] then Some (gname, insts) else None)
     group_order
 
-(* For each group, compute which values it must return. This includes both
-   instances produced by this group and pass-through values received from
-   earlier groups that later groups still need. *)
+(* For each group, compute which values it must return: those that later
+   groups take as arguments. This includes both instances produced by this
+   group and pass-through values received from earlier groups that later
+   groups still need. *)
 let cross_group_exports partitioned =
   let n = List.length partitioned in
   let all_up_to =
@@ -508,7 +509,10 @@ let cross_group_exports partitioned =
             (List.filteri (fun j _ -> j > i) partitioned)
         in
         List.filter
-          (fun i -> List.exists (fun d -> d.target = i.full) later_deps)
+          (fun i ->
+            List.exists
+              (fun d -> d.target = i.full && not d.functor_only)
+              later_deps)
           all_up_to.(i))
     partitioned
 
