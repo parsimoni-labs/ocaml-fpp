@@ -99,11 +99,12 @@ let site sites pos =
     expanded_at = None;
   }
 
-(* Replace [include "file"] by the tokens of the file, whose path is relative to
-   the including file. The parser takes its locations from the main [lexbuf], so
-   that one is given the positions of each included token. Each inclusion names
-   its file with a string of its own, which [sites] maps, by physical equality,
-   to the location of the file name of its include specifier. *)
+(* Replace [include "file"] by the tokens of the file, whose path, unless it is
+   absolute, is relative to the including file. The parser takes its locations
+   from the main [lexbuf], so that one is given the positions of each included
+   token. Each inclusion names its file with a string of its own, which [sites]
+   maps, by physical equality, to the location of the file name of its include
+   specifier. *)
 let including_lexer base_lexer =
   (* The files being included, innermost first: normalized path, channel,
      lexbuf, and the position of the main lexbuf to go back to. *)
@@ -114,7 +115,7 @@ let including_lexer base_lexer =
     (match !files with
     | [] -> root := Path.normalize pos.Lexing.pos_fname
     | _ :: _ -> ());
-    let path = Filename.concat (Filename.dirname pos.Lexing.pos_fname) name in
+    let path = Path.resolve ~from:pos.Lexing.pos_fname name in
     let key = Path.normalize path in
     let stack = !root :: List.rev_map (fun (p, _, _, _) -> p) !files in
     check_cycle pos stack key;
