@@ -5,8 +5,9 @@ open Test_helpers
 
 (* {1 Helpers} *)
 
-let render_topo = render Fpp.Gen_ml.pp_topology Fpp.topologies
-let render_topo_mli = render Fpp.Gen_ml.pp_topology_mli Fpp.topologies
+let topologies tu = Fpp.Gen_ml.topologies tu (Fpp.topologies tu)
+let render_topo = render (fun _ -> Fpp.Gen_ml.pp_topology) topologies
+let render_topo_mli = render (fun _ -> Fpp.Gen_ml.pp_topology_mli) topologies
 
 (* {1 Topology: default (unannotated) mode} *)
 

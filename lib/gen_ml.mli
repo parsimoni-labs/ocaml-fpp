@@ -47,33 +47,36 @@ val pp : Ast.def_state_machine Fmt.t
 
 (** {1:topologies Topologies} *)
 
-val topology_errors :
-  Ast.translation_unit -> Ast.def_topology -> Check.diagnostic list
-(** [topology_errors tu topo] is why {!pp_topology} cannot generate OCaml for
-    [topo], which FPP accepts: each parameter bound to the same name as one
-    before it, or as an instance or a group binding of [topo]. A parameter is
-    bound to its own name in snake case, or to the names of its instance and its
-    own, joined by [_], where another parameter of [topo] has a name that is
-    spelt the same in OCaml. *)
+type topology
+(** The type for topologies to generate OCaml from, expanded. *)
 
-val pp_topology : Ast.translation_unit -> Ast.def_topology Fmt.t
-(** [pp_topology tu] formats a topology of [tu] as OCaml code. It formats
-    nothing when {!topology_has_output} is [false]. The topology must have no
+val topologies : Ast.translation_unit -> Ast.def_topology list -> topology list
+(** [topologies tu defs] is the expansion of each topology of [defs], defined in
+    [tu], that generates code: one with an instance whose component is not named
+    [Runtime]. *)
+
+val topology_name : topology -> string
+(** [topology_name t] is the name of [t], as defined. *)
+
+val topology_errors : topology -> Check.diagnostic list
+(** [topology_errors t] is why {!pp_topology} cannot generate OCaml for [t],
+    which FPP accepts: each parameter bound to the same name as one before it,
+    or as an instance or a group binding of [t]. A parameter is bound to its own
+    name in snake case, or to the names of its instance and its own, joined by
+    [_], where another parameter of [t] has a name that is spelt the same in
+    OCaml. *)
+
+val pp_topology : topology Fmt.t
+(** [pp_topology] formats a topology as OCaml code. The topology must have no
     errors in {!topology_errors}.
 
     @raise Invalid_argument
       on a topology that has errors in {!topology_errors}, and when OCaml cannot
       write the value of an override [instance i(p = v)] in the type of [p]. *)
 
-val topology_has_output : Ast.translation_unit -> Ast.def_topology -> bool
-(** [topology_has_output tu topo] is [true] iff an instance of [topo] resolves
-    to a component that is not named [Runtime], that is iff {!pp_topology}
-    formats something. *)
-
-val topology_active_instance_names :
-  Ast.translation_unit -> Ast.def_topology -> (string * string) list
-(** [topology_active_instance_names tu topo] is [(name, name)] for each lazy
-    group binding of [topo], in the order that {!pp_topology} formats them.
+val topology_active_instance_names : topology -> (string * string) list
+(** [topology_active_instance_names t] is [(name, name)] for each lazy group
+    binding of [t], in the order that {!pp_topology} formats them.
     {!val-pp_entry_point} forces the last one. *)
 
 val pp_entry_point :
@@ -90,16 +93,15 @@ val pp_entry_point :
     for {!Xen} and {!Qubes}, [Solo5_os] otherwise. It formats nothing if [names]
     is empty. *)
 
-val pp_topology_module_types : Ast.translation_unit -> Ast.def_topology Fmt.t
-(** [pp_topology_module_types tu] formats [module type X = P] for each instance
-    [X] of a topology whose component has interface ports and imports [P]. *)
+val pp_topology_module_types : topology Fmt.t
+(** [pp_topology_module_types] formats [module type X = P] for each instance [X]
+    of a topology whose component has interface ports and imports [P]. *)
 
 (** {2:mli Interfaces} *)
 
-val pp_topology_mli : Ast.translation_unit -> Ast.def_topology Fmt.t
-(** [pp_topology_mli tu] formats the interface of a topology: a module
-    declaration for each instance whose component is not named [Runtime], and a
-    [val] for each lazy group binding. An instance whose component has an
-    [import] gets that module type; another instance that is not a leaf gets
-    [sig type t end]; a leaf instance with a qualified component path gets a
-    module alias. *)
+val pp_topology_mli : topology Fmt.t
+(** [pp_topology_mli] formats the interface of a topology: a module declaration
+    for each instance whose component is not named [Runtime], and a [val] for
+    each lazy group binding. An instance whose component has an [import] gets
+    that module type; another instance that is not a leaf gets [sig type t end];
+    a leaf instance with a qualified component path gets a module alias. *)
