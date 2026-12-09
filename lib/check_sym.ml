@@ -1,58 +1,27 @@
 open Check_env
 open Check_tu_env
 
-let check_params ~scope tu_env (params : Ast.formal_param_list) =
-  List.concat_map
-    (fun ann ->
-      let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
-      check_type_name ~scope tu_env fp.type_)
-    params
+let check_operand ~scope tu_env : Ast.operand -> _ = function
+  | Expr e -> check_names ~scope tu_env e
+  | Type_name t -> check_type_names ~scope tu_env t
+  | Enum_expr (e, x) -> check_names ~scope tu_env (in_enum e x)
 
-(* The type names of a definition. *)
-let check_def_types ~scope tu_env : Ast.module_member -> _ = function
-  | Def_alias_type t -> check_type_name ~scope tu_env t.type_
-  | Def_array a -> check_type_name ~scope tu_env a.elt_type
-  | Def_enum { type_ = Some t; _ } -> check_type_name ~scope tu_env t
-  | Def_struct s ->
-      List.concat_map
-        (fun ann ->
-          let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
-          check_type_name ~scope tu_env m.type_)
-        s.members
-  | Def_port p -> (
-      check_params ~scope tu_env p.params
-      @
-      match p.return with
-      | Some t -> check_type_name ~scope tu_env t
-      | None -> [])
-  | _ -> []
-
-let check_component_member ~scope tu_env : Ast.component_member -> _ = function
-  | Spec_command c -> check_params ~scope tu_env c.params
-  | Spec_event e -> check_params ~scope tu_env e.params
-  | Spec_internal_port p -> check_params ~scope tu_env p.params
-  | Spec_param p -> check_type_name ~scope tu_env p.type_
-  | Spec_tlm_channel t -> check_type_name ~scope tu_env t.type_
-  | Spec_record r -> check_type_name ~scope tu_env r.type_
-  | _ -> []
-
-(* The specifiers of a component are checked in its scope, and its definitions
-   as those of any scope. *)
+(* The names that [n] uses. The operands of a component or a state machine are
+   in its scope. *)
 let check_symbol_kinds ~scope tu_env (n : Ast.module_member Ast.node) =
-  match n.data with
-  | ( Ast.Def_alias_type _ | Ast.Def_array _ | Ast.Def_enum _ | Ast.Def_struct _
-    | Ast.Def_port _ ) as d ->
-      check_def_types ~scope tu_env d
-  | Ast.Def_component_instance i ->
-      check_symbol_as Component ~scope tu_env i.component
-  | Ast.Def_component c ->
-      let scope = scope @ [ (`Component, c.name.data) ] in
-      let inside = enter_module tu_env c.name.data in
-      List.concat_map
-        (fun ann ->
-          check_component_member ~scope inside (Ast.unannotate ann).Ast.data)
-        c.members
-  | _ -> []
+  let component =
+    match n.data with
+    | Ast.Def_component_instance i ->
+        check_symbol_as Component ~scope tu_env i.component
+    | _ -> []
+  in
+  let scope, inside =
+    match body ~scope tu_env n.data with
+    | Some (scope, env, _) -> (scope, env)
+    | None -> (scope, tu_env)
+  in
+  component
+  @ List.concat_map (check_operand ~scope inside) (Ast.operands n.data)
 
 (* The uses of [tn] and [e], implied ones included: the name group of each
    one and its name. *)

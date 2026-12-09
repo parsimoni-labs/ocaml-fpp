@@ -701,3 +701,21 @@ val qual_ident_of_list : ident node list -> qual_ident
     [ids], outermost first.
 
     @raise Invalid_argument if [ids] is empty. *)
+
+(** {1:operands Operands} *)
+
+(** The type for the expressions and type names that a member holds. *)
+type operand =
+  | Expr of expr node
+  | Type_name of type_name node
+  | Enum_expr of def_enum * expr node
+      (** An expression of the body of an enum, where its constants are in
+          scope: the value of a constant, or the default. *)
+
+val operands : module_member -> operand list
+(** [operands m] is the operands of [m], in source order. Those of a component
+    or a state machine are those of its specifiers, which are in its scope: the
+    operands of its definitions are those of the definitions. A module and a
+    template expansion have none, a template has those of its parameters, and
+    the parameter overrides of the instances of a topology, which are OCaml
+    values, are none. *)
