@@ -691,6 +691,11 @@ let param_names bound =
 (* The binding of a parameter whose OCaml name is [parts]. *)
 let param_binding parts = sanitize_ident (String.concat "_" parts)
 
+(* The command-line flag of a parameter whose OCaml name is [parts]: its parts
+   in kebab case, as a Mirage key is after its group. *)
+let param_flag parts =
+  String.map (fun c -> if c = '_' then '-' else c) (String.concat "_" parts)
+
 (* Emit component params as labelled or positional arguments. *)
 let pp_component_params ppf ~names has_any_arg positional_params inst_annots
     inst_name def params =
@@ -868,16 +873,18 @@ let pp_group_function ppf ~type_env ~names ~prev_group group_name insts
     pf ppf ")")
 
 (* Emit a single Cmdliner term registration for one unresolved param [p] of a
-   component defined in [env], with the value of its default. *)
+   component defined in [env], with the value of its default, bound to its
+   OCaml name and registered under the flag of that name. *)
 let pp_one_cmdliner_term ppf ~env ~names ~inst (p : Ast.spec_param) =
   let param_name = snake_of_camel p.name.data in
-  let binding = param_binding (names inst p) in
+  let parts = names inst p in
+  let binding = param_binding parts in
   let default =
     Option.map (fun e -> fst (Check_tu_env.eval_expr ~scope:[] env e)) p.default
   in
   pf ppf "@,let %s =" binding;
-  let flag_name = String.map (fun c -> if c = '_' then '-' else c) param_name in
-  pf ppf "@,  let doc = Cmdliner.Arg.info ~doc:%S [%S] in" param_name flag_name;
+  pf ppf "@,  let doc = Cmdliner.Arg.info ~doc:%S [%S] in" param_name
+    (param_flag parts);
   let conv = cmdliner_conv_of_fpp_type p.type_.data in
   match
     (p.type_.data, default, Option.bind default (default_literal p.type_.data))

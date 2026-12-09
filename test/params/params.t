@@ -132,3 +132,35 @@ instance, are errors
   ✗ params.fpp:3:9: error: parameter 'a_b.c' and parameter 'a.bC' have the same OCaml name a_b_c
   ✗ params.fpp:6:9: error: parameter 'gain.gain' has the OCaml name gain, which the generated module defines
   [1]
+
+Instances that have a parameter of the same name have a flag each: the
+name of the instance, a dash and the name of the parameter
+  $ cat > params.fpp <<EOF
+  > passive component Mixer {
+  >   param gain: F64 default 1.0
+  > }
+  > instance left: Mixer base id 0x100
+  > instance right: Mixer base id 0x200
+  > topology X {
+  >   instance left
+  >   instance right
+  > }
+  > EOF
+  $ ofpp to-ml params.fpp > params.ml
+  $ cat > left.ml <<'IMPL'
+  > let connect ~gain = Printf.printf "left %g\n" gain; Lwt.return ()
+  > IMPL
+  $ cat > right.ml <<'IMPL'
+  > let connect ~gain = Printf.printf "right %g\n" gain; Lwt.return ()
+  > IMPL
+  $ cat > main.ml <<'IMPL'
+  > let () =
+  >   Mirage_runtime.with_argv
+  >     (Mirage_runtime.runtime_args ())
+  >     "params"
+  >     [| "params"; "--left-gain=2"; "--right-gain=3" |];
+  >   Lwt_main.run (Lazy.force Params.connect)
+  > IMPL
+  $ ocamlfind ocamlopt -package cmdliner,mirage-runtime,lwt.unix -linkpkg left.ml right.ml params.ml main.ml -o params.exe 2>&1 && ./params.exe
+  left 2
+  right 3
