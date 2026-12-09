@@ -192,6 +192,16 @@ let parse_file ?includes filename =
 let merge tus =
   { Ast.tu_members = List.concat_map (fun tu -> tu.Ast.tu_members) tus }
 
+let parse_files files =
+  let parse file =
+    match parse_file ~includes:true file with
+    | tu -> Either.Left tu
+    | exception Parse_error e -> Either.Right e
+  in
+  match List.partition_map parse files with
+  | tus, [] -> Ok (merge tus)
+  | _, errors -> Error errors
+
 let unannotate_node (_, node, _) = node.Ast.data
 
 (* The values that [f] finds in [members] and in their modules. *)

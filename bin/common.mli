@@ -49,15 +49,9 @@ val topology_name_t : string option Cmdliner.Term.t
 
 (** {1 Models} *)
 
-val parse_file : string -> Fpp.Ast.translation_unit option
-(** [parse_file file] is the translation unit in [file], with each [include]
-    specifier replaced by the file it names, as [fpp-check] reads it. It is
-    [None] after printing the parse error on stderr. *)
-
 val parse_files : string list -> Fpp.Ast.translation_unit option
-(** [parse_files files] is {!Fpp.merge} of {!val-parse_file} of each of [files],
-    in order. It is [None] when one fails to parse, after printing every parse
-    error. *)
+(** [parse_files files] is {!Fpp.parse_files} of [files]. It is [None] when one
+    fails to parse, after printing every parse error on stderr. *)
 
 val state_machines :
   names:string list ->

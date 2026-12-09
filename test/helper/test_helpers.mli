@@ -25,6 +25,12 @@ val check_output : msg:string -> string -> string -> unit
 (** [check_output ~msg actual expected] fails unless [actual] is [expected],
     both trimmed and without trailing blanks on each line. *)
 
+val framework : string
+(** [framework] is the F Prime framework definitions that a model uses without
+    naming them, on one line: the port type of each special port, the type that
+    stores the length of a string, an alias of [U16], and the size of a string
+    type with no size, [80], as {!Fpp.Check} names them. *)
+
 val diags : string -> Fpp.Check.diagnostic list
 (** [diags s] is what {!Fpp.Check.run} reports on [s] with the default
     configuration. *)

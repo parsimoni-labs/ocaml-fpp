@@ -142,6 +142,9 @@ type diagnostic = Check_env.diagnostic = {
 
 let state_machine_of = Check_env.state_machine_of
 let pp_diagnostic = Check_env.pp_diagnostic
+let special_port_type = Check_env.special_port_type
+let string_length_type = Check_env.string_length_type
+let string_size_default = Check_env.string_size_default
 
 let run_analysis config analysis f =
   Check_env.run_analysis (level_of config analysis) f

@@ -333,15 +333,11 @@ let test_sizeof_displayable () =
    serialized size of its storage, which fpp-check computes, so an enum constant
    given by one can have the same value as another. *)
 let test_sizeof_values () =
-  let framework =
-    {|
-    type FwSizeStoreType = U16
-    constant FW_FIXED_LENGTH_STRING_SIZE = 6
-    |}
+  let same_value body =
+    expect_error ~substr:"same value" (framework ^ "\n" ^ body)
   in
-  let same_value body = expect_error ~substr:"same value" (framework ^ body) in
   same_value "enum E { A = sizeof(string size 3), B = 5 }";
-  same_value "enum E { A = sizeof(string), B = 8 }";
+  same_value "enum E { A = sizeof(string), B = 82 }";
   same_value "type T = U32\nenum E { A = sizeof(T), B = 4 }";
   same_value "array A = [3] U16\nenum E { A = sizeof(A), B = 6 }";
   same_value "enum R: U8 { X, Y }\nenum E { A = sizeof(R), B = 1 }";
@@ -357,7 +353,7 @@ let test_sizeof_values () =
     |};
   expect_no_errors
     (framework
-   ^ "struct S { x: U32, y: [2] bool }\nenum E { A = sizeof(S), B = 5 }")
+   ^ "\nstruct S { x: U32, y: [2] bool }\nenum E { A = sizeof(S), B = 5 }")
 
 (* {1 Array promotion} *)
 

@@ -291,12 +291,8 @@ let test_duplicate_param_command_name () =
 
 let test_product_get_no_request () =
   expect_no_errors
-    {|
-    module Fw {
-      port DpGet
-      port DpSend
-      port Time
-    }
+    (framework
+   ^ {|
     passive component C {
       product get port productGetOut
       product send port productSendOut
@@ -305,31 +301,21 @@ let test_product_get_no_request () =
       product container K
     }
   |}
+    )
 
 let test_product_request_needs_recv () =
   expect_error ~substr:"no product recv port"
-    {|
-    module Fw {
-      port DpRequest
-    }
+    (framework
+   ^ {|
     passive component C { product request port productRequestOut }
   |}
+    )
 
 (* {1 Ports that dictionary specifiers need (checked against fpp-check)} *)
 
-let fw =
-  {|
-    module Fw {
-      port Cmd; port CmdReg; port CmdResponse
-      port Log; port LogText; port Time
-      port PrmGet; port PrmSet; port Tlm
-      port DpGet; port DpSend
-    }
-  |}
-
 let test_event_ports () =
   expect_error ~substr:"has events but no text event port"
-    (fw
+    (framework
    ^ {|
     passive component C {
       event port eventOut
@@ -339,7 +325,7 @@ let test_event_ports () =
   |}
     );
   expect_error ~substr:"has events but no time get port"
-    (fw
+    (framework
    ^ {|
     passive component C {
       event port eventOut
@@ -351,7 +337,7 @@ let test_event_ports () =
 
 let test_param_ports () =
   expect_error ~substr:"has parameters but no command recv port"
-    (fw
+    (framework
    ^ {|
     passive component C {
       param get port prmGetOut
@@ -363,7 +349,7 @@ let test_param_ports () =
 
 let test_telemetry_ports () =
   expect_error ~substr:"has telemetry but no time get port"
-    (fw
+    (framework
    ^ {|
     passive component C {
       telemetry port tlmOut
@@ -374,7 +360,7 @@ let test_telemetry_ports () =
 
 let test_product_time_port () =
   expect_error ~substr:"has data products but no time get port"
-    (fw
+    (framework
    ^ {|
     passive component C {
       product get port productGetOut
@@ -387,7 +373,7 @@ let test_product_time_port () =
 
 let test_all_ports () =
   expect_no_errors
-    (fw
+    (framework
    ^ {|
     passive component C {
       command recv port cmdIn
@@ -429,17 +415,14 @@ let test_matched_sizes () =
   Alcotest.(check (list string))
     "errors"
     [ "5:3: port matching: 'i' has size 2 but 'o' has size 1" ]
-    (List.map
-       (fun (d : Fpp.Check.diagnostic) ->
-         Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
-       (errors
-          {|port P
+    (error_lines
+       {|port P
 passive component C {
   sync input port i: [2] P
   output port o: P
   match i with o
 }
-|}))
+|})
 
 (* As fpp-check, only an async input has a priority or a queue full
    behaviour: a command, a general port or a special port alike. *)
@@ -447,25 +430,16 @@ let test_async_only () =
   Alcotest.(check (list string))
     "errors"
     [
-      "13:27: only async input may have a priority";
-      "14:21: only async input may have queue full behavior";
-      "15:33: only async input may have a priority";
-      "16:20: only async input may have queue full behavior";
-      "17:28: only async input may have a priority";
-      "18:28: only async input may have queue full behavior";
+      "7:27: only async input may have a priority";
+      "8:21: only async input may have queue full behavior";
+      "9:33: only async input may have a priority";
+      "10:20: only async input may have queue full behavior";
+      "11:28: only async input may have a priority";
+      "12:28: only async input may have queue full behavior";
     ]
-    (List.map
-       (fun (d : Fpp.Check.diagnostic) ->
-         Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
-       (errors
-          {|port P
-module Fw {
-  port Cmd
-  port CmdReg
-  port CmdResponse
-  port Time
-  port DpResponse
-}
+    (error_lines
+       ("port P\n" ^ framework
+      ^ {|
 active component C {
   async input port a: P
   command recv port cr
@@ -478,7 +452,8 @@ active component C {
   sync product recv port r drop
   command resp port cs
 }
-|}))
+|}
+       ))
 
 let test_import_interface_ok () =
   expect_no_errors
@@ -521,7 +496,8 @@ let test_duplicates () =
        at <string>:28:3)";
     ]
     (error_lines
-       {|module Fw { port Cmd; port CmdReg; port CmdResponse; port Time; port Tlm }
+       (framework
+      ^ {|
 port P(a: U32, a: U32)
 port Q
 interface I { sync input port i: Q }
@@ -554,7 +530,8 @@ active component C {
   import E
   import E
 }
-|})
+|}
+       ))
 
 (* As fpp-check, a port is a duplicate where it comes second, whether it is
    imported or not. *)

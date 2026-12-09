@@ -104,6 +104,23 @@ val pp_diagnostic : diagnostic Fmt.t
     [location: severity: msg] elsewhere, the location as {!Ast.pp_loc} formats
     it. *)
 
+(** {1:framework Framework definitions}
+
+    A model uses some definitions of the F Prime framework without naming them:
+    the checks require it to define them. *)
+
+val special_port_type : Ast.special_port_kind -> string list
+(** [special_port_type k] is the qualified name of the port type of a special
+    port of kind [k], such as [["Fw"; "Cmd"]] for [command recv]. *)
+
+val string_length_type : string list
+(** [string_length_type] is the qualified name of the type that stores the
+    length of a string, [FwSizeStoreType]. *)
+
+val string_size_default : string list
+(** [string_size_default] is the qualified name of the constant that is the size
+    of a string type with no size, [FW_FIXED_LENGTH_STRING_SIZE]. *)
+
 (** {1:running Running checks} *)
 
 val unconnected : Ast.translation_unit -> (string * string list) list

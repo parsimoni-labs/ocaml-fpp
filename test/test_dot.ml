@@ -317,12 +317,8 @@ let test_topology_with_import () =
 let test_topology_all_connections () =
   let dot =
     render_topology
-      {|
-    module Fw {
-      port Cmd
-      port CmdReg
-      port CmdResponse
-    }
+      (Test_helpers.framework
+     ^ {|
     port Data
     passive component Disp {
       output port cmdOut: Fw.Cmd
@@ -348,6 +344,7 @@ let test_topology_all_connections () =
       connections Dataflow { w1.dataOut -> w2.dataIn }
     }
   |}
+      )
   in
   Alcotest.(check bool)
     "Dataflow edge" true

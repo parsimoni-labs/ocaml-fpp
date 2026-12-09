@@ -505,9 +505,8 @@ let test_typed_action () =
    BasicGuardString *)
 let test_string_conversion () =
   expect_no_errors
-    {|
-    type FwSizeStoreType = U16
-    constant FW_FIXED_LENGTH_STRING_SIZE = 80
+    (framework
+   ^ {|
     state machine M {
       type S = string size 10
       action a: string
@@ -519,6 +518,7 @@ let test_string_conversion () =
       state A { on s if g do { a, b, c } enter A }
     }
   |}
+    )
 
 let test_component_state_machine () =
   expect_error ~substr:"undefined action"

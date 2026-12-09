@@ -281,10 +281,9 @@ let test_enum_duplicate_value () =
 let test_enum_constant_scope () =
   expect_no_errors {| enum E { A = B + 1, B = 1 } |};
   expect_no_errors
-    {|
-    type FwSizeStoreType = U16
+    (framework ^ {|
     enum E { A = 4, B = sizeof(string size A) }
-  |};
+  |});
   expect_no_errors {| passive component C { enum E { A = B + 1, B = 1 } } |};
   expect_error ~substr:"same value" {| enum E { b = 2, c = b } |};
   expect_error ~substr:"same value"
@@ -359,11 +358,9 @@ let test_struct_with_default () =
 (* The default replacement field converts any argument. *)
 let test_struct_format_default () =
   expect_no_errors
-    {|
-    constant FW_FIXED_LENGTH_STRING_SIZE = 40
-    type FwSizeStoreType = U16
+    (framework ^ {|
     struct S { x: string format "x = {}" }
-  |}
+  |})
 
 let test_struct_unknown_default_member () =
   expect_error ~substr:"cannot convert { z: Integer } to struct S"
@@ -383,9 +380,7 @@ let test_string_negative_size () =
    toward zero into the 32-bit range, as fpp-check converts them. Each case is
    fpp-check's verdict. *)
 let test_float_sizes_and_values () =
-  let string_size s =
-    Fmt.str "type FwSizeStoreType = U16\narray A = [3] string size %s" s
-  in
+  let string_size s = Fmt.str "%s\narray A = [3] string size %s" framework s in
   expect_no_errors {| array A = [2.5] U8 |};
   expect_error ~substr:"array size must be positive (got 0)"
     {| array A = [0.5] U8 |};
@@ -530,10 +525,8 @@ let test_scoped_names () =
       check "struct T { a: [X] U32 }" [ (2, 16) ];
       check "constant k = sizeof(X)" [ (2, 21) ];
       check "type T = X" [ (2, 10) ];
-      check ~before:"type FwSizeStoreType = U16\n" "type T = string size X"
-        [ (3, 22) ];
-      check ~before:"type FwSizeStoreType = U16\n" "type T = string size -1"
-        [ (3, 22) ])
+      check ~before:(framework ^ "\n") "type T = string size X" [ (3, 22) ];
+      check ~before:(framework ^ "\n") "type T = string size -1" [ (3, 22) ])
     scopes;
   Alcotest.(check (list (pair int int)))
     "init phase"
@@ -575,10 +568,7 @@ let test_default_conversions () =
     [
       "struct S { x: U32, y: F32 } default { x = 1 }";
       "array A = [3] U32 default 0";
-      "constant FW_FIXED_LENGTH_STRING_SIZE = 40\n\
-       type FwSizeStoreType = U16\n\
-       type T = string\n\
-       array A = [2] T default \"x\"";
+      framework ^ "\ntype T = string\narray A = [2] T default \"x\"";
       "struct S { x: U32 } default 0";
       "struct S { x: [2] U32 } default { x = 1 }";
       "struct T { a: U8 }\narray A = [2] T default [ { a = 1 }, { a = 2 } ]";
@@ -609,9 +599,7 @@ constant d = { x = 1, x = 2, x = 3 }
 
 (* A string size is in [0, 2^31 - 1], as fpp-check words it. *)
 let test_string_size () =
-  let size s =
-    Fmt.kstr error_lines "type FwSizeStoreType = U16\ntype T = string size %s" s
-  in
+  let size s = Fmt.kstr error_lines "%s\ntype T = string size %s" framework s in
   Alcotest.(check (list string))
     "negative"
     [ "2:22: invalid string size -1" ]
