@@ -674,5 +674,5 @@ let run (tu : translation_unit) =
         in
         members (body full x) [] p.members
   in
-  let tu = { tu_members = walk second [] tu.tu_members } in
-  (tu, List.rev !diags, List.rev !arguments)
+  let tu_members = Check_tu_env.merge_modules (walk second [] tu.tu_members) in
+  ({ tu_members }, List.rev !diags, List.rev !arguments)

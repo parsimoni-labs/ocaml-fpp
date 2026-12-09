@@ -213,9 +213,7 @@ let components tu =
     tu.Ast.tu_members
 
 let topologies tu =
-  collect
-    (function Ast.Def_topology t -> Some t | _ -> None)
-    tu.Ast.tu_members
+  List.map (fun (t : Topology.t) -> t.topo) (Topology.expand_all tu)
 
 let port_defs tu =
   collect (function Ast.Def_port p -> Some p | _ -> None) tu.Ast.tu_members

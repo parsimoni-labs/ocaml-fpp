@@ -90,7 +90,9 @@ val expand : Ast.translation_unit -> Ast.translation_unit
      spec} resolves them inside the expansion, and each parameter of the
     template is replaced by its argument. An expansion that names no template,
     or whose arguments do not match the parameters, expands to nothing;
-    {!Check.run} reports it. Template definitions are kept. *)
+    {!Check.run} reports it. Template definitions are kept. The parts of a
+    module opened several times are merged into the first, as {!Check.run} reads
+    them. *)
 
 (** {1:queries Queries} *)
 
@@ -98,7 +100,8 @@ val components : Ast.translation_unit -> Ast.def_component list
 (** [components tu] is the component definitions of [tu] and of its modules. *)
 
 val topologies : Ast.translation_unit -> Ast.def_topology list
-(** [topologies tu] is the topology definitions of [tu] and of its modules. *)
+(** [topologies tu] is the topology definitions of [tu] and of its modules, in
+    the order of {!flatten}. *)
 
 val port_defs : Ast.translation_unit -> Ast.def_port list
 (** [port_defs tu] is the port definitions of [tu] and of its modules. *)

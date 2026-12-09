@@ -183,6 +183,37 @@ let test_unconnected_report () =
     [ ("Top", [ "c1.pIn2"; "c1.pOut"; "c2.pIn"; "c2.pIn2" ]) ]
     (Fpp.Check.unconnected (parse (instance_src "c1")))
 
+(* The expanded unit has one module for the parts of a module, as
+   {!Fpp.Check.run} reads it, and its topologies in the order of
+   {!Fpp.flatten}. *)
+let test_expanded_unit () =
+  let tu =
+    Fpp.expand
+      (parse
+         {|
+    module M { topology A { } }
+    topology B { }
+    module M { topology C { } }
+    |})
+  in
+  let modules =
+    List.filter_map
+      (fun m ->
+        match (Fpp.Ast.unannotate m).Fpp.Ast.data with
+        | Fpp.Ast.Def_module d -> Some d.name.data
+        | _ -> None)
+      tu.tu_members
+  in
+  Alcotest.(check (list string)) "modules" [ "M" ] modules;
+  Alcotest.(check (list string))
+    "flatten" [ "M.A"; "M.C"; "B" ]
+    (List.map fst (Fpp.flatten tu));
+  Alcotest.(check (list string))
+    "topologies" [ "A"; "C"; "B" ]
+    (List.map
+       (fun (t : Fpp.Ast.def_topology) -> t.name.data)
+       (Fpp.topologies tu))
+
 let test_arguments () =
   let src args =
     Fmt.str
@@ -317,6 +348,7 @@ let suite =
       Alcotest.test_case "interface parameter" `Quick test_interface_param;
       Alcotest.test_case "unconnected" `Quick test_unconnected;
       Alcotest.test_case "unconnected_report" `Quick test_unconnected_report;
+      Alcotest.test_case "expanded unit" `Quick test_expanded_unit;
       Alcotest.test_case "arguments" `Quick test_arguments;
       Alcotest.test_case "provenance" `Quick test_provenance;
       Alcotest.test_case "argument conversion" `Quick test_argument_conversion;
