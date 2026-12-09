@@ -47,32 +47,46 @@ val pp : Ast.def_state_machine Fmt.t
 
 (** {1:topologies Topologies} *)
 
+type topologies
+(** The type for topologies generated together. *)
+
 type topology
 (** The type for topologies to generate OCaml from, expanded. *)
 
-val topologies : Ast.translation_unit -> Ast.def_topology list -> topology list
-(** [topologies tu defs] is the expansion of each topology of [defs], defined in
-    [tu], that generates code: one with an instance whose component is not named
-    [Runtime]. *)
+val topologies : Ast.translation_unit -> Ast.def_topology list -> topologies
+(** [topologies tu defs] is the topologies [defs] of [tu], generated together.
+*)
+
+val topology_list : topologies -> topology list
+(** [topology_list t] is the expansion of each topology of [t] that generates
+    code: one with an instance whose component is not named [Runtime]. *)
 
 val topology_name : topology -> string
 (** [topology_name t] is the name of [t], as defined. *)
 
-val topology_errors : topology -> Check.diagnostic list
-(** [topology_errors t] is why {!pp_topology} cannot generate OCaml for [t],
+val topology_errors : topologies -> Check.diagnostic list
+(** [topology_errors t] is why {!pp_parameters} cannot generate OCaml for [t],
     which FPP accepts: each parameter bound to the same name as one before it,
-    or as an instance or a group binding of [t]. A parameter is bound to its own
-    name in snake case, or to the names of its instance and its own, joined by
-    [_], where another parameter of [t] has a name that is spelt the same in
-    OCaml. *)
+    or as an instance or a group binding of a topology of [t]. The parameters
+    bound to terms are those of the topologies of [t] that are not optional and
+    that no override or init spec sets, once each. A parameter is bound to its
+    own name in snake case, or to the names of its instance and its own, joined
+    by [_], where another of them has a name that is spelt the same in OCaml. *)
 
-val pp_topology : topology Fmt.t
-(** [pp_topology] formats a topology as OCaml code. The topology must have no
-    errors in {!topology_errors}.
+val pp_parameters : topologies Fmt.t
+(** [pp_parameters] formats the terms that the parameters of the topologies are
+    bound to, each registered once under its flag: its OCaml name in kebab case.
+    They must come before {!pp_topology}.
 
     @raise Invalid_argument
-      on a topology that has errors in {!topology_errors}, and when OCaml cannot
-      write the value of an override [instance i(p = v)] in the type of [p]. *)
+      on topologies that have errors in {!topology_errors}. *)
+
+val pp_topology : topology Fmt.t
+(** [pp_topology] formats a topology as OCaml code.
+
+    @raise Invalid_argument
+      when OCaml cannot write the value of an override [instance i(p = v)] in
+      the type of [p]. *)
 
 val topology_active_instance_names : topology -> (string * string) list
 (** [topology_active_instance_names t] is [(name, name)] for each lazy group

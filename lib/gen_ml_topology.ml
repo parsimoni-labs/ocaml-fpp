@@ -591,22 +591,34 @@ let pp_runtime_labelled_args ppf inst_name args connections =
         | None -> pf ppf " ~%s" arg)
     args
 
-(* The parameters that the generated code binds, with their instances: those
-   of the instances [non_rt] that are not optional and that no override or init
-   spec sets. *)
+(* The argument that a parameter of an instance gives its constructor: the
+   code of its setting, none for an optional parameter with no setting, or else
+   the value of the term that the generated code binds to it. *)
+type arg = Set of setting | Omitted | Term
+
+(* The parameters of the instance [inst], each with whether it is positional,
+   whether it is optional and its argument. *)
+let args inst_annots inst =
+  List.mapi
+    (fun i ((p : Ast.spec_param), positional, optional) ->
+      let arg =
+        match param_setting inst_annots inst.name inst.def i p with
+        | Some s -> Set s
+        | None when optional -> Omitted
+        | None -> Term
+      in
+      (p, positional, optional, arg))
+    (component_params inst.def.comp)
+
+(* The parameters that the generated code binds to a term, with their
+   instances, among those of the instances [non_rt]. *)
 let bound_params inst_annots non_rt =
   List.concat_map
     (fun inst ->
-      List.concat
-        (List.mapi
-           (fun i ((p : Ast.spec_param), _positional, optional) ->
-             if
-               (not optional)
-               && Option.is_none
-                    (param_setting inst_annots inst.name inst.def i p)
-             then [ (inst, p) ]
-             else [])
-           (component_params inst.def.comp)))
+      List.filter_map
+        (fun (p, _, _, arg) ->
+          match arg with Term -> Some (inst, p) | Set _ | Omitted -> None)
+        (args inst_annots inst))
     non_rt
 
 (* The OCaml name of each parameter of [bound], by the name of its instance,
@@ -626,31 +638,32 @@ let param_binding parts = sanitize_ident (String.concat "_" parts)
 let param_flag parts =
   String.map (fun c -> if c = '_' then '-' else c) (String.concat "_" parts)
 
-(* Emit component params as labelled or positional arguments. *)
+(* Emit the arguments of the parameters of the instance [inst], labelled or
+   positional. *)
 let pp_component_params ppf ~type_env ~names has_any_arg positional_params
-    inst_annots inst_name def params =
-  List.iteri
-    (fun i ((p : Ast.spec_param), positional, optional) ->
-      let param_name = snake_of_camel p.name.data in
-      let prefix = if optional then "?" else "~" in
-      match param_setting inst_annots inst_name def i p with
-      | Some s ->
-          let code = setting_code ~type_env def p s in
+    inst_annots inst =
+  List.iter
+    (fun ((p : Ast.spec_param), positional, optional, arg) ->
+      let code =
+        match arg with
+        | Set s -> Some (setting_code ~type_env inst.def p s)
+        | Omitted -> None
+        | Term ->
+            Fmt.kstr Option.some "(%s ())" (param_binding (names inst.name p))
+      in
+      Option.iter
+        (fun code ->
           has_any_arg := true;
           if positional then
             positional_params :=
               (fun () -> pf ppf " %s" code) :: !positional_params
-          else pf ppf " %s%s:%s" prefix param_name code
-      | None ->
-          if optional then ()
-          else (
-            has_any_arg := true;
-            let binding = param_binding (names inst_name p) in
-            if positional then
-              positional_params :=
-                (fun () -> pf ppf " (%s ())" binding) :: !positional_params
-            else pf ppf " ~%s:(%s ())" param_name binding))
-    params
+          else
+            pf ppf " %s%s:%s"
+              (if optional then "?" else "~")
+              (snake_of_camel p.name.data)
+              code)
+        code)
+    (args inst_annots inst)
 
 (* Emit port params expanded through struct types. *)
 let pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params =
@@ -686,7 +699,6 @@ let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
     target_instances ~runtime_only:true inst_name comp connections sorted
   in
   let rt_args = runtime_labelled_args inst_name sorted connections in
-  let params = component_params comp in
   let port_params = connect_port_params i.def in
   let config_ports = unconnected_input_ports i connections in
   (* The constructor port names the method, not a labeled argument. *)
@@ -701,7 +713,7 @@ let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
   let has_any_arg = ref (rt_args <> []) in
   let positional_params = ref [] in
   pp_component_params ppf ~type_env ~names has_any_arg positional_params
-    inst_annots inst_name i.def params;
+    inst_annots i;
   pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params;
   List.iter
     (fun (p : Ast.port_instance_general) ->
@@ -803,67 +815,47 @@ let pp_group_function ppf ~type_env ~names ~prev_group group_name insts
       all_conns sorted inst_annots exports;
     pf ppf ")")
 
-(* Emit a single Cmdliner term registration for one unresolved param [p] of a
-   component defined in [env], with the value of its default, bound to its
-   OCaml name and registered under the flag of that name. *)
-let pp_one_cmdliner_term ppf ~env ~names ~inst (p : Ast.spec_param) =
+(* Emit the registration of the term that the generated code binds to the
+   parameter [p] of the instance [inst]: the Cmdliner term of the module of
+   [inst] for an [external param], or else one that reads the flag of the OCaml
+   name of [p], with the value of its default. *)
+let pp_term ppf ~names (inst, (p : Ast.spec_param)) =
   let param_name = snake_of_camel p.name.data in
-  let parts = names inst p in
-  let binding = param_binding parts in
-  let default =
-    Option.map (fun e -> fst (Check_tu_env.eval_expr ~scope:[] env e)) p.default
-  in
-  pf ppf "@,let %s =" binding;
-  pf ppf "@,  let doc = Cmdliner.Arg.info ~doc:%S [%S] in" param_name
-    (param_flag parts);
-  let conv = cmdliner_conv p.type_.data in
-  match (p.type_.data, default, Option.bind default (literal p.type_.data)) with
-  | Bool, (None | Some (Bool false)), _ ->
-      pf ppf "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & flag doc)"
-  | _, _, Some literal ->
-      pf ppf
-        "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & opt %s %s doc)"
-        conv literal
-  | _ ->
-      (* A parameter with no default, or one that OCaml cannot write in its
-         converter, is required on the command line. *)
-      pf ppf
-        "@,\
-        \  Mirage_runtime.register_arg Cmdliner.Arg.(required & opt (some %s) \
-         None doc)"
-        conv
-
-(* Emit a single registration for an [external param]: reference the module's
-   own Cmdliner term via [Mirage_runtime.register_arg @@ Module.param]. *)
-let pp_one_external_param ppf ~names ~inst_name ~comp_name (p : Ast.spec_param)
-    =
-  let param_name = snake_of_camel p.name.data in
-  let binding = param_binding (names inst_name p) in
-  let mod_prefix =
-    match Check_env.scope_of comp_name with
-    | "" -> module_name inst_name
-    | prefix -> prefix
-  in
-  pf ppf "@\nlet %s = Mirage_runtime.register_arg @@@@ %s.%s" binding mod_prefix
-    param_name
-
-(* Emit the registrations of the [external param]s of [bound] (must appear
-   before module aliases/functor applications to avoid name shadowing). *)
-let pp_external_param_terms ppf ~names bound =
-  List.iter
-    (fun (inst, (p : Ast.spec_param)) ->
-      if p.external_ then
-        pp_one_external_param ppf ~names ~inst_name:inst.name
-          ~comp_name:inst.def.comp_name p)
-    bound
-
-(* Emit the Cmdliner term registrations of the other parameters of [bound]. *)
-let pp_param_cmdliner_terms ppf ~names bound =
-  List.iter
-    (fun (inst, (p : Ast.spec_param)) ->
-      if not p.external_ then
-        pp_one_cmdliner_term ppf ~env:inst.def.comp_env ~names ~inst:inst.name p)
-    bound
+  let parts = names inst.name p in
+  pf ppf "let %s =" (param_binding parts);
+  if p.external_ then
+    let m =
+      match Check_env.scope_of inst.def.comp_name with
+      | "" -> module_name inst.name
+      | prefix -> prefix
+    in
+    pf ppf " Mirage_runtime.register_arg @@@@ %s.%s" m param_name
+  else
+    let default =
+      Option.map
+        (fun e -> fst (Check_tu_env.eval_expr ~scope:[] inst.def.comp_env e))
+        p.default
+    in
+    pf ppf "@,  let doc = Cmdliner.Arg.info ~doc:%S [%S] in" param_name
+      (param_flag parts);
+    let conv = cmdliner_conv p.type_.data in
+    match
+      (p.type_.data, default, Option.bind default (literal p.type_.data))
+    with
+    | Bool, (None | Some (Bool false)), _ ->
+        pf ppf "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & flag doc)"
+    | _, _, Some literal ->
+        pf ppf
+          "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & opt %s %s doc)"
+          conv literal
+    | _ ->
+        (* A parameter with no default, or one that OCaml cannot write in its
+           converter, is required on the command line. *)
+        pf ppf
+          "@,\
+          \  Mirage_runtime.register_arg Cmdliner.Arg.(required & opt (some \
+           %s) None doc)"
+          conv
 
 let pp_module_aliases ppf all_conns module_break non_rt =
   List.iter
@@ -921,6 +913,9 @@ type topology = {
   connections : Topology.connection list;
   sorted : instance list;
   non_rt : instance list;
+  names : string -> Ast.spec_param -> string list;
+      (** The OCaml name of each parameter bound to a term, by the name of its
+          instance, across the topologies generated together. *)
 }
 
 (* The construction connections of [connections], those of the graphs that are
@@ -939,9 +934,11 @@ let construction_groups connections =
     (fun name -> (name, List.filter (fun c -> graph c = name) connections))
     names
 
-(* The topology [t] to generate, with the OCaml types [type_env]: its
-   construction connections, its instances in dependency order, and those whose
-   component is not [Runtime]. *)
+(* The topology [t] to generate, with the OCaml types [type_env], if it
+   generates code: its parameters bound to terms, and the topology with the
+   OCaml names [names] of the parameters: its construction connections, its
+   instances in dependency order, and those whose component is not
+   [Runtime]. *)
 let topology ~type_env (t : Topology.t) =
   let ctx = Topology.ctx t.env in
   let instances =
@@ -955,45 +952,86 @@ let topology ~type_env (t : Topology.t) =
   let groups = construction_groups (Topology.connections t) in
   let connections = List.concat_map snd groups in
   let sorted = topo_sort_instances instances connections in
+  let inst_annots = instance_annotations t.members in
+  match filter_non_runtime sorted with
+  | [] -> None
+  | non_rt ->
+      Some
+        ( bound_params inst_annots non_rt,
+          fun ~names ->
+            {
+              topo = t.topo;
+              env = t.env;
+              type_env;
+              inst_annots;
+              groups;
+              connections;
+              sorted;
+              non_rt;
+              names;
+            } )
+
+type t = {
+  topologies : topology list;
+  terms : (instance * Ast.spec_param) list;
+      (** The parameters bound to terms, once each. *)
+  names : string -> Ast.spec_param -> string list;  (** Their OCaml names. *)
+}
+
+let v tu defs =
+  let type_env = build_type_env tu in
+  let expanded =
+    List.filter_map
+      (fun d -> Option.bind (Topology.of_definition tu d) (topology ~type_env))
+      defs
+  in
+  let seen = Hashtbl.create 16 in
+  let terms =
+    List.filter
+      (fun (inst, (p : Ast.spec_param)) ->
+        let key = (inst.name, p.name.data) in
+        (not (Hashtbl.mem seen key))
+        &&
+        (Hashtbl.add seen key ();
+         true))
+      (List.concat_map fst expanded)
+  in
+  let names = param_names terms in
   {
-    topo = t.topo;
-    env = t.env;
-    type_env;
-    inst_annots = instance_annotations t.members;
-    groups;
-    connections;
-    sorted;
-    non_rt = filter_non_runtime sorted;
+    topologies = List.map (fun (_, make) -> make ~names) expanded;
+    terms;
+    names;
   }
 
-let topologies tu defs =
-  let type_env = build_type_env tu in
-  List.filter
-    (fun r -> r.non_rt <> [])
-    (List.filter_map
-       (fun d -> Option.map (topology ~type_env) (Topology.of_definition tu d))
-       defs)
-
+let topologies t = t.topologies
 let name r = r.topo.name.data
 
-(* The parameters of [r] whose bindings are spelt as one before them, or as an
-   instance or a group binding of [r]. *)
-let errors r =
-  let bound = bound_params r.inst_annots r.non_rt in
-  let names = param_names bound in
-  let taken =
+(* The parameters bound to terms whose bindings are spelt as one before them,
+   or as an instance or a group binding of a topology of [t]. The bindings are
+   at the top level of the generated module. *)
+let errors t =
+  let taken r =
     List.map fst (partition_instances_by_group r.non_rt r.groups r.connections)
     @ List.map (fun i -> var_name i.name) r.non_rt
   in
-  clashes
-    ~scope:[ (`Topology, name r) ]
-    ~taken "name"
+  clashes ~scope:[]
+    ~taken:(List.concat_map taken t.topologies)
+    "name"
     (List.map
        (fun (inst, (p : Ast.spec_param)) ->
          ( Fmt.str "parameter '%s.%s'" inst.name p.name.data,
            p.name,
-           param_binding (names inst.name p) ))
-       bound)
+           param_binding (t.names inst.name p) ))
+       t.terms)
+
+let pp_parameters ppf t =
+  match errors t with
+  | d :: _ -> Fmt.invalid_arg "%a" Check.pp_diagnostic d
+  | [] ->
+      if t.terms <> [] then
+        pf ppf "@[<v>%a@]@."
+          Fmt.(list ~sep:cut (pp_term ~names:t.names))
+          t.terms
 
 (* A function that starts the next module declaration, after an empty line
    before the first one. *)
@@ -1015,17 +1053,14 @@ let pp_topology_body ppf r =
     connections = all_conns;
     sorted;
     non_rt;
+    names;
     _;
   } =
     r
   in
   let module_break = module_breaker ppf in
-  let bound = bound_params inst_annots non_rt in
-  let names = param_names bound in
-  pp_external_param_terms ppf ~names bound;
   pp_module_aliases ppf all_conns module_break non_rt;
   pp_functor_applications ppf all_conns module_break non_rt;
-  pp_param_cmdliner_terms ppf ~names bound;
   let partitioned = partition_instances_by_group non_rt groups all_conns in
   let exports = cross_group_exports partitioned all_conns in
   let _, any_needs_lwt =
@@ -1050,12 +1085,9 @@ let pp_topology_module_types ppf r =
   pf ppf "@]@."
 
 let pp_topology ppf r =
-  match errors r with
-  | d :: _ -> Fmt.invalid_arg "%a" Check.pp_diagnostic d
-  | [] ->
-      pf ppf "@[<v>(* Generated by ofpp to-ml from topology %s *)" (name r);
-      pp_topology_body ppf r;
-      pf ppf "@]@."
+  pf ppf "@[<v>(* Generated by ofpp to-ml from topology %s *)" (name r);
+  pp_topology_body ppf r;
+  pf ppf "@]@."
 
 (* The OCaml type of an interface port value of FPP port type [port_def]:
    [t -> params -> return], or [t -> unit] when the port type is unknown. *)
