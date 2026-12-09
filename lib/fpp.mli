@@ -47,14 +47,15 @@ module Model = Model
 
 (** {1:errors Errors} *)
 
-type error = { msg : string; file : string; line : int; col : int }
-(** The type for parse errors: the message [msg] at [file], [line], [col]. *)
+type error = { msg : string; loc : Ast.loc }
+(** The type for parse errors: the message [msg] at [loc]. *)
 
 exception Parse_error of error
 (** The exception for parse errors. *)
 
 val pp_error : error Fmt.t
-(** [pp_error] formats a parse error as [file:line:col: msg]. *)
+(** [pp_error] formats a parse error as [loc: msg], the location as
+    {!Ast.pp_loc} formats it. *)
 
 (** {1:parsing Parsing} *)
 

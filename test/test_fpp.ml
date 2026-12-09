@@ -684,7 +684,9 @@ let syntax_disagreement t =
       Fmt.kstr Option.some "ofpp cannot parse it: %a" Fpp.pp_error e
   | exception Fpp.Parse_error e ->
       let positions = Test_helpers.Upstream.ref_positions t.ref_txt in
-      if Test_helpers.Upstream.at positions ~file:e.file ~line:e.line ~col:e.col
+      if
+        Test_helpers.Upstream.at positions ~file:e.loc.file ~line:e.loc.line
+          ~col:e.loc.col
       then None
       else
         Fmt.kstr Option.some
