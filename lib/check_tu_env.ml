@@ -1038,16 +1038,20 @@ let check_expr ~scope tu_env (e : Ast.expr Ast.node) =
   let _, diags = eval_expr ~scope tu_env e in
   diags
 
-let check_numeric_expr ~scope tu_env (e : Ast.expr Ast.node) what =
+let eval_numeric ~scope tu_env (e : Ast.expr Ast.node) what =
   let v, diags = eval_expr ~scope tu_env e in
-  diags @ check_numeric ~scope e.loc what v
+  (int_of_value v, diags @ check_numeric ~scope e.loc what v)
 
-let check_nonneg_id ~scope tu_env (e : Ast.expr Ast.node) what =
-  let v, diags = eval_expr ~scope tu_env e in
-  match int_of_value v with
-  | Some n when n < 0 ->
-      diags @ [ errorf ~scope e.loc "%s must be non-negative" what ]
-  | _ -> diags @ check_numeric ~scope e.loc what v
+let eval_id ~scope tu_env (e : Ast.expr Ast.node) what =
+  match eval_numeric ~scope tu_env e what with
+  | Some n, diags when n < 0 ->
+      (Some n, diags @ [ errorf ~scope e.loc "%s must be non-negative" what ])
+  | r -> r
+
+let check_numeric_expr ~scope tu_env e what =
+  snd (eval_numeric ~scope tu_env e what)
+
+let check_nonneg_id ~scope tu_env e what = snd (eval_id ~scope tu_env e what)
 
 (* Whether a value of type [t] converts to the type [tn] in [env]. A value
    or a type that does not tell, such as an abstract type, converts. An enum

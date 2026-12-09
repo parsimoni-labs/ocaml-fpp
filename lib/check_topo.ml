@@ -50,37 +50,28 @@ let check_base_id ~scope tu_env (i : Ast.def_component_instance) =
         ]
   | _ -> base_diags @ check_numeric ~scope i.base_id.loc "base ID" base_val
 
-let check_duplicate_init_phases ~scope tu_env init_specs =
+(* Each init phase is a 32-bit integer, and a different one. *)
+let check_init_phases ~scope tu_env init_specs =
   let phases =
     List.map
       (fun ann ->
         let n = Ast.unannotate ann in
         let si : Ast.spec_init = n.Ast.data in
-        let v, d = eval_expr ~scope tu_env si.phase in
-        let phase = int_of_value v in
-        let range =
-          Option.fold ~none:[]
-            ~some:(check_int32 ~scope si.phase "init phase")
-            phase
-        in
-        (n.loc, d, range, phase))
+        let phase, d = eval_numeric ~scope tu_env si.phase "init phase" in
+        match Option.map (check_int32 ~scope si.phase "init phase") phase with
+        | Some (_ :: _ as range) -> (n.loc, d @ range, None)
+        | Some [] | None -> (n.loc, d, phase))
       init_specs
   in
-  List.concat_map (fun (_, d, range, _) -> d @ range) phases
+  List.concat_map (fun (_, d, _) -> d) phases
   @ duplicates ~scope ~previous:"occurrence"
       (List.filter_map
-         (function
-           | loc, _, [], Some phase ->
-               Some (phase, loc, Fmt.str "duplicate init phase %d" phase)
-           | _ -> None)
+         (fun (loc, _, phase) ->
+           Option.map
+             (fun phase ->
+               (phase, loc, Fmt.str "duplicate init phase %d" phase))
+             phase)
          phases)
-
-let check_init_phase_validity ~scope tu_env init_specs =
-  List.concat_map
-    (fun ann ->
-      let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
-      check_numeric_expr ~scope tu_env si.phase "init phase")
-    init_specs
 
 let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)
     =
@@ -89,9 +80,9 @@ let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)
     | None -> []
     | Some comp -> check_kind_props ~scope ~loc i comp.kind
   in
-  let phase_diags = check_duplicate_init_phases ~scope tu_env i.init in
-  let phase_nonneg = check_init_phase_validity ~scope tu_env i.init in
-  comp_diags @ check_base_id ~scope tu_env i @ phase_diags @ phase_nonneg
+  comp_diags
+  @ check_base_id ~scope tu_env i
+  @ check_init_phases ~scope tu_env i.init
 
 (* The largest identifier of the component of [i], relative to its base. *)
 let instance_max_id tu_env (i : Ast.def_component_instance) =
@@ -393,44 +384,30 @@ let check_direct_connection ~scope (x : Topology.t) (conn : Ast.connection) =
           direction_diags @ type_diags @ unmatched_diag
   | _ -> []
 
-let check_port_index ~scope tu_env (idx : Ast.expr Ast.node) ~inst ~port_name
-    ~size_opt label =
-  let v, diags = eval_expr ~scope tu_env idx in
-  let index_diags =
-    match int_of_value v with
-    | None -> check_numeric ~scope idx.loc "port number" v
+(* The port number [idx] at the [label] end of a connection, the port
+   [inst.port], with the errors of its evaluation and of its range. *)
+let port_number ~scope (x : Topology.t) (idx : Ast.expr Ast.node)
+    (pid : Ast.port_instance_id Ast.node) label =
+  let inst = Ast.string_of_qual_ident pid.data.component.data in
+  let port = pid.data.port.data in
+  let size = Topology.instance_port_size x (inst, port) in
+  let n, diags = eval_numeric ~scope x.env idx "port number" in
+  let range =
+    match n with
+    | None -> []
     | Some n -> (
-        match (check_int32 ~scope idx "port number" n, size_opt) with
+        match (check_int32 ~scope idx "port number" n, size) with
         | (_ :: _ as range), _ -> range
         | [], _ when n < 0 ->
             [ errorf ~scope idx.loc "negative port number %d in %s" n label ]
         | [], Some sz when n >= sz ->
             [
               errorf ~scope idx.loc
-                "port index %d on '%s.%s' exceeds port size %d" n inst port_name
-                sz;
+                "port index %d on '%s.%s' exceeds port size %d" n inst port sz;
             ]
         | [], _ -> [])
   in
-  diags @ index_diags
-
-let check_duplicate_outputs ~scope (x : Topology.t) connections =
-  duplicates ~scope ~previous:"occurrence"
-    (List.filter_map
-       (fun conn_ann ->
-         let conn : Ast.connection = (Ast.unannotate conn_ann).Ast.data in
-         let from_pid = conn.from_port.data in
-         let inst = Ast.string_of_qual_ident from_pid.component.data in
-         let port = from_pid.port.data in
-         Option.bind conn.from_index (fun ie ->
-             Option.map
-               (fun n ->
-                 ( (inst, port, n),
-                   conn.from_port.loc,
-                   Fmt.str "duplicate output connection on %s.%s[%d]" inst port
-                     n ))
-               (int_of_value (fst (eval_expr ~scope x.env ie)))))
-       connections)
+  (Option.map (fun n -> ((inst, port, n), pid.loc)) n, diags @ range)
 
 (* Spec: the number of connections at an output port is in bounds for its
    size. The error is at the port specifier. *)
@@ -470,9 +447,34 @@ let all_connections members =
       | _ -> [])
     members
 
+(* The port numbers of the connections of [members], each evaluated once: an
+   output port number is used once. *)
 let check_output_numbers ~scope (x : Topology.t) members =
   let connections = all_connections members in
-  check_duplicate_outputs ~scope x connections
+  let numbers =
+    List.map
+      (fun conn_ann ->
+        let conn : Ast.connection = (Ast.unannotate conn_ann).Ast.data in
+        let number idx pid label =
+          Option.map (fun idx -> port_number ~scope x idx pid label) idx
+        in
+        ( number conn.from_index conn.from_port "source",
+          number conn.to_index conn.to_port "target" ))
+      connections
+  in
+  let diags = Option.fold ~none:[] ~some:snd in
+  List.concat_map (fun (from, to_) -> diags from @ diags to_) numbers
+  @ duplicates ~scope ~previous:"occurrence"
+      (List.filter_map
+         (fun (from, _) ->
+           Option.map
+             (fun (((inst, port, n) as key), loc) ->
+               ( key,
+                 loc,
+                 Fmt.str "duplicate output connection on %s.%s[%d]" inst port n
+               ))
+             (Option.bind from fst))
+         numbers)
   @ check_output_counts ~scope x connections
 
 let check_direct_connections ~scope (x : Topology.t) members =
@@ -480,43 +482,11 @@ let check_direct_connections ~scope (x : Topology.t) members =
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Connection_graph (Direct d) ->
-          let per_conn_diags =
-            List.concat_map
-              (fun conn_ann ->
-                let conn : Ast.connection =
-                  (Ast.unannotate conn_ann).Ast.data
-                in
-                let type_diags = check_direct_connection ~scope x conn in
-                let from_pid = conn.from_port.data in
-                let to_pid = conn.to_port.data in
-                let from_inst =
-                  Ast.string_of_qual_ident from_pid.component.data
-                in
-                let to_inst = Ast.string_of_qual_ident to_pid.component.data in
-                let from_size =
-                  Topology.instance_port_size x (from_inst, from_pid.port.data)
-                in
-                let to_size =
-                  Topology.instance_port_size x (to_inst, to_pid.port.data)
-                in
-                let idx_diags =
-                  (match conn.from_index with
-                    | Some idx ->
-                        check_port_index ~scope x.env idx ~inst:from_inst
-                          ~port_name:from_pid.port.data ~size_opt:from_size
-                          "source"
-                    | None -> [])
-                  @
-                  match conn.to_index with
-                  | Some idx ->
-                      check_port_index ~scope x.env idx ~inst:to_inst
-                        ~port_name:to_pid.port.data ~size_opt:to_size "target"
-                  | None -> []
-                in
-                type_diags @ idx_diags)
-              d.graph_connections
-          in
-          per_conn_diags
+          List.concat_map
+            (fun conn_ann ->
+              check_direct_connection ~scope x
+                (Ast.unannotate conn_ann).Ast.data)
+            d.graph_connections
       | _ -> [])
     members
 
@@ -661,12 +631,10 @@ let check_packet_ids ~scope tu_env members =
             let msg = Fmt.str "duplicate implicit packet ID %d" next in
             (next + 1, ([], Some (next, loc, msg)))
         | Some e -> (
-            let nonneg = check_nonneg_id ~scope tu_env e "packet ID" in
-            match int_of_value (fst (eval_expr ~scope tu_env e)) with
-            | Some n ->
-                ( n + 1,
-                  (nonneg, Some (n, loc, Fmt.str "duplicate packet ID %d" n)) )
-            | None -> (next, (nonneg, None))))
+            match eval_id ~scope tu_env e "packet ID" with
+            | Some n, d ->
+                (n + 1, (d, Some (n, loc, Fmt.str "duplicate packet ID %d" n)))
+            | None, d -> (next, (d, None))))
       0 (packets members)
   in
   List.concat_map fst ids
@@ -674,20 +642,12 @@ let check_packet_ids ~scope tu_env members =
 
 let check_packet_groups ~scope tu_env members =
   List.concat_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Packet pkt ->
-          let g = pkt.group in
-          let nonneg = check_nonneg_id ~scope tu_env g "packet group level" in
-          let v, _ = eval_expr ~scope tu_env g in
-          let range =
-            match int_of_value v with
-            | Some n when n >= 0 -> check_int32 ~scope g "packet group level" n
-            | _ -> []
-          in
-          nonneg @ range
-      | _ -> [])
-    members
+    (fun (_, (pkt : Ast.tlm_packet)) ->
+      let g = pkt.group in
+      match eval_id ~scope tu_env g "packet group level" with
+      | Some n, d when n >= 0 -> d @ check_int32 ~scope g "packet group level" n
+      | _, d -> d)
+    (packets members)
 
 let check_packet_channels ~scope (x : Topology.t) topo_instances members =
   List.concat_map

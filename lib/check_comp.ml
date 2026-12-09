@@ -254,12 +254,12 @@ let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
           ev.params));
   (match ev.throttle with
   | Some t -> (
-      add_all (check_numeric_expr ~scope tu_env t.count "throttle count");
+      let count, d = eval_numeric ~scope tu_env t.count "throttle count" in
+      add_all d;
       (match t.every with
       | Some e -> add_all (check_throttle_period ~scope tu_env e)
       | None -> ());
-      let v, _ = eval_expr ~scope tu_env t.count in
-      match int_of_value v with
+      match count with
       | None -> ()
       | Some n -> (
           match check_int32 ~scope t.count "throttle count" n with
