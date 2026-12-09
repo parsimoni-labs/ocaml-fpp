@@ -1,7 +1,7 @@
-FPP Spec §5 — Definitions
-=========================
+FPP specification, section 5: Definitions
+=========================================
 
-§5.1 Abstract type definitions — from spec example
+Section 5.1 Abstract type definitions: from spec example
 
   $ cat > t.fpp <<EOF
   > type A
@@ -13,7 +13,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.2 Alias type definitions
+Section 5.2 Alias type definitions
 
   $ cat > t.fpp <<EOF
   > type Counter = U32
@@ -26,7 +26,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.2 Alias with string size
+Section 5.2 Alias with string size
 
   $ cat > t.fpp <<EOF
   > type ShortName = string size 32
@@ -36,7 +36,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.3 Array definitions — from spec examples
+Section 5.3 Array definitions: from spec examples
 
   $ cat > t.fpp <<EOF
   > array A = [3] U8
@@ -48,7 +48,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.4 Component definitions — all three kinds
+Section 5.4 Component definitions: all three kinds
 
   $ cat > t.fpp <<EOF
   > passive component Sensor { }
@@ -62,7 +62,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.4 Component — DeviceMgr from spec example (with state machines)
+Section 5.4 Component: DeviceMgr from spec example (with state machines)
 
   $ cat > t.fpp <<EOF
   > module Fw {
@@ -96,7 +96,7 @@ FPP Spec §5 — Definitions
   +---+-------------+--------+-------------------------------------------------+
   ✓ t.fpp
 
-§5.4 Component with type defs inside
+Section 5.4 Component with type defs inside
 
   $ cat > t.fpp <<EOF
   > passive component Typed {
@@ -111,7 +111,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.5 Component instance definitions — all optional fields
+Section 5.5 Component instance definitions: all optional fields
 
   $ cat > t.fpp <<EOF
   > passive component Led { }
@@ -120,7 +120,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.5 Instance with type string
+Section 5.5 Instance with type string
 
   $ cat > t.fpp <<EOF
   > passive component Sensor { }
@@ -130,7 +130,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.5 Instance with at file path
+Section 5.5 Instance with at file path
 
   $ cat > t.fpp <<EOF
   > passive component Driver { }
@@ -140,7 +140,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.5 Instance with all optional fields — from spec example
+Section 5.5 Instance with all optional fields: from spec example
 
   $ cat > t.fpp <<EOF
   > module Svc {
@@ -158,7 +158,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.5 Instance with at file path — from spec example
+Section 5.5 Instance with at file path: from spec example
 
   $ cat > t.fpp <<EOF
   > module Svc {
@@ -170,7 +170,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.5 Instance with init specifiers
+Section 5.5 Instance with init specifiers
 
   $ cat > t.fpp <<EOF
   > active component Worker { async input port work: serial }
@@ -186,7 +186,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.5 Instance with qualified component
+Section 5.5 Instance with qualified component
 
   $ cat > t.fpp <<EOF
   > module Sensors {
@@ -197,7 +197,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.6 Constant definitions — from spec example
+Section 5.6 Constant definitions: from spec example
 
   $ cat > t.fpp <<EOF
   > constant a = 0
@@ -207,7 +207,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.6 Constant definitions — string and bool
+Section 5.6 Constant definitions: string and bool
 
   $ cat > t.fpp <<EOF
   > constant s = "hello"
@@ -216,7 +216,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.7 Enum definitions — from spec examples
+Section 5.7 Enum definitions: from spec examples
 
   $ cat > t.fpp <<EOF
   > enum Gunfighters {
@@ -238,7 +238,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.8 Enumerated constant definitions — with and without values
+Section 5.8 Enumerated constant definitions: with and without values
 
   $ cat > t.fpp <<EOF
   > enum AutoIncr { A, B, C }
@@ -247,7 +247,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.9 Module definitions — from spec example
+Section 5.9 Module definitions: from spec example
 
   $ cat > t.fpp <<EOF
   > module M {
@@ -260,7 +260,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.9 Module definitions — nesting
+Section 5.9 Module definitions: nesting
 
   $ cat > t.fpp <<EOF
   > module Outer {
@@ -274,7 +274,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.9 Module with all member kinds
+Section 5.9 Module with all member kinds
 
   $ cat > t.fpp <<EOF
   > module M {
@@ -300,7 +300,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.10 Port definitions — from spec examples
+Section 5.10 Port definitions: from spec examples
 
   $ cat > t.fpp <<EOF
   > port Port1(
@@ -318,7 +318,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.11 Port interface definitions
+Section 5.11 Port interface definitions
 
   $ cat > t.fpp <<EOF
   > interface Connectable {
@@ -334,7 +334,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.11 Interface with import (interface extending interface)
+Section 5.11 Interface with import (interface extending interface)
 
   $ cat > t.fpp <<EOF
   > interface Base {
@@ -348,7 +348,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.11 Interface inside module
+Section 5.11 Interface inside module
 
   $ cat > t.fpp <<EOF
   > module Ethernet {
@@ -364,7 +364,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.11 Nested module interfaces
+Section 5.11 Nested module interfaces
 
   $ cat > t.fpp <<EOF
   > module Tcpip {
@@ -380,7 +380,7 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.13 Struct definitions — from spec examples
+Section 5.13 Struct definitions: from spec examples
 
   $ cat > t.fpp <<EOF
   > struct A {
@@ -402,9 +402,9 @@ FPP Spec §5 — Definitions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§5.14 Topology definitions — see s05-topology.t
+Section 5.14 Topology definitions: see s05-topology.t
 
-§5.16 Dictionary definitions
+Section 5.16 Dictionary definitions
 
   $ cat > t.fpp <<EOF
   > dictionary type Counter = U32

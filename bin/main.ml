@@ -10,7 +10,7 @@ let cmd =
         [
           `S "DESCRIPTION";
           `P
-            "ofpp parses and checks FPP (F Prime Prime) models, the modelling \
+            "ofpp parses and checks FPP (F Prime Prime) models, the modeling \
              language of NASA's F Prime flight software framework. Its other \
              commands render the state machines and topologies of a model as \
              diagrams and generate OCaml from them.";

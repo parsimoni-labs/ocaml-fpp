@@ -1,7 +1,7 @@
-FPP Spec §11 — Formal Parameters
-=================================
+FPP specification, section 11: Formal Parameters
+================================================
 
-§11.1 Value parameters
+Section 11.1 Value parameters
 
   $ cat > t.fpp <<EOF
   > port Simple(x: U32)
@@ -12,7 +12,7 @@ FPP Spec §11 — Formal Parameters
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§11.2 Ref parameters
+Section 11.2 Ref parameters
 
   $ cat > t.fpp <<EOF
   > port WithRef(ref buf: string, \$size: U32)
@@ -23,7 +23,7 @@ FPP Spec §11 — Formal Parameters
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§11.3 Empty parameter list
+Section 11.3 Empty parameter list
 
   $ cat > t.fpp <<EOF
   > port NoParams
@@ -32,7 +32,7 @@ FPP Spec §11 — Formal Parameters
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§11.4 Parameters with qualified types
+Section 11.4 Parameters with qualified types
 
   $ cat > t.fpp <<EOF
   > module Types { struct Data { value: F64 } }
@@ -41,7 +41,7 @@ FPP Spec §11 — Formal Parameters
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§11.5 Parameters in commands and events
+Section 11.5 Parameters in commands and events
 
   $ cat > t.fpp <<EOF
   > module Fw { port Cmd; port CmdResponse; port CmdReg; port Log; port LogText; port Time }
@@ -62,7 +62,7 @@ FPP Spec §11 — Formal Parameters
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§11.6 Parameters in internal ports
+Section 11.6 Parameters in internal ports
 
   $ cat > t.fpp <<EOF
   > active component Worker {

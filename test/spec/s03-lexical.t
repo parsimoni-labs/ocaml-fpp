@@ -1,7 +1,7 @@
-FPP Spec §3 — Lexical Elements
-===============================
+FPP specification, section 3: Lexical Elements
+==============================================
 
-§3.1 Reserved words — every keyword is reserved, and seconds is no keyword
+Section 3.1 Reserved words: every keyword is reserved, and seconds is no keyword
 
   $ cat > t.fpp <<EOF
   > constant entry = 1
@@ -24,7 +24,7 @@ FPP Spec §3 — Lexical Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§3.3 Identifiers — escaped keywords with $ prefix
+Section 3.3 Identifiers: escaped keywords with $ prefix
 
   $ cat > t.fpp <<'EOF'
   > constant $type = 42
@@ -33,7 +33,7 @@ FPP Spec §3 — Lexical Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§3.3 Escaped keywords in port params and struct fields
+Section 3.3 Escaped keywords in port params and struct fields
 
   $ cat > t.fpp <<'EOF'
   > port HttpConnect($port: U16, $type: string)
@@ -44,7 +44,7 @@ FPP Spec §3 — Lexical Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§3.5 Comments — hash comments
+Section 3.5 Comments: hash comments
 
   $ cat > t.fpp <<EOF
   > # This is a comment
@@ -55,7 +55,7 @@ FPP Spec §3 — Lexical Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§3.7 Explicit line continuations — backslash before newline
+Section 3.7 Explicit line continuations: backslash before newline
 
   $ cat > t.fpp <<EOF
   > constant long_name = \
@@ -65,7 +65,7 @@ FPP Spec §3 — Lexical Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§3.2 Integer literals — decimal and hex
+Section 3.2 Integer literals: decimal and hex
 
   $ cat > t.fpp <<EOF
   > constant dec = 42
@@ -77,7 +77,7 @@ FPP Spec §3 — Lexical Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§3.2 Float literals
+Section 3.2 Float literals
 
   $ cat > t.fpp <<EOF
   > constant pi = 3.14159
@@ -87,7 +87,7 @@ FPP Spec §3 — Lexical Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§3.2 String literals — single-line and multiline
+Section 3.2 String literals: single-line and multiline
 
   $ cat > t.fpp <<EOF
   > constant greeting = "hello world"
@@ -104,7 +104,7 @@ FPP Spec §3 — Lexical Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§3.2 Boolean literals
+Section 3.2 Boolean literals
 
   $ cat > t.fpp <<EOF
   > constant flag = true
@@ -113,7 +113,7 @@ FPP Spec §3 — Lexical Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§4 Element sequences — semicolons as optional separators
+Section 4 Element sequences: semicolons as optional separators
 
   $ cat > t.fpp <<EOF
   > constant a = 1; constant b = 2

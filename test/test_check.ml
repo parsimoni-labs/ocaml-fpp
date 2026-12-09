@@ -14,7 +14,7 @@
 
 let root = Filename.concat Test_helpers.Upstream.dir "fpp-check"
 
-(* ── How upstream runs a test ─────────────────────────────────────── *)
+(* {1 How upstream runs a test} *)
 
 (** The directories whose [run.sh] changes how fpp-check runs their tests, and
     the files each test checks before its own. A directory with a [run.sh] that
@@ -29,13 +29,13 @@ let run_sh =
     ("tlm_packets", [ "instances.fpp" ]);
   ]
 
-(* ── Expected failures ────────────────────────────────────────────── *)
+(* {1 Expected failures} *)
 
 (** The tests ofpp gets wrong, with the reason. *)
 
 let expected_failures : (string * string) list = []
 
-(* ── Running ofpp ─────────────────────────────────────────────────── *)
+(* {1 Running ofpp} *)
 
 (* The errors of fpp-check, without the analyses of ofpp. *)
 let config =
@@ -69,7 +69,7 @@ let errors files =
       |> Result.ok
   | exception Fpp.Parse_error e -> Error e
 
-(* ── Discovery ────────────────────────────────────────────────────── *)
+(* {1 Discovery} *)
 
 type test = {
   name : string;
@@ -114,7 +114,7 @@ let tests () =
           (Test_helpers.Upstream.tests (file "tests.sh")))
     (dirs "")
 
-(* ── Verdict ──────────────────────────────────────────────────────── *)
+(* {1 Verdict} *)
 
 let texts errs = String.concat "\n" (List.map (fun e -> e.text) errs)
 

@@ -1,8 +1,5 @@
-(** Tests for {!Check_env}: name environment construction.
-
-    The environment builder is exercised indirectly by every check test. These
-    tests verify edge cases in environment construction and external state
-    machine handling. *)
+(** Tests for {!Check_env}: the names that a state machine defines, and external
+    state machines. *)
 
 open Test_helpers
 

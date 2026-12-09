@@ -192,7 +192,7 @@ let topologies_t =
         ~doc:
           "Generate only the topologies in $(docv), a comma-separated list, \
            and one $(b,Mirage_runtime) entry point for them. With several \
-           names, each topology is wrapped in a module named after it.")
+           names, each topology is in a module named after it.")
 
 let target_t =
   let parse s =
@@ -219,10 +219,10 @@ let target_t =
     & opt target_conv Fpp.Gen_ml.Unix
     & info [ "target"; "t" ] ~docv:"TARGET"
         ~doc:
-          "Target of the entry point that $(b,--topologies) generates: \
-           $(b,unix), $(b,macosx), $(b,xen), $(b,qubes), $(b,hvt), $(b,spt), \
-           $(b,virtio), $(b,muen) or $(b,genode). It selects the main loop \
-           module.")
+          "Generate the entry point of $(b,--topologies) for $(docv), which \
+           selects its main loop module. $(docv) is $(b,unix), $(b,macosx), \
+           $(b,xen), $(b,qubes), $(b,hvt), $(b,spt), $(b,virtio), $(b,muen) or \
+           $(b,genode).")
 
 let term =
   let main () output sm_name target topologies_lists files =
@@ -233,14 +233,14 @@ let term =
     const main $ Common.setup_t
     $ Common.output_t
         ~doc:
-          "Output file. If omitted, the code is written to stdout, or to \
-           $(b,main.ml) with $(b,--topologies). With $(b,--topologies) the \
-           interface is also written next to it, with the $(b,.mli) extension."
+          "Write the code to $(docv). Without $(b,-o), the code goes to \
+           stdout, or to $(b,main.ml) with $(b,--topologies). With \
+           $(b,--topologies), the interface goes next to it, with the \
+           $(b,.mli) extension."
     $ Common.sm_name_t
         ~doc:
-          "Only output the state machine named $(docv), and no other state \
-           machine. Topologies are still output. Ignored with \
-           $(b,--topologies)."
+          "Only output the state machine named $(docv), and the topologies. \
+           Ignored with $(b,--topologies)."
     $ target_t $ topologies_t
     $ Common.files_t ~doc:"FPP files to generate OCaml from.")
 
@@ -258,14 +258,21 @@ let cmd =
              becomes the functor applications of its instances and one lazy \
              binding per connection graph.";
           `S "EXAMPLES";
-          `P "$(iname) model.fpp                        # everything to stdout";
-          `P
-            "$(iname) --topologies T1 model.fpp         # one topology and its \
-             entry point, in main.ml and main.mli";
-          `P "$(iname) --topologies T1,T2 model.fpp      # multiple topologies";
-          `P
-            "$(iname) -t hvt --topologies T1 model.fpp  # Solo5/hvt entry point";
-          `P "$(iname) --sm Thermostat model.fpp        # one state machine";
+          `P "$(iname) model.fpp";
+          `Noblank;
+          `Pre "  Print the code of every state machine and topology.";
+          `P "$(iname) --sm M model.fpp";
+          `Noblank;
+          `Pre "  Print the code of the state machine M and of the topologies.";
+          `P "$(iname) --topologies T model.fpp";
+          `Noblank;
+          `Pre "  Write T and its entry point to main.ml and main.mli.";
+          `P "$(iname) --topologies T1,T2 model.fpp";
+          `Noblank;
+          `Pre "  Write T1 and T2, each in a module, and one entry point.";
+          `P "$(iname) -t hvt --topologies T model.fpp";
+          `Noblank;
+          `Pre "  Write T and an entry point for Solo5 hvt.";
         ]
   in
   Cmd.v info term

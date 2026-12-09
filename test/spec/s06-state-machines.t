@@ -1,7 +1,7 @@
-FPP Spec §6 — State Machine Behavior Elements
-===============================================
+FPP specification, section 6: State Machine Behavior Elements
+=============================================================
 
-§6.1 Action definitions — with and without types
+Section 6.1 Action definitions: with and without types
 
   $ cat > t.fpp <<EOF
   > state machine Actions {
@@ -16,7 +16,7 @@ FPP Spec §6 — State Machine Behavior Elements
   ! t.fpp:4:10: warning in SM 'Actions': unused action 'typed'
   ✓ t.fpp
 
-§6.2 Choice definitions — if/else branching
+Section 6.2 Choice definitions: if/else branching
 
   $ cat > t.fpp <<EOF
   > state machine Choosy {
@@ -37,7 +37,7 @@ FPP Spec §6 — State Machine Behavior Elements
   ! t.fpp:11:9: warning in SM 'Choosy': states {'Error', 'Idle', 'Running', 'Standby'} form a cycle with no exit
   ✓ t.fpp
 
-§6.3 Do expressions — internal transitions (do without enter)
+Section 6.3 Do expressions: internal transitions (do without enter)
 
   $ cat > t.fpp <<EOF
   > state machine Internal {
@@ -63,7 +63,7 @@ FPP Spec §6 — State Machine Behavior Elements
   +---+-----------+----------+-------------------------------------------------+
   ✓ t.fpp
 
-§6.4 Guard definitions — with and without types
+Section 6.4 Guard definitions: with and without types
 
   $ cat > t.fpp <<EOF
   > state machine Guarded {
@@ -78,7 +78,7 @@ FPP Spec §6 — State Machine Behavior Elements
   ! t.fpp:4:9: warning in SM 'Guarded': unused guard 'typed'
   ✓ t.fpp
 
-§6.5 Initial transition specifier — with actions
+Section 6.5 Initial transition specifier: with actions
 
   $ cat > t.fpp <<EOF
   > state machine Init {
@@ -91,7 +91,7 @@ FPP Spec §6 — State Machine Behavior Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§6.5 Initial transition specifier — with multiple actions
+Section 6.5 Initial transition specifier: with multiple actions
 
   $ cat > t.fpp <<EOF
   > state machine Init2 {
@@ -105,7 +105,7 @@ FPP Spec §6 — State Machine Behavior Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§6.6 Signal definitions — with and without types
+Section 6.6 Signal definitions: with and without types
 
   $ cat > t.fpp <<EOF
   > state machine Signals {
@@ -123,7 +123,7 @@ FPP Spec §6 — State Machine Behavior Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§6.7 State definitions — nested states with initial
+Section 6.7 State definitions: nested states with initial
 
   $ cat > t.fpp <<EOF
   > state machine Nested {
@@ -148,7 +148,7 @@ FPP Spec §6 — State Machine Behavior Elements
   +---+------------+--------+--------------------------------------------------+
   ✓ t.fpp
 
-§6.8/6.9 State entry/exit specifiers
+Section 6.8/6.9 State entry/exit specifiers
 
   $ cat > t.fpp <<EOF
   > state machine Lifecycle {
@@ -166,7 +166,7 @@ FPP Spec §6 — State Machine Behavior Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§6.8/6.9 Multiple entry/exit actions (brace syntax)
+Section 6.8/6.9 Multiple entry/exit actions (brace syntax)
 
   $ cat > t.fpp <<EOF
   > state machine MultiAction {
@@ -185,7 +185,7 @@ FPP Spec §6 — State Machine Behavior Elements
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§6.10 State transition specifiers — signal + guard + actions + enter
+Section 6.10 State transition specifiers: signal + guard + actions + enter
 
   $ cat > t.fpp <<EOF
   > state machine Full {
@@ -201,7 +201,7 @@ FPP Spec §6 — State Machine Behavior Elements
   ! t.fpp:5:9: warning in SM 'Full': states {'A', 'B'} form a cycle with no exit
   ✓ t.fpp
 
-§6.10 Transition with multiple actions
+Section 6.10 Transition with multiple actions
 
   $ cat > t.fpp <<EOF
   > state machine MultiAct {
@@ -289,7 +289,7 @@ State machine instance in component
   $ ofpp check t.fpp
   ✓ t.fpp
 
-State machine instance — queue full options
+State machine instance: queue full options
 
   $ cat > t.fpp <<EOF
   > state machine Sm {

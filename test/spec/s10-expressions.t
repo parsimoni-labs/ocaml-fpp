@@ -1,7 +1,7 @@
-FPP Spec §10 — Expressions
-==========================
+FPP specification, section 10: Expressions
+==========================================
 
-§10.1 Literal expressions
+Section 10.1 Literal expressions
 
   $ cat > t.fpp <<EOF
   > constant i = 42
@@ -12,7 +12,7 @@ FPP Spec §10 — Expressions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§10.2 Identifier expressions
+Section 10.2 Identifier expressions
 
   $ cat > t.fpp <<EOF
   > constant a = 10
@@ -21,7 +21,7 @@ FPP Spec §10 — Expressions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§10.3 Dot expressions (qualified names)
+Section 10.3 Dot expressions (qualified names)
 
   $ cat > t.fpp <<EOF
   > module Config { constant MAX = 100 }
@@ -30,7 +30,7 @@ FPP Spec §10 — Expressions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§10.4 Arithmetic expressions — binary operators
+Section 10.4 Arithmetic expressions: binary operators
 
   $ cat > t.fpp <<EOF
   > constant a = 1 + 2
@@ -41,7 +41,7 @@ FPP Spec §10 — Expressions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§10.4 Arithmetic expressions — unary minus
+Section 10.4 Arithmetic expressions: unary minus
 
   $ cat > t.fpp <<EOF
   > constant a = 5
@@ -51,7 +51,7 @@ FPP Spec §10 — Expressions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§10.5 Parenthesized expressions
+Section 10.5 Parenthesized expressions
 
   $ cat > t.fpp <<EOF
   > constant x = (1 + 2) * 3
@@ -60,7 +60,7 @@ FPP Spec §10 — Expressions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§10.6 Array expressions
+Section 10.6 Array expressions
 
   $ cat > t.fpp <<EOF
   > array A = [3] U32 default [1, 2, 3]
@@ -69,7 +69,7 @@ FPP Spec §10 — Expressions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§10.7 Struct expressions
+Section 10.7 Struct expressions
 
   $ cat > t.fpp <<EOF
   > struct Point { x: F64, y: F64 }
@@ -80,7 +80,7 @@ FPP Spec §10 — Expressions
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§10.8 Mixed nested expressions
+Section 10.8 Mixed nested expressions
 
   $ cat > t.fpp <<EOF
   > constant N = 3

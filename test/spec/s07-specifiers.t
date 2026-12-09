@@ -1,7 +1,7 @@
-FPP Spec §7 — Specifiers
-========================
+FPP specification, section 7: Specifiers
+========================================
 
-§7.1 Command specifiers — all kinds
+Section 7.1 Command specifiers: all kinds
 
   $ cat > t.fpp <<EOF
   > module Fw { port Cmd; port CmdResponse; port CmdReg }
@@ -24,7 +24,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.2 Container specifiers
+Section 7.2 Container specifiers
 
   $ cat > t.fpp <<EOF
   > module Fw { port DpRequest; port DpResponse; port DpSend; port Time }
@@ -43,7 +43,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.3 Event specifiers — all severities
+Section 7.3 Event specifiers: all severities
 
   $ cat > t.fpp <<EOF
   > module Fw { port Log; port LogText; port Time }
@@ -64,7 +64,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.3 Event with params, id, and throttle
+Section 7.3 Event with params, id, and throttle
 
   $ cat > t.fpp <<EOF
   > module Fw { port Log; port LogText; port Time }
@@ -83,7 +83,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.3 Event throttle with every (timeout)
+Section 7.3 Event throttle with every (timeout)
 
   $ cat > t.fpp <<EOF
   > module Fw { port Log; port LogText; port Time }
@@ -98,7 +98,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.4 Include specifiers — in component
+Section 7.4 Include specifiers: in component
 
   $ cat > inc.fpp <<EOF
   > EOF
@@ -108,7 +108,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.4 Include specifiers — in module
+Section 7.4 Include specifiers: in module
 
   $ cat > inc.fpp <<EOF
   > constant INCLUDED = 1
@@ -119,7 +119,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.4 Include specifiers — in topology
+Section 7.4 Include specifiers: in topology
 
   $ cat > inc.fpp <<EOF
   > EOF
@@ -129,7 +129,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.5 Internal port specifiers
+Section 7.5 Internal port specifiers
 
   $ cat > t.fpp <<EOF
   > active component Worker {
@@ -142,7 +142,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.7 Parameter specifiers
+Section 7.7 Parameter specifiers
 
   $ cat > t.fpp <<EOF
   > module Fw {
@@ -166,7 +166,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.7 External parameter
+Section 7.7 External parameter
 
   $ cat > t.fpp <<EOF
   > module Fw {
@@ -186,7 +186,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.7 Parameter with set opcode and save opcode
+Section 7.7 Parameter with set opcode and save opcode
 
   $ cat > t.fpp <<EOF
   > module Fw {
@@ -206,7 +206,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.8 Port instance specifiers — general ports
+Section 7.8 Port instance specifiers: general ports
 
   $ cat > t.fpp <<EOF
   > port Ping
@@ -227,7 +227,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.8 Port instance specifiers — sized (array) ports
+Section 7.8 Port instance specifiers: sized (array) ports
 
   $ cat > t.fpp <<EOF
   > active component Hub {
@@ -238,7 +238,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.8 Port instance specifiers — special ports (all kinds)
+Section 7.8 Port instance specifiers: special ports (all kinds)
 
   $ cat > t.fpp <<EOF
   > module Fw {
@@ -267,7 +267,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.8 Special port with input kind prefix (only product recv allows it per spec)
+Section 7.8 Special port with input kind prefix (only product recv allows it per spec)
 
   $ cat > t.fpp <<EOF
   > module Fw { port DpResponse }
@@ -279,7 +279,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.8 Product get port does NOT allow input kind prefix
+Section 7.8 Product get port does NOT allow input kind prefix
 
   $ cat > t.fpp <<EOF
   > module Fw { port DpGet }
@@ -294,7 +294,7 @@ FPP Spec §7 — Specifiers
   [1]
 
 
-§7.9 Port matching specifiers
+Section 7.9 Port matching specifiers
 
   $ cat > t.fpp <<EOF
   > port Ping
@@ -307,7 +307,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.10 Record specifiers
+Section 7.10 Record specifiers
 
   $ cat > t.fpp <<EOF
   > module Fw { port DpRequest; port DpResponse; port DpSend; port Time }
@@ -325,7 +325,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.13 Telemetry channel specifiers
+Section 7.13 Telemetry channel specifiers
 
   $ cat > t.fpp <<EOF
   > module Fw { port Tlm; port Time }
@@ -343,7 +343,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.13 Telemetry with limits
+Section 7.13 Telemetry with limits
 
   $ cat > t.fpp <<EOF
   > module Fw { port Tlm; port Time }
@@ -359,7 +359,7 @@ FPP Spec §7 — Specifiers
   $ ofpp check t.fpp
   ✓ t.fpp
 
-§7.14 Location specifiers — all kinds
+Section 7.14 Location specifiers: all kinds
 
   $ cat > t.fpp <<EOF
   > passive component Comp { }

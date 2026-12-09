@@ -26,7 +26,7 @@ let contains ~substr s =
     done;
     !found
 
-(* ── Basic rendering ───────────────────────────────────────────────── *)
+(* {1 Basic rendering} *)
 
 let test_basic_sm () =
   let dot =
@@ -249,7 +249,7 @@ let test_choice_with_actions () =
     "label node for choice edge" true
     (contains ~substr:"__e0" dot)
 
-(* ── Topology rendering ────────────────────────────────────────────── *)
+(* {1 Topology rendering} *)
 
 let render_topology s =
   let tu = parse s in
@@ -377,7 +377,7 @@ let test_topology_all_connections () =
     "command response edge" true
     (contains ~substr:{|"w1" -> "disp" [label=<cmdRespOut → respIn>|} dot)
 
-(* ── Suite ──────────────────────────────────────────────────────────── *)
+(* {1 Suite} *)
 
 let suite =
   ( "dot",

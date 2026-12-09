@@ -6,7 +6,7 @@
 
 open Test_helpers
 
-(* ── Pass cases ──────────────────────────────────────────────────────── *)
+(* {1 Pass cases} *)
 
 let test_linear_constant_chain () =
   expect_no_errors
@@ -25,7 +25,7 @@ let test_module_qualified_constant () =
     constant b = M.a
   |}
 
-(* ── Fail cases ──────────────────────────────────────────────────────── *)
+(* {1 Fail cases} *)
 
 let test_two_constant_cycle () =
   expect_error ~substr:"cycle" {|
@@ -69,7 +69,7 @@ let test_scoped_no_cycle () =
     passive component C { struct T { x: S } }
   |}
 
-(* ── Undefined type names ──────────────────────────────────────────── *)
+(* {1 Undefined type names} *)
 
 (* [expect_undefined names s] checks that the errors of [s] report each type
    of [names] as undefined, once. *)

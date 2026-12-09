@@ -1,14 +1,15 @@
 # ofpp: an OCaml front-end for FPP
 
 `ofpp` reads [FPP](https://nasa.github.io/fpp/fpp-users-guide.html) models,
-the modelling language of NASA's [F Prime](https://nasa.github.io/fprime/)
-flight software framework. It checks them, draws their state machines and
-topologies with Graphviz, exports their topologies for
-[fprime-visual](https://github.com/fprime-community/fprime-visual), and
-generates OCaml from them. It is a single native binary with no JVM, and
-its checker adds warning-level analyses to the errors that the upstream
-`fpp-check` reports. It does not generate C++ or dictionaries: use the
-upstream [fpp](https://github.com/nasa/fpp) tools for those.
+the modeling language of NASA's [F Prime](https://nasa.github.io/fprime/)
+flight software framework. It checks them and generates OCaml from them. It
+also draws their state machines and topologies with Graphviz, and exports
+their topologies for
+[fprime-visual](https://github.com/fprime-community/fprime-visual). It is a
+single native binary with no JVM. Its checker reports the errors of the
+upstream `fpp-check` and adds warning-level analyses of its own. It does not
+generate C++ or dictionaries; the upstream
+[fpp](https://github.com/nasa/fpp) tools do.
 
 **ofpp is not affiliated with or endorsed by NASA or JPL.** It is an
 independent project that reads the same `.fpp` files.
@@ -27,6 +28,7 @@ images with `ofpp dot -o FILE.svg` also needs Graphviz's `dot` on the
 
 A thermostat, in [doc/Thermostat.fpp](doc/Thermostat.fpp):
 
+<!-- $MDX file=doc/Thermostat.fpp -->
 ```fpp
 state machine Thermostat {
   action startHeating
@@ -74,7 +76,8 @@ state machine Thermostat {
 
 `ofpp check` accepts it, with three warnings about the final state `Off`:
 
-```
+<!-- $MDX dir=doc,set-LC_ALL=C.UTF-8,set-COLUMNS=80 -->
+```sh
 $ ofpp check Thermostat.fpp
 ╭───┬─────────────────────┬────────────┬─────────────────────────────────────╮
 │   │ Location            │ SM         │ Warning                             │
@@ -107,17 +110,19 @@ release named in `test/upstream/VERSION`. ofpp agrees with a test when it
 reports no error on an input that upstream accepts, and an error at the line
 and column that upstream points at on one it rejects. When a test also
 compares the `fpp-check -u` report of unconnected ports, ofpp must warn about
-the same ports. The tests that ofpp gets wrong are listed with the reason in
-the `expected_failures` of `test/test_fpp.ml` and `test/test_check.ml`.
+the same ports. ofpp agrees with every test of both suites. A test that it
+gets wrong goes, with the reason, in the `expected_failures` of
+`test/test_fpp.ml` or `test/test_check.ml`.
 
 To move to a new release, run `dune exec -- scripts/sync_upstream.exe
 vX` (`--from CLONE` reads a local nasa/fpp clone instead of GitHub), then
 `dune test`. Its `expected_failures` test prints each test that ofpp now
 gets wrong as an entry to fix or to list with a reason. Commit the result
 as "Update the fpp tests to vX".
-Dictionary checks are not implemented. The warning-level analyses of
-`ofpp check` are additions, apart from `unconnected`, which corresponds to
-`fpp-check -u`.
+
+The warning-level analyses of `ofpp check` have no upstream counterpart,
+apart from `unconnected`, which reports the ports that `fpp-check -u`
+reports.
 
 The upstream tools draw topologies through `fpp-to-layout`,
 `fprime-layout` and fprime-visual, and do not draw state machines. `ofpp
@@ -133,16 +138,16 @@ ofpp check [--verbose] [--warning=SPEC] [--error=SPEC] FILE...
 `ofpp check` parses the files and reports errors and warnings with
 `file:line:col` locations. Several files given together are merged into
 one translation unit, so references across files resolve. With several
-warnings, they are printed as a table. With `--verbose`, each file line
-also gives its component, state machine and topology counts. The exit
-code is 0 when no error is reported and 1 otherwise.
+warnings, they are printed as a table. With `--verbose` and one file, the
+line of that file also gives its component, state machine and topology
+counts. The exit code is 0 when no error is reported and 1 otherwise.
 
-The errors follow `fpp-check`: redefinitions, undefined or misused names,
-dependency cycles, constant expressions and types, the rules of
-components, instances, connection patterns and port numbering in
-topologies, and the structure of state machines (initial transitions,
-duplicate transitions on a signal, reachability, choice cycles, types of
-signals, actions and guards).
+The errors are those of `fpp-check`. They cover redefinitions, undefined
+or misused names, dependency cycles, constant expressions and types. They
+also cover the rules of components, of instances, and of connection
+patterns and port numbering in topologies. In state machines, they cover
+initial transitions, duplicate transitions on a signal, reachability,
+choice cycles, and the types of signals, actions and guards.
 
 The warnings come from these analyses:
 
@@ -225,7 +230,7 @@ A state machine becomes a module with a type for each leaf state, a state
 GADT, a signal variant, the module types `ACTIONS` and `GUARDS`, and a
 functor `Make` whose result has `create`, `state` and `step`. The functor
 does not compile until every action and guard of the model is implemented.
-For the thermostat, the generated module has this interface:
+The module generated for the thermostat has this interface.
 
 ```ocaml
 module type THERMOSTAT = sig
@@ -265,9 +270,9 @@ module type THERMOSTAT = sig
 end
 ```
 
-Nested states are flattened to their leaves, choices become functions that
-evaluate their guards, and a state inherits the transitions of its
-ancestors.
+Nested states are flattened to their leaves, and a state inherits the
+transitions of its ancestors. Each choice is a function that evaluates its
+guards.
 
 A topology becomes the OCaml modules of its instances, as functor
 applications and module aliases in the order of its connections, and an
@@ -297,7 +302,7 @@ generators to OCaml programs; its interface is
 
 Building from source needs OCaml 5.4 or later and Dune 3.21 or later. A
 checkout also builds the MirageOS examples and the benchmark, whose
-dependencies are those of the unreleased `fpp-examples` package:
+dependencies are those of the unreleased `fpp-examples` package.
 
 ```
 opam install . --deps-only --with-test
@@ -305,9 +310,10 @@ dune build
 dune runtest
 ```
 
-`dune runtest` runs the unit tests (over the upstream test files among
-others), the cram tests of the command line, and builds the examples. Two
-sets of tests need more than OCaml and run on their own:
+`dune runtest` runs the unit tests, among them those over the upstream test
+files, and the cram tests of the command line. It also checks the examples
+of this README and builds the MirageOS examples. Two sets of tests need more
+than OCaml and run on their own.
 
 ```
 dune build @examples/mirage/run-unikernels   # runs the examples; needs nc
@@ -328,6 +334,6 @@ who maintain its specification, its reference compiler and its test suite
 in [nasa/fpp](https://github.com/nasa/fpp). The test files under
 `test/upstream/` come from that repository.
 
-## Licence
+## License
 
 MIT. See [LICENSE](LICENSE).

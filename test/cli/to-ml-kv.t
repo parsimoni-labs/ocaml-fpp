@@ -5,7 +5,7 @@ Setup
   $ run() { ./sm.exe 2>&1; }
 
 Create FPP with four KV topology variants: leaf parameter, bound module,
-tar-over-block, fat-over-block.  Component names match the default functor
+tar-over-block, fat-over-block. Component names match the default functor
 convention (Tar -> Tar.Make, Fat -> Fat.Make), so no annotations are needed.
   $ cat > kv.fpp <<'EOF'
   > port Dep
@@ -68,7 +68,7 @@ convention (Tar -> Tar.Make, Fat -> Fat.Make), so no annotations are needed.
   > }
   > EOF
 
-Compile and run all four variants.  Stubs provide minimal Lwt,
+Compile and run all four variants. Stubs provide minimal Lwt,
 functor implementations, and a concrete module for the bound case.
   $ cat > sm.ml <<'STUBS'
   > module Lwt = struct

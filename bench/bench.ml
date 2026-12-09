@@ -1,4 +1,4 @@
-(** Benchmark for ofpp analysis pipeline. *)
+(** Times the parser and the checks on the FPP files of [test/upstream]. *)
 
 let collect_fpp_files dir =
   let files = ref [] in
@@ -79,13 +79,10 @@ let () =
   let files = collect_fpp_files upstream_dir in
   Fmt.pr "benchmark: %d FPP files from %s@." (List.length files) upstream_dir;
   let iters = 100 in
-  (* Phase 1: parse *)
   let tus, parse_ns = time_ns (fun () -> parse files) in
   Fmt.pr "  parse (1x):  %.2f ms@." (parse_ns /. 1e6);
-  (* Phase 2: check *)
   let (), check_ns = time_ns (fun () -> check tus) in
   Fmt.pr "  check (1x):  %.2f ms@." (check_ns /. 1e6);
-  (* Phase 3: repeated check for stable measurement *)
   let (), total_ns =
     time_ns (fun () ->
         for _ = 1 to iters do

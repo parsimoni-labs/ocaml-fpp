@@ -1,17 +1,12 @@
 #!/bin/sh
-# Regenerate topology PNGs via fprime-visual and FPV JSON.
+# Writes images/T.json, the fprime-visual JSON of each topology T of the
+# MirageOS examples, and images/T.png, a screenshot of it in fprime-visual.
+# Run from the root of the repository, with fprime-visual, Node and
+# Playwright installed:
 #
-# Usage:
 #   ./scripts/gen-images.sh [TOPOLOGY ...]
 #
-# Without arguments, generates for all topologies.
-# With arguments, generates for the named topologies only.
-#
-# Outputs:
-#   images/<Topology>.json  — FPV JSON (fprime-visual format)
-#   images/<Topology>.png   — Screenshot from fprime-visual
-#
-# Requires: ofpp (built via dune), fprime-visual, node, npx playwright
+# With no argument, it does every topology.
 
 set -eu
 
@@ -28,20 +23,16 @@ else
   topos=$(grep -h '^topology ' $FILES | sed 's/topology \([^ ]*\).*/\1/')
 fi
 
-# --- Generate JSON files ---
 for topo in $topos; do
   echo "  $topo.json"
   dune exec -- ofpp fpv --topology "$topo" -o "$OUTDIR/$topo.json" $FILES
 done
 
-# --- Screenshot PNGs via fprime-visual + Playwright ---
 ABSDIR="$(cd "$OUTDIR" && pwd)"
 FOLDER="$(basename "$ABSDIR")"
 
-# Pick a random port to avoid conflicts.
 PORT=$((10000 + RANDOM % 50000))
 
-# Start fprime-visual in the background.
 fprime-visual --source-dir "$ABSDIR" --gui-port "$PORT" &
 FPV_PID=$!
 
@@ -51,7 +42,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Wait for the server to be ready.
 echo "Waiting for fprime-visual on port $PORT..."
 attempts=0
 while ! curl -s -o /dev/null "http://localhost:$PORT/" 2>/dev/null; do
@@ -63,7 +53,7 @@ while ! curl -s -o /dev/null "http://localhost:$PORT/" 2>/dev/null; do
   sleep 1
 done
 
-# Filter out topologies with no connections (empty graphs can't render).
+# fprime-visual draws nothing for a topology with no connections.
 screenshot_topos=""
 for topo in $topos; do
   if python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get('connections') else 1)" "$OUTDIR/$topo.json" 2>/dev/null; then

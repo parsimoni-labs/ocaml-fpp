@@ -5,7 +5,7 @@
 
 open Test_helpers
 
-(* ── Name redefinition ──────────────────────────────────────────────── *)
+(* {1 Name redefinition} *)
 
 let test_dup_action () =
   expect_error ~substr:"redefinition of symbol"
@@ -99,7 +99,7 @@ let test_no_dup_ok () =
     }
   |}
 
-(* ── Initial transitions ────────────────────────────────────────────── *)
+(* {1 Initial transitions} *)
 
 let test_sm_no_initial () =
   expect_error ~substr:"state machine must have initial transition"
@@ -158,7 +158,7 @@ let test_state_initial_ok () =
     }
   |}
 
-(* ── Undefined references ───────────────────────────────────────────── *)
+(* {1 Undefined references} *)
 
 let test_undef_action () =
   expect_error ~substr:"undefined action 'a'"
@@ -239,7 +239,7 @@ let test_refs_ok () =
     }
   |}
 
-(* ── Duplicate signal transitions ───────────────────────────────────── *)
+(* {1 Duplicate signal transitions} *)
 
 let test_dup_signal_trans () =
   expect_error ~substr:"duplicate transition on signal"
@@ -270,7 +270,7 @@ let test_dup_signal_nested () =
     }
   |}
 
-(* ── Reachability ───────────────────────────────────────────────────── *)
+(* {1 Reachability} *)
 
 let test_unreachable_state () =
   expect_error ~substr:"unreachable state 'T'"
@@ -347,7 +347,7 @@ let test_reachable_ok () =
     }
   |}
 
-(* ── Choice cycles ──────────────────────────────────────────────────── *)
+(* {1 Choice cycles} *)
 
 let test_choice_cycle () =
   expect_error ~substr:"part of a cycle"
@@ -393,7 +393,7 @@ let test_cycle_ok () =
     }
   |}
 
-(* ── Contextual hints ───────────────────────────────────────────────── *)
+(* {1 Contextual hints} *)
 
 let test_undef_action_hint_guard () =
   expect_error ~substr:"a guard 'g' exists"
@@ -426,7 +426,7 @@ let test_undef_signal_hint_state () =
     }
   |}
 
-(* ── Suite ──────────────────────────────────────────────────────────── *)
+(* {1 Suite} *)
 
 let test_typed_action () =
   expect_no_errors

@@ -76,11 +76,11 @@ let run ~output ~sm_name ~topo_name files =
 let output_t =
   Common.output_t
     ~doc:
-      "Output file. With a $(b,.svg), $(b,.png) or $(b,.pdf) extension the \
-       diagram is rendered through $(b,dot); otherwise DOT text is written. \
-       The file holds one diagram: when the files have several, select it with \
-       $(b,--sm) or $(b,--topology). If omitted, the DOT text of every diagram \
-       is written to stdout."
+      "Write the diagram to $(docv), rendered through $(b,dot) when $(docv) \
+       ends in $(b,.svg), $(b,.png) or $(b,.pdf), and as DOT text otherwise. \
+       $(docv) holds one diagram: select it with $(b,--sm) or $(b,--topology) \
+       when the files have several. Without $(b,-o), the DOT text of every \
+       diagram goes to stdout."
 
 let term =
   let main () output sm_name topo_name files =
@@ -105,18 +105,22 @@ let cmd =
              diagram through $(b,dot), which must be installed.";
           `P
             "Every state machine and topology is printed, except the state \
-             machines defined inside a component. A topology diagram shows the \
-             connections of all its graphs, those that its pattern graphs make \
-             included, and the instances that they reach.";
+             machines defined inside a component. A topology diagram shows \
+             every connection of its graphs, including those that its patterns \
+             make, and the instances that they connect.";
           `P
             "$(b,--sm) selects one state machine and $(b,--topology) one \
              topology. They cannot be combined.";
           `S "EXAMPLES";
-          `P "$(iname) model.fpp                    # DOT to stdout";
-          `P "$(iname) -o sm.svg model.fpp          # render to SVG";
-          `P "$(iname) --topology T model.fpp       # topology only";
-          `P "$(iname) --sm M model.fpp             # state machine only";
-          `P "$(iname) model.fpp | dot -Tsvg -o sm.svg  # manual pipe";
+          `P "$(iname) model.fpp";
+          `Noblank;
+          `Pre "  Print every diagram as DOT text.";
+          `P "$(iname) --sm M -o m.svg model.fpp";
+          `Noblank;
+          `Pre "  Render the state machine M as SVG.";
+          `P "$(iname) --topology T model.fpp";
+          `Noblank;
+          `Pre "  Print the topology T only.";
         ]
   in
   Cmd.v info term

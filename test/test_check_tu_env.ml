@@ -7,7 +7,7 @@
 
 open Test_helpers
 
-(* ── Constant resolution pass cases ──────────────────────────────────── *)
+(* {1 Constant resolution pass cases} *)
 
 let test_constant_chain () =
   expect_no_errors
@@ -40,7 +40,7 @@ let test_array_literal () = expect_no_errors {| constant a = [ 1, 2, 3 ] |}
 let test_struct_literal () =
   expect_no_errors {| constant a = { x = 1, y = 2 } |}
 
-(* ── Constant resolution fail cases ──────────────────────────────────── *)
+(* {1 Constant resolution fail cases} *)
 
 let test_undefined_constant () =
   expect_error ~substr:"undefined" {| constant b = a |}
@@ -52,7 +52,7 @@ let test_undefined_in_expression () =
     constant b = a + x
   |}
 
-(* ── Arithmetic expressions ──────────────────────────────────────────── *)
+(* {1 Arithmetic expressions} *)
 
 let test_binary_ops () =
   expect_no_errors
@@ -199,7 +199,7 @@ let test_array_common_type () =
       "[ { x = 1 }, { x = { y = 1 } } ]";
     ]
 
-(* ── Binary expressions ────────────────────────────────────────────── *)
+(* {1 Binary expressions} *)
 
 let test_string_concat () =
   expect_no_errors {| constant s = "abc" + "cdef" + "g" |};
@@ -221,7 +221,7 @@ let test_binop_not_numeric () =
   expect_error ~substr:"cannot convert bool to a numeric or string type"
     {| constant a = true + false |}
 
-(* ── Sizeof expressions ────────────────────────────────────────────── *)
+(* {1 Sizeof expressions} *)
 
 let test_sizeof_displayable () =
   expect_no_errors
@@ -245,7 +245,7 @@ let test_sizeof_displayable () =
     constant c = sizeof(S)
   |}
 
-(* ── Array promotion ───────────────────────────────────────────────── *)
+(* {1 Array promotion} *)
 
 (* A scalar element of an array expression is promoted to the array type of
    the other elements. *)
