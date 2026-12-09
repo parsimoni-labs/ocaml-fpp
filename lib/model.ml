@@ -102,36 +102,17 @@ type instance = {
   state_machines : state_machine list;
 }
 
-(* A type definition, with the scope that resolves the names it uses. *)
-type def = {
-  env : tu_env;
-  scope : string list;  (** The scope of the names it uses, see [type_name]. *)
-  def :
-    [ `Abs
-    | `Alias of Ast.type_name Ast.node
-    | `Enum of Ast.def_enum
-    | `Struct of Ast.def_struct
-    | `Array of Ast.def_array
-    | `Typedef of typedef ];
-}
-
 type t = {
   name : string;
   file : string;
   root : tu_env;
   instances : instance list;
   connections : Topology.connection list;
-  defs : (string, def) Hashtbl.t;
 }
 
 exception Invalid of string
 
 let fail_invalid fmt = Fmt.kstr (fun s -> raise (Invalid s)) fmt
-let module_env root path = List.fold_left enter_module root path
-
-(* The scope of the members of the definition [full]: its name and the names
-   around it, innermost first. *)
-let scope_of full = List.rev (String.split_on_char '.' full)
 
 let int_exn ~what env (e : Ast.expr Ast.node) =
   match eval_int env e with
@@ -139,134 +120,39 @@ let int_exn ~what env (e : Ast.expr Ast.node) =
   | None ->
       fail_invalid "%a: %s is not an integer constant" Ast.pp_loc e.loc what
 
-(* [type_name t ~scope qi] is the full name of the type [qi] used in [scope],
-   the names of the module, component or state machine around the use and of
-   those around it, innermost first: [qi] in the innermost of them that defines
-   it. *)
-let type_name t ~scope (qi : Ast.qual_ident Ast.node) =
-  let name = Ast.string_of_qual_ident qi.data in
-  let rec find = function
-    | [] when Hashtbl.mem t.defs name -> name
-    | [] -> fail_invalid "%a: type %s not found" Ast.pp_loc qi.loc name
-    | _ :: outer as scope ->
-        let full = String.concat "." (List.rev_append scope [ name ]) in
-        if Hashtbl.mem t.defs full then full else find outer
-  in
-  find scope
+(* The full name of the type [qi] used in [env]. *)
+let type_name env (qi : Ast.qual_ident Ast.node) =
+  match symbol `Type env qi.data with
+  | Some ({ def = Type_def _; _ } as s) -> full_name s
+  | Some _ | None ->
+      fail_invalid "%a: type %s not found" Ast.pp_loc qi.loc
+        (Ast.string_of_qual_ident qi.data)
 
-(* [ty t ~scope env tn] is the type [tn] used in [scope] (see [type_name]),
-   whose constants are those of [env]. *)
-let ty t ~scope env (tn : Ast.type_name) =
+(* The type [tn] used in [env]. *)
+let ty env (tn : Ast.type_name) =
   match tn with
   | Bool -> Bool
   | Int i -> Int i
   | Float f -> Float f
   | String None -> String None
   | String (Some e) -> String (Some (int_exn ~what:"string size" env e))
-  | Qual qi -> Named (type_name t ~scope qi)
+  | Qual qi -> Named (type_name env qi)
 
-let params t ~scope env (ps : Ast.formal_param_list) =
+let params env (ps : Ast.formal_param_list) =
   List.map
     (fun ann ->
       let p : Ast.formal_param = (Ast.unannotate ann).Ast.data in
       let ref_ = p.kind = Ref in
-      { name = p.name.data; type_ = ty t ~scope env p.type_.data; ref_ })
+      { name = p.name.data; type_ = ty env p.type_.data; ref_ })
     ps
 
-let add_def defs ~env path name def =
-  Hashtbl.replace defs
-    (String.concat "." (path @ [ name ]))
-    { env; scope = List.rev path; def }
-
-(* The state enum of the state machine body [members] (FPP: "The State
-   Enum"): an uninitialized constant, then its leaf states in lexical order,
-   represented by the smallest unsigned integer type that holds their number
-   plus one. *)
-let state_enum members =
-  let states =
-    List.map
-      (fun (q, _) -> String.map (function '.' -> '_' | c -> c) q)
-      (Check_env.leaves (Check_env.sm_names members))
-  in
-  let n = List.length states + 1 in
-  let rep : Ast.type_int =
-    if n <= 0xFF then U8
-    else if n <= 0xFFFF then U16
-    else if n <= 0xFFFF_FFFF then U32
-    else U64
-  in
-  Enum
-    {
-      rep = Int rep;
-      constants =
-        List.mapi (fun i s -> (s, i)) ("__FPRIME_UNINITIALIZED" :: states);
-    }
-
-let index_state_machine defs ~env path (d : Ast.def_state_machine) =
-  let add = add_def defs ~env path in
-  Option.iter (fun ms -> add "State" (`Typedef (state_enum ms))) d.members;
-  List.iter
-    (fun ann ->
-      match ((Ast.unannotate ann).Ast.data : Ast.state_machine_member) with
-      | Def_abs_type d -> add d.name.data `Abs
-      | Def_alias_type d -> add d.name.data (`Alias d.type_)
-      | Def_enum d -> add d.name.data (`Enum d)
-      | Def_struct d -> add d.name.data (`Struct d)
-      | Def_array d -> add d.name.data (`Array d)
-      | _ -> ())
-    (Option.value ~default:[] d.members)
-
-let index_component defs ~env path (c : Ast.def_component) =
-  let add = add_def defs ~env path in
-  List.iter
-    (fun ann ->
-      match ((Ast.unannotate ann).Ast.data : Ast.component_member) with
-      | Def_state_machine d ->
-          index_state_machine defs ~env (path @ [ d.name.data ]) d
-      | Def_abs_type d -> add d.name.data `Abs
-      | Def_alias_type d -> add d.name.data (`Alias d.type_)
-      | Def_enum d -> add d.name.data (`Enum d)
-      | Def_struct d -> add d.name.data (`Struct d)
-      | Def_array d -> add d.name.data (`Array d)
-      | _ -> ())
-    c.members
-
-(* The type definitions of [tu], by full name: those of its modules, of its
-   components and of its state machines. *)
-let index_defs root (tu : Ast.translation_unit) =
-  let defs = Hashtbl.create 256 in
-  let rec walk path members =
-    let env = module_env root path in
-    let add = add_def defs ~env path in
-    List.iter
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Def_module m -> walk (path @ [ m.name.data ]) m.members
-        | Ast.Def_component c ->
-            index_component defs ~env (path @ [ c.name.data ]) c
-        | Ast.Def_state_machine d ->
-            index_state_machine defs ~env (path @ [ d.name.data ]) d
-        | Ast.Def_abs_type d -> add d.name.data `Abs
-        | Ast.Def_alias_type d -> add d.name.data (`Alias d.type_)
-        | Ast.Def_enum d -> add d.name.data (`Enum d)
-        | Ast.Def_struct d -> add d.name.data (`Struct d)
-        | Ast.Def_array d -> add d.name.data (`Array d)
-        | _ -> ())
-      members
-  in
-  walk [] (merge_modules tu.tu_members);
-  defs
-
-let resolve_def t { env; scope; def } =
-  match def with
-  | `Typedef d -> d
-  | `Abs -> Abstract
-  | `Alias tn -> Alias (ty t ~scope env tn.data)
-  | `Enum (e : Ast.def_enum) ->
+(* The type that the definition [d] in [env] defines. *)
+let resolve_def env : type_def -> typedef = function
+  | Abstract_def -> Abstract
+  | Alias_def tn -> Alias (ty env tn.data)
+  | Enum_def e ->
       let rep =
-        match e.type_ with
-        | Some tn -> ty t ~scope env tn.data
-        | None -> Int I32
+        match e.type_ with Some tn -> ty env tn.data | None -> Int I32
       in
       let _, constants =
         List.fold_left
@@ -281,28 +167,29 @@ let resolve_def t { env; scope; def } =
           (0, []) e.constants
       in
       Enum { rep; constants = List.rev constants }
-  | `Struct (s : Ast.def_struct) ->
+  | Struct_def s ->
       Struct
         (List.map
            (fun ann ->
              let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
              {
                name = m.name.data;
-               type_ = ty t ~scope env m.type_.data;
+               type_ = ty env m.type_.data;
                size = Option.map (int_exn ~what:"member size" env) m.size;
              })
            s.members)
-  | `Array (a : Ast.def_array) ->
+  | Array_def a ->
       Array
         {
           size = int_exn ~what:"array size" env a.size;
-          elt = ty t ~scope env a.elt_type.data;
+          elt = ty env a.elt_type.data;
         }
 
 let typedef t name =
-  match Hashtbl.find_opt t.defs name with
-  | None -> None
-  | Some d -> ( try Some (resolve_def t d) with Invalid _ -> None)
+  match Topology.definition `Type t.root name with
+  | Some (env, { def = Type_def d; _ }) -> (
+      try Some (resolve_def env d) with Invalid _ -> None)
+  | Some _ | None -> None
 
 let named acc = function
   | Named n -> n :: acc
@@ -332,12 +219,9 @@ let typedefs t tys =
 let port_def t name =
   match Topology.definition `Port t.root name with
   | Some (env, { def = Port_def p; _ }) -> (
-      let scope = List.tl (scope_of name) in
       try
-        let return =
-          Option.map (fun r -> ty t ~scope env r.Ast.data) p.return
-        in
-        Some { name; params = params t ~scope env p.params; return }
+        let return = Option.map (fun r -> ty env r.Ast.data) p.return in
+        Some { name; params = params env p.params; return }
       with Invalid _ -> None)
   | Some _ | None -> None
 
@@ -388,7 +272,7 @@ let dictionary env members =
 (* An identifier of [dictionary] is known: [int_exn] fails on one that is not. *)
 let known = function Some n -> n | None -> fail_invalid "unknown identifier"
 
-let commands ~base t ~scope env dict =
+let commands ~base env dict =
   List.filter_map
     (function
       | Ast.Spec_command c, Check_comp.Opcode op ->
@@ -397,12 +281,12 @@ let commands ~base t ~scope env dict =
               name = c.name.data;
               opcode = base + known op;
               kind = c.kind;
-              params = params t ~scope env c.params;
+              params = params env c.params;
             }
       | _ -> None)
     dict
 
-let parameters ~base t ~scope env dict =
+let parameters ~base env dict =
   List.filter_map
     (function
       | Ast.Spec_param p, Check_comp.Param ids ->
@@ -410,54 +294,22 @@ let parameters ~base t ~scope env dict =
             {
               name = p.name.data;
               id = base + known ids.id;
-              type_ = ty t ~scope env p.type_.data;
+              type_ = ty env p.type_.data;
               set_opcode = base + known ids.set;
               save_opcode = base + known ids.save;
             }
       | _ -> None)
     dict
 
-(* The full name of the state machine [qi] used in the component [comp], whose
-   full name is [component], defined in [cenv]; and its definition with the
-   scope of the constants that it uses. A state machine of the component is
-   found first, then one in the scope of the component. *)
-let sm_definition ~component cenv (comp : Ast.def_component)
-    (qi : Ast.qual_ident Ast.node) =
-  let in_component name =
-    List.find_map
-      (fun ann ->
-        match ((Ast.unannotate ann).Ast.data : Ast.component_member) with
-        | Def_state_machine d when d.name.data = name -> Some d
-        | _ -> None)
-      comp.members
-  in
-  let here =
-    match qi.data with
-    | Ast.Unqualified id ->
-        Option.map
-          (fun d -> (component ^ "." ^ id.data, cenv, d))
-          (in_component id.data)
-    | Ast.Qualified _ | Ast.Absolute _ -> None
-  in
-  match here with
-  | Some r -> r
-  | None -> (
-      match find `State_machine cenv qi.data with
-      | Some (env, ({ def = State_machine_def d; _ } as s)) ->
-          (Check_tu_env.full_name s, env, d)
-      | Some _ | None ->
-          fail_invalid "%a: state machine %s not found" Ast.pp_loc qi.loc
-            (Ast.string_of_qual_ident qi.data))
-
-(* The signals of the state machine [d], whose full name is [full]. *)
-let signals t full env (d : Ast.def_state_machine) =
-  let scope = scope_of full in
+(* The signals of the state machine [d], defined in [env]. *)
+let signals env (d : Ast.def_state_machine) =
+  let env = enter_module env d.name.data in
   let signal ann =
     match ((Ast.unannotate ann).Ast.data : Ast.state_machine_member) with
     | Def_signal s ->
         let type_ =
           Option.map
-            (fun (tn : Ast.type_name Ast.node) -> ty t ~scope env tn.data)
+            (fun (tn : Ast.type_name Ast.node) -> ty env tn.data)
             s.type_
         in
         Some { name = s.name.data; type_ }
@@ -465,14 +317,22 @@ let signals t full env (d : Ast.def_state_machine) =
   in
   Option.map (List.filter_map signal) d.members
 
-(* The state machine instances of [comp], whose full name is [component],
-   defined in [cenv]. *)
-let state_machines t ~component cenv (comp : Ast.def_component) =
+(* The state machine instances of [comp], defined in [cenv], whose members
+   are in [env]. *)
+let state_machines cenv env (comp : Ast.def_component) =
   List.filter_map
     (fun ann ->
       match ((Ast.unannotate ann).Ast.data : Ast.component_member) with
       | Spec_sm_instance s ->
-          let machine, env, d = sm_definition ~component cenv comp s.machine in
+          let machine, sm_env, d =
+            match find `State_machine env s.machine.data with
+            | Some (sm_env, ({ def = State_machine_def d; _ } as sm)) ->
+                (full_name sm, sm_env, d)
+            | Some _ | None ->
+                fail_invalid "%a: state machine %s not found" Ast.pp_loc
+                  s.machine.loc
+                  (Ast.string_of_qual_ident s.machine.data)
+          in
           Some
             {
               name = s.name.data;
@@ -482,7 +342,7 @@ let state_machines t ~component cenv (comp : Ast.def_component) =
                   (int_exn ~what:"state machine priority" cenv)
                   s.priority;
               queue_full = Topology.queue_full s.queue_full;
-              signals = signals t machine env d;
+              signals = signals sm_env d;
             }
       | _ -> None)
     comp.members
@@ -493,11 +353,11 @@ let phase_name (e : Ast.expr Ast.node) =
   | Ast.Ident id -> id.data
   | _ -> fail_invalid "%a: a phase is a constant" Ast.pp_loc e.loc
 
-let events ~base t ~scope env dict =
+let events ~base env dict =
   List.filter_map
     (function
       | Ast.Spec_event e, Check_comp.Id i ->
-          let params = params t ~scope env e.params in
+          let params = params env e.params in
           Some
             {
               name = e.name.data;
@@ -508,16 +368,16 @@ let events ~base t ~scope env dict =
       | _ -> None)
     dict
 
-let channels ~base t ~scope env dict =
+let channels ~base env dict =
   List.filter_map
     (function
       | Ast.Spec_tlm_channel c, Check_comp.Id i ->
-          let type_ = ty t ~scope env c.type_.data in
+          let type_ = ty env c.type_.data in
           Some { name = c.name.data; id = base + known i; type_ }
       | _ -> None)
     dict
 
-let resolve_instance t ctx full =
+let resolve_instance ctx full =
   match Topology.instance_def ctx full with
   | Error msg -> fail_invalid "%s: %s" full msg
   | Ok
@@ -529,10 +389,10 @@ let resolve_instance t ctx full =
         comp_env = cenv;
       } ->
       let comp = Topology.resolve_component cenv comp in
-      let scope = scope_of component in
+      let env = enter_module cenv comp.name.data in
       let opt e = Option.map (int_exn ~what:"instance constant" ienv) e in
       let base = int_exn ~what:"base id" ienv i.base_id in
-      let dict = dictionary (enter_module cenv comp.name.data) comp.members in
+      let dict = dictionary env comp.members in
       let rel_file f =
         if Filename.is_relative f then
           Filename.concat (Filename.dirname i.name.loc.file) f
@@ -559,11 +419,11 @@ let resolve_instance t ctx full =
               (phase_name s.Ast.phase, s.code.data))
             i.init;
         ports = ports cenv comp;
-        commands = commands ~base t ~scope cenv dict;
-        events = events ~base t ~scope cenv dict;
-        channels = channels ~base t ~scope cenv dict;
-        params = parameters ~base t ~scope cenv dict;
-        state_machines = state_machines t ~component cenv comp;
+        commands = commands ~base env dict;
+        events = events ~base env dict;
+        channels = channels ~base env dict;
+        params = parameters ~base env dict;
+        state_machines = state_machines cenv env comp;
       }
 
 let check_numbers (cs : Topology.connection list) =
@@ -599,27 +459,16 @@ let v (tu : Ast.translation_unit) name =
           Fmt.kstr Result.error "%a: %s" Ast.pp_loc loc msg
       | [] -> (
           let expanded = Topology.expand ctx name env topo in
-          let defs = index_defs root tu in
-          let t =
-            {
-              name;
-              file = topo.name.loc.file;
-              root;
-              instances = [];
-              connections = [];
-              defs;
-            }
-          in
           try
             let names =
               Topology.instance_names expanded.members
               |> List.map fst
               |> List.sort_uniq String.compare
             in
-            let instances = List.map (resolve_instance t ctx) names in
+            let instances = List.map (resolve_instance ctx) names in
             let connections = Topology.connections expanded in
             check_numbers connections;
-            Ok { t with instances; connections }
+            Ok { name; file = topo.name.loc.file; root; instances; connections }
           with Invalid msg -> Result.error msg))
   | Some _ | None -> Fmt.kstr Result.error "%s: no such topology" name
 
