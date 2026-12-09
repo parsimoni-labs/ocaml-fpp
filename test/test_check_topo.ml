@@ -977,6 +977,37 @@ topology T {
     (cycles "instance a\n  instance b\n  instance c");
   Alcotest.(check (list string)) "undeclared" [] (cycles "instance a")
 
+(* The cycles are searched from the instances in the order the topology
+   declares them, as the other cycles of a model are, and each is reported. *)
+let test_sync_cycle_order () =
+  Alcotest.(check (list string))
+    "cycles"
+    [
+      "10:12: synchronous port cycle: p -> q -> p";
+      "10:12: synchronous port cycle: p -> r -> p";
+    ]
+    (sync_cycles
+       {|port P
+passive component C {
+  sync input port i: P
+  output port o: [2] P
+}
+instance p: C base id 0x100
+instance q: C base id 0x200
+instance r: C base id 0x300
+topology T {
+  instance p
+  instance q
+  instance r
+  connections X {
+    p.o[0] -> q.i
+    p.o[1] -> r.i
+    q.o -> p.i
+    r.o -> p.i
+  }
+}
+|})
+
 (* The connections that a pattern makes are connections of the topology, and
    can close a synchronous cycle, as those of an imported topology and those
    through the ports of a topology do. *)
@@ -1369,6 +1400,7 @@ let suite =
       Alcotest.test_case "template_instance_args" `Quick
         test_template_instance_args;
       Alcotest.test_case "sync_cycles" `Quick test_sync_cycles;
+      Alcotest.test_case "sync_cycle_order" `Quick test_sync_cycle_order;
       Alcotest.test_case "sync_cycle_connections" `Quick
         test_sync_cycle_connections;
       Alcotest.test_case "float_sizes" `Quick test_float_sizes;

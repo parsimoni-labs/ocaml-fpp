@@ -41,6 +41,14 @@ let test_three_constant_cycle () =
     constant c = a
   |}
 
+(* A definition that two cycles return to is reported once, at itself, as
+   fpp-check reports the first cycle. *)
+let test_two_cycles_one_definition () =
+  Alcotest.(check (list string))
+    "errors"
+    [ "1:1: definition 'a' is part of a dependency cycle" ]
+    (error_lines "constant a = b + c\nconstant b = a\nconstant c = a")
+
 let test_self_referencing_constant () =
   expect_error ~substr:"cycle" {|
     constant a = a
@@ -289,6 +297,8 @@ let suite =
         test_module_qualified_constant;
       Alcotest.test_case "two_constant_cycle" `Quick test_two_constant_cycle;
       Alcotest.test_case "three_constant_cycle" `Quick test_three_constant_cycle;
+      Alcotest.test_case "two_cycles_one_definition" `Quick
+        test_two_cycles_one_definition;
       Alcotest.test_case "undefined_type" `Quick test_undefined_type;
       Alcotest.test_case "undefined_sm_type" `Quick test_undefined_sm_type;
       Alcotest.test_case "symbol_kinds" `Quick test_symbol_kinds;
