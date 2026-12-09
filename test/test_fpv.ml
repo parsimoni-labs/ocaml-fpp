@@ -14,16 +14,10 @@ let component =
   instance c: C base id 0x300
 |}
 
-(* The JSON [Fpv] renders for the only topology of [component ^ s], with its
+(* The JSON [Fpv] renders for the topologies of [component ^ s], with its
    whitespace removed: no name in these models holds a space. *)
 let render s =
-  let tu = parse (component ^ s) in
-  let topo =
-    match Fpp.topologies tu with
-    | [ t ] -> t
-    | ts -> Alcotest.failf "expected one topology, got %d" (List.length ts)
-  in
-  let json = Fmt.str "%a" (Fpp.Fpv.pp_topology tu) topo in
+  let json = render Fpp.Fpv.pp_topology Fpp.topologies (component ^ s) in
   String.concat "" (String.split_on_char ' ' json)
   |> String.split_on_char '\n' |> String.concat ""
 

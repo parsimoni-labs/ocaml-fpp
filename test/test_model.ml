@@ -8,18 +8,13 @@
 
 open Fpp
 
-let parse ?(filename = "<string>") s =
-  match parse_string ~filename s with
-  | tu -> tu
-  | exception Parse_error e -> Alcotest.failf "parse error: %a" pp_error e
-
 let model ?filename src name =
-  match Model.v (parse ?filename src) name with
+  match Model.v (Test_helpers.parse ?filename src) name with
   | Ok m -> m
   | Error e -> Alcotest.failf "%s: %s" name e
 
 let error src name =
-  match Model.v (parse src) name with
+  match Model.v (Test_helpers.parse src) name with
   | Ok _ -> Alcotest.failf "%s resolves" name
   | Error e -> e
 
@@ -30,11 +25,10 @@ let instance m name =
 
 let ids = Alcotest.(list (pair string int))
 let ty = Alcotest.testable Model.pp_ty ( = )
-let contains ~substr s = Test_helpers.msg_contains ~substr s
 
 let check_error ~substr src name =
   let e = error src name in
-  if not (contains ~substr e) then
+  if not (Test_helpers.msg_contains ~substr e) then
     Alcotest.failf "expected an error with %S, got %S" substr e
 
 (* {1 Identifiers} *)

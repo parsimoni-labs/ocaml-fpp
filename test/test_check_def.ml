@@ -78,7 +78,7 @@ let test_locate_included () =
     with_files
       [ ("m.fpp", "include \"l.fppi\"\nconstant c = 0\n"); ("l.fppi", locate) ]
       (fun path ->
-        let tu = Fpp.parse_file ~includes:true (path "m.fpp") in
+        let tu = parse_file ~includes:true (path "m.fpp") in
         Alcotest.(check (list string))
           name (want path)
           (List.map
