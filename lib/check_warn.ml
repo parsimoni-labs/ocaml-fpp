@@ -48,64 +48,6 @@ let build_state_graph names =
       (SMap.add q next graph, SMap.add q st.data.name.loc locs))
     (SMap.empty, SMap.empty) (leaves names)
 
-(* The strongly connected component of [root]: the nodes of [stack] down to
-   [root], which are popped. *)
-let pop_scc stack on_stack root =
-  let scc = ref SSet.empty in
-  let continue = ref true in
-  while !continue do
-    match !stack with
-    | w :: rest ->
-        stack := rest;
-        Hashtbl.remove on_stack w;
-        scc := SSet.add w !scc;
-        if w = root then continue := false
-    | [] -> continue := false
-  done;
-  !scc
-
-let update_lowlink lowlinks v w =
-  let lw = Hashtbl.find lowlinks w in
-  let lv = Hashtbl.find lowlinks v in
-  if lw < lv then Hashtbl.replace lowlinks v lw
-
-let process_successor indices lowlinks on_stack strongconnect v w =
-  if not (Hashtbl.mem indices w) then (
-    strongconnect w;
-    update_lowlink lowlinks v w)
-  else if Hashtbl.mem on_stack w then
-    let iw = Hashtbl.find indices w in
-    let lv = Hashtbl.find lowlinks v in
-    if iw < lv then Hashtbl.replace lowlinks v iw
-
-(* The strongly connected components of [graph], by Tarjan's algorithm. *)
-let tarjan_scc graph =
-  let index = ref 0 in
-  let stack = ref [] in
-  let on_stack = Hashtbl.create 16 in
-  let indices = Hashtbl.create 16 in
-  let lowlinks = Hashtbl.create 16 in
-  let sccs = ref [] in
-  let rec strongconnect v =
-    Hashtbl.replace indices v !index;
-    Hashtbl.replace lowlinks v !index;
-    incr index;
-    stack := v :: !stack;
-    Hashtbl.replace on_stack v true;
-    let succs =
-      match SMap.find_opt v graph with Some s -> s | None -> SSet.empty
-    in
-    SSet.iter
-      (process_successor indices lowlinks on_stack strongconnect v)
-      succs;
-    if Hashtbl.find lowlinks v = Hashtbl.find indices v then
-      sccs := pop_scc stack on_stack v :: !sccs
-  in
-  SMap.iter
-    (fun v _ -> if not (Hashtbl.mem indices v) then strongconnect v)
-    graph;
-  !sccs
-
 let reverse_graph graph =
   SMap.fold
     (fun src succs acc ->
@@ -155,20 +97,20 @@ let liveness ~sm env =
         graph SSet.empty
     in
     let can_terminate = backward_reachable (reverse_graph graph) terminals in
-    let sccs = tarjan_scc graph in
-    List.concat_map
-      (fun scc ->
-        if SSet.cardinal scc < 2 then []
-        else if SSet.exists (fun s -> Hashtbl.mem can_terminate s) scc then []
-        else
-          let states = SSet.elements scc in
-          let repr = List.hd states in
-          [
-            warning ~scope:sm (SMap.find repr locs)
-              (Fmt.str "states {%s} form a cycle with no exit"
-                 (String.concat ", " (List.map (fun s -> "'" ^ s ^ "'") states)));
-          ])
-      sccs
+    let succs v = SSet.elements (SMap.find v graph) in
+    let roots = List.map fst (SMap.bindings graph) in
+    List.filter_map
+      (fun component ->
+        match List.sort String.compare component with
+        | _ :: _ :: _ as states
+          when not (List.exists (Hashtbl.mem can_terminate) states) ->
+            Some
+              (warningf ~scope:sm
+                 (SMap.find (List.hd states) locs)
+                 "states {%s} form a cycle with no exit"
+                 (String.concat ", " (List.map (Fmt.str "'%s'") states)))
+        | _ -> None)
+      (cycles ~succs roots).components
 
 (* The names of each namespace that are referenced. *)
 type used = {
