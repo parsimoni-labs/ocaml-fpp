@@ -928,41 +928,27 @@ let check_unconnected_ports ~scope (x : Topology.t) =
     (fun (port, loc) -> warningf ~scope loc "port '%s' is not connected" port)
     (unconnected_ports x)
 
-(* The edges of the synchronous inputs that the connections of [members] go
-   to, between the instances [topo_instances]: a connection to another
-   instance is an error. *)
-let build_sync_graph (x : Topology.t) topo_instances members =
+(* The edges of the synchronous inputs that the connections of [x], direct or
+   from a pattern, go to, between the instances [topo_instances]: a connection
+   to another instance is an error. *)
+let build_sync_graph (x : Topology.t) topo_instances =
   let adj = Hashtbl.create 16 in
   let add_edge from_inst to_inst =
     let prev = Option.value ~default:[] (Hashtbl.find_opt adj from_inst) in
     if not (List.mem to_inst prev) then
       Hashtbl.replace adj from_inst (to_inst :: prev)
   in
+  let member i = Hashtbl.mem topo_instances i in
   List.iter
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Connection_graph (Direct d) ->
-          List.iter
-            (fun conn_ann ->
-              let conn : Ast.connection = (Ast.unannotate conn_ann).Ast.data in
-              let from_pid = conn.from_port.data in
-              let to_pid = conn.to_port.data in
-              let from_inst =
-                Ast.string_of_qual_ident from_pid.component.data
-              in
-              let to_inst = Ast.string_of_qual_ident to_pid.component.data in
-              let to_port_name = to_pid.port.data in
-              let member i = Hashtbl.mem topo_instances i in
-              match resolve_instance_comp x to_inst with
-              | Some comp when member from_inst && member to_inst -> (
-                  match component_port comp to_port_name with
-                  | Some g when g.kind = Sync_input ->
-                      add_edge from_inst to_inst
-                  | _ -> ())
-              | _ -> ())
-            d.graph_connections
+    (fun (c : Topology.connection) ->
+      match resolve_instance_comp x c.to_.instance with
+      | Some comp when member c.from.instance && member c.to_.instance -> (
+          match component_port comp c.to_.port with
+          | Some g when g.kind = Sync_input ->
+              add_edge c.from.instance c.to_.instance
+          | _ -> ())
       | _ -> ())
-    members;
+    (Topology.connections x);
   adj
 
 let detect_cycles adj topo_instances =
@@ -999,8 +985,8 @@ let detect_cycles adj topo_instances =
     topo_instances;
   !cycles
 
-let check_sync_cycles ~scope (x : Topology.t) topo_instances members =
-  let adj = build_sync_graph x topo_instances members in
+let check_sync_cycles ~scope (x : Topology.t) topo_instances =
+  let adj = build_sync_graph x topo_instances in
   let cycles = detect_cycles adj topo_instances in
   List.map
     (fun cycle ->
@@ -1161,7 +1147,8 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
   in
   let sync =
     Check_env.run_analysis sync_cycle (fun () ->
-        whole (check_sync_cycles ~scope))
+        whole (fun x topo_instances _ ->
+            check_sync_cycles ~scope x topo_instances))
   in
   core @ unc @ sync
 
