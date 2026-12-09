@@ -1108,33 +1108,31 @@ and converts_def ~visited env t = function
       | Any -> true)
   | Abstract_def -> true
 
-let check_default ~scope env def (e : Ast.expr Ast.node) =
-  let t = value_type (fst (eval_typed ~scope env e)) in
-  if converts_def ~visited:[] env t def then []
-  else
-    let what =
-      match def with
-      | Array_def a -> "array " ^ a.name.data
-      | Struct_def s -> "struct " ^ s.name.data
-      | Enum_def e -> "enum " ^ e.name.data
-      | Abstract_def | Alias_def _ -> "its type"
-    in
-    [
-      error ~scope e.loc
-        (Fmt.str "cannot convert %a to %s" pp_value_type t what);
-    ]
+(* The type [tn] of [env] as fpp-check names it: an array, an enum or a struct
+   by its kind and its name, another defined type by its name, and a primitive
+   type by its keyword. *)
+let pp_type env ppf (tn : Ast.type_name) =
+  match tn with
+  | Qual qi -> (
+      match find `Type env qi.data with
+      | Some (_, ({ def = Type_def def; _ } as s)) -> (
+          let name = unqualified_name s in
+          match def with
+          | Array_def _ -> Fmt.pf ppf "array %s" name
+          | Enum_def _ -> Fmt.pf ppf "enum %s" name
+          | Struct_def _ -> Fmt.pf ppf "struct %s" name
+          | Abstract_def | Alias_def _ -> Fmt.string ppf name)
+      | _ -> pp_type_name ppf tn)
+  | Bool | Int _ | Float _ | String _ -> pp_type_name ppf tn
 
-let check_converts ~scope env (e : Ast.expr Ast.node)
-    (tn : Ast.type_name Ast.node) =
-  let v, diags = eval_typed ~scope env e in
-  let t = value_type v in
-  if converts ~visited:[] env t tn.data then diags
+let check_converts ~scope env (e : Ast.expr Ast.node) (tn : Ast.type_name) =
+  let t = value_type (fst (eval_typed ~scope env e)) in
+  if converts ~visited:[] env t tn then []
   else
-    diags
-    @ [
-        errorf ~scope e.loc "cannot convert %a to %a" pp_value_type t
-          pp_type_name tn.data;
-      ]
+    [
+      errorf ~scope e.loc "cannot convert %a to %a" pp_value_type t
+        (pp_type env) tn;
+    ]
 
 let displayable env tn = displayable ~visited:[] env tn
 

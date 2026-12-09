@@ -377,7 +377,7 @@ let check_limits ~scope tu_env (t : Ast.spec_tlm_channel) =
   @ List.concat_map
       (fun (_, e) ->
         match check_numeric_expr ~scope tu_env e "telemetry limit" with
-        | [] -> check_converts ~scope tu_env e t.type_
+        | [] -> check_converts ~scope tu_env e t.type_.data
         | diags -> diags)
       (t.low @ t.high)
 
@@ -388,7 +388,9 @@ let check_member ~scope ~loc tu_env (comp : Ast.def_component)
   | Ast.Spec_event ev -> check_event_spec ~scope ~loc tu_env ev
   | Ast.Spec_param p -> (
       (match p.default with
-        | Some e -> check_converts ~scope tu_env e p.type_
+        | Some e ->
+            check_expr ~scope tu_env e
+            @ check_converts ~scope tu_env e p.type_.data
         | None -> [])
       @ (match p.id with
         | Some e -> check_nonneg_id ~scope tu_env e "parameter ID"

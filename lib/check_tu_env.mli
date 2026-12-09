@@ -359,23 +359,15 @@ val check_array_expr :
 (** [check_array_expr ~scope env e] is the diagnostics of the evaluation of [e]
     in [env], or an error alone if [e] is the empty array expression. *)
 
-val check_default :
-  scope:Check_env.scope ->
-  tu_env ->
-  type_def ->
-  Ast.expr Ast.node ->
-  Check_env.diagnostic list
-(** [check_default ~scope env def e] checks that the value of [e] converts to
-    the type that [def] defines in [env], as its default. *)
-
 val check_converts :
   scope:Check_env.scope ->
   tu_env ->
   Ast.expr Ast.node ->
-  Ast.type_name Ast.node ->
+  Ast.type_name ->
   Check_env.diagnostic list
-(** [check_converts ~scope env e tn] checks the expression [e], as {!check_expr}
-    does, and that its value converts to the type [tn] in [env]. *)
+(** [check_converts ~scope env e tn] is the error that the value of [e] does not
+    convert to the type [tn] of [env], if it does not, with the type named as
+    fpp-check names it. The errors of the evaluation of [e] are not in it. *)
 
 val displayable : tu_env -> Ast.type_name -> bool
 (** [displayable env tn] is [true] iff the type [tn] of [env] is displayable: no

@@ -243,7 +243,7 @@ let test_array_common_type () =
 
 let test_string_concat () =
   expect_no_errors {| constant s = "abc" + "cdef" + "g" |};
-  expect_error ~substr:"must be an array expression, got string"
+  expect_error ~substr:"cannot convert string to array A"
     {|
     constant s = "a" + "b"
     array A = [3] U32 default s
@@ -369,7 +369,7 @@ let test_array_promotion () =
     constant c = [ 1, [ 2, 3, 5 ] ]
     constant e = c[0][3]
   |};
-  expect_error ~substr:"default has 2 elements but declared size is 1"
+  expect_error ~substr:"cannot convert [2] Integer to array A"
     {|
     constant c = [ 1, [ 2, 3, 5 ] ]
     array A = [c[0][2]] U8 default [ 1, 2 ]
@@ -383,7 +383,7 @@ let test_enum_conversion () =
     (enums ^ "array A = [2] E default [ F.X, E.A ]");
   expect_error ~substr:"cannot convert { x: Integer } to struct S"
     (enums ^ "struct S { x: E } default { x = 1 }");
-  expect_error ~substr:"cannot convert enum F to E"
+  expect_error ~substr:"cannot convert enum F to enum E"
     (enums ^ "passive component C { param P: E default F.X }");
   expect_error ~substr:"cannot convert [1] Integer to array B"
     (enums ^ "type T = E\narray B = [1] T default [ 1 ]");
