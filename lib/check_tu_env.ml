@@ -706,27 +706,23 @@ let eval_visiting = Hashtbl.create 16
 
 (* Spec: in the body of an enum, the name of one of its constants refers to
    it. *)
-let rec in_enum (e : Ast.def_enum) (x : Ast.expr Ast.node) =
-  let sub = in_enum e in
-  let data : Ast.expr =
-    match x.data with
-    | Ident id when enum_has_constant e id.data ->
-        Dot ({ x with data = Ident { e.name with loc = id.loc } }, id)
-    | (Ident _ | Absolute_ident _ | Literal _ | Sizeof _) as d -> d
-    | Paren i -> Paren (sub i)
-    | Unop (op, i) -> Unop (op, sub i)
-    | Binop (l, op, r) -> Binop (sub l, op, sub r)
-    | Array es -> Array (List.map sub es)
-    | Struct ms ->
-        Struct
-          (List.map
-             (fun (m : Ast.struct_member Ast.node) ->
-               { m with data = { m.data with value = sub m.data.value } })
-             ms)
-    | Subscript (a, i) -> Subscript (sub a, sub i)
-    | Dot (i, f) -> Dot (sub i, f)
+let in_enum (e : Ast.def_enum) (x : Ast.expr Ast.node) =
+  let m =
+    {
+      Ast.default_mapper with
+      expr =
+        (fun m x ->
+          match x.data with
+          | Ident id when enum_has_constant e id.data ->
+              {
+                x with
+                data =
+                  Dot ({ x with data = Ident { e.name with loc = id.loc } }, id);
+              }
+          | _ -> Ast.default_mapper.expr m x);
+    }
   in
-  { x with data }
+  m.expr m x
 
 (* [n << s] or [n >> s]: integer or enum operands and an amount in [0, 255].
    A result past the range of [int] is unknown. *)
