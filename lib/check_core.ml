@@ -2,6 +2,15 @@ open Check_env
 
 type name_kind = Action | Guard | Signal | State | Choice
 
+let name_kinds = [ Action; Guard; Signal; State; Choice ]
+
+let string_of_name_kind = function
+  | Action -> "action"
+  | Guard -> "guard"
+  | Signal -> "signal"
+  | State -> "state"
+  | Choice -> "choice"
+
 (* Spec: states and choices reside in the state name group, and each other
    kind of definition in its own. *)
 let name_group = function Choice -> State | k -> k
@@ -95,45 +104,47 @@ let verify_target ~sm env ~scope (qi : Ast.qual_ident Ast.node) =
   | Error id ->
       [ errorf ~scope:sm id.loc "undefined state or choice '%s'" id.data ]
 
+(* Whether [name], used inside [scope], is a [kind] of [env]. *)
+let defines env ~scope name = function
+  | Action -> SMap.mem name env.actions
+  | Guard -> SMap.mem name env.guards
+  | Signal -> SMap.mem name env.signals
+  | (State | Choice) as kind -> (
+      match (kind, resolve_name env.names ~scope name) with
+      | State, Some (_, State _) | Choice, Some (_, Choice _) -> true
+      | _ -> false)
+
 (* The hint for an undefined [name] of kind [expected]: the other kind that
    [name] has in [env], inside [scope], when there is exactly one. *)
 let hint_kind env ~scope name ~expected =
-  let node = resolve_name env.names ~scope name in
-  let kinds =
-    [
-      ("action", SMap.mem name env.actions);
-      ("guard", SMap.mem name env.guards);
-      ("signal", SMap.mem name env.signals);
-      ("state", match node with Some (_, State _) -> true | _ -> false);
-      ("choice", match node with Some (_, Choice _) -> true | _ -> false);
-    ]
-  in
-  let candidates =
-    List.filter_map
-      (fun (kind, defined) ->
-        if defined && kind <> expected then Some kind else None)
-      kinds
-  in
-  match candidates with
+  match
+    List.filter
+      (fun kind -> kind <> expected && defines env ~scope name kind)
+      name_kinds
+  with
   | [ kind ] ->
+      let kind = string_of_name_kind kind in
       Fmt.str " (%s %s '%s' exists)" (Check_tu_env.article kind) kind name
   | _ -> ""
 
-(* The error of the use of [id] as a [kind], whose definitions are [defined],
-   if it is not one. *)
-let verify_name ~sm env ~scope kind defined (id : Ast.ident Ast.node) =
-  if SMap.mem id.data defined then []
+(* The error of the use of [id] as a [kind] inside [scope], if it is not
+   one. *)
+let verify_name ~sm env ~scope kind (id : Ast.ident Ast.node) =
+  if defines env ~scope id.data kind then []
   else
     let hint = hint_kind env ~scope id.data ~expected:kind in
-    [ errorf ~scope:sm id.loc "undefined %s '%s'%s" kind id.data hint ]
+    [
+      errorf ~scope:sm id.loc "undefined %s '%s'%s" (string_of_name_kind kind)
+        id.data hint;
+    ]
 
 let undef_refs ~sm env =
   List.concat_map
     (fun (scope, use) ->
       match use with
-      | Check_env.Action a -> verify_name ~sm env ~scope "action" env.actions a
-      | Guard g -> verify_name ~sm env ~scope "guard" env.guards g
-      | Signal s -> verify_name ~sm env ~scope "signal" env.signals s
+      | Check_env.Action a -> verify_name ~sm env ~scope Action a
+      | Guard g -> verify_name ~sm env ~scope Guard g
+      | Signal s -> verify_name ~sm env ~scope Signal s
       | Target qi -> verify_target ~sm env ~scope qi)
     (uses env.names)
 
