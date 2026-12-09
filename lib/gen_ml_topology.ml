@@ -968,25 +968,34 @@ let full_names (t : Topology.t) conns =
 (* The instances of the topology [t], whose connections are [conns], with the
    OCaml types [type_env] and the OCaml name [parts] of the full name of each
    instance, if it generates code: those whose component is not [Runtime], in
-   dependency order, with its construction connections by graph. *)
+   dependency order, with its construction connections by graph; and the
+   instances of [t] that are not defined, or whose component is not. *)
 let instances ~ctx ~type_env ~parts ((t : Topology.t), conns) =
-  let instances =
-    List.filter_map
+  let instances, undefined =
+    List.partition_map
       (fun (full, (ci : Ast.spec_comp_instance)) ->
         match Topology.instance_def ctx full with
         | Ok def ->
-            Some (instance ~type_env ~parts ~overrides:ci.params full def)
-        | Error _ -> None)
+            Left (instance ~type_env ~parts ~overrides:ci.params full def)
+        | Error e ->
+            Right
+              {
+                Check.severity = `Error;
+                loc = ci.instance.loc;
+                scope = [];
+                msg = Fmt.str "instance '%s': %s" full e;
+              })
       (Topology.instance_names t.members)
   in
   let construction = construction_groups conns in
   let connections = List.concat_map snd construction in
   let instances = List.map (connect instances connections) instances in
-  match
-    topo_sort_instances (List.filter (fun i -> not i.runtime) instances)
-  with
-  | [] -> None
-  | non_rt -> Some (t, non_rt, construction)
+  ( (match
+       topo_sort_instances (List.filter (fun i -> not i.runtime) instances)
+     with
+    | [] -> None
+    | non_rt -> Some (t, non_rt, construction)),
+    undefined )
 
 (* The root module of the OCaml path [p]. *)
 let root p =
@@ -1118,7 +1127,13 @@ let v tu defs =
       (first_of ~key:Fun.id
          (List.concat_map (fun (t, conns) -> full_names t conns) expanded))
   in
-  let built = List.filter_map (instances ~ctx ~type_env ~parts) expanded in
+  let built, undefined =
+    List.split (List.map (instances ~ctx ~type_env ~parts) expanded)
+  in
+  let built = List.filter_map Fun.id built in
+  let undefined =
+    first_of ~key:(fun (d : Check.diagnostic) -> d.msg) (List.concat undefined)
+  in
   let bound =
     first_of
       ~key:(fun b -> (b.inst.full, b.id.data))
@@ -1129,7 +1144,9 @@ let v tu defs =
   let plans = List.map fst topologies in
   let instances = List.concat_map (fun (_, non_rt, _) -> non_rt) built in
   match
-    clashes_of ~names instances bound plans @ List.concat_map snd topologies
+    undefined
+    @ clashes_of ~names instances bound plans
+    @ List.concat_map snd topologies
   with
   | _ :: _ as errors -> Error errors
   | [] ->

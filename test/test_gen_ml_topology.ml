@@ -438,6 +438,27 @@ let test_hidden_modules () =
        (fun (d : Fpp.Check.diagnostic) -> d.msg)
        (match generated tu with Ok _ -> [] | Error ds -> ds))
 
+(* An instance of a topology whose component is not defined is an error. *)
+let test_undefined_instances () =
+  let tu =
+    parse
+      {|
+    port P
+    passive component A { async input port connect: P }
+    instance a: A base id 0x100
+    instance b: Missing base id 0x200
+    topology T {
+      instance a
+      instance b
+    } |}
+  in
+  Alcotest.(check (list string))
+    "undefined"
+    [ "instance 'b': component Missing not found" ]
+    (List.map
+       (fun (d : Fpp.Check.diagnostic) -> d.msg)
+       (match generated tu with Ok _ -> [] | Error ds -> ds))
+
 (* A pattern connects special ports, which are ports like the others: the
    instance that a time get port reaches is an argument of its functor and its
    constructor. *)
@@ -1426,6 +1447,7 @@ let suite =
       Alcotest.test_case "qualified_instances" `Quick test_qualified_instances;
       Alcotest.test_case "instance_clashes" `Quick test_instance_clashes;
       Alcotest.test_case "hidden_modules" `Quick test_hidden_modules;
+      Alcotest.test_case "undefined_instances" `Quick test_undefined_instances;
       Alcotest.test_case "pattern_connections" `Quick test_pattern_connections;
       Alcotest.test_case "passive_in_annotated" `Quick test_passive_in_annotated;
       (* Topology: bound leaf instances *)
