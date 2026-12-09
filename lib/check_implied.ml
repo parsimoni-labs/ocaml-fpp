@@ -72,11 +72,9 @@ let member ~scope:_ _ (n : Ast.module_member Ast.node) =
   List.concat_map operand (Ast.operands n.data) @ special_ports n.data
 
 let check ~scope env (loc, use) =
-  match
-    symbol (use_group use.kind) env (Ast.qual_ident_of_path loc use.name)
-  with
-  | Some s when kind s = use.kind -> []
-  | _ ->
+  match full_name_of use.kind env (Ast.qual_ident_of_path loc use.name) with
+  | Some _ -> []
+  | None ->
       [
         errorf ~scope loc "undefined %s '%s', which %s requires"
           (string_of_symbol_kind use.kind)

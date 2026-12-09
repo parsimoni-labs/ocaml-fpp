@@ -32,13 +32,8 @@ let qual_ident_of_name loc full =
 
 let definition g root full = named g root (String.split_on_char '.' full)
 
-let full_name env want (qi : Ast.qual_ident Ast.node) =
-  match symbol (use_group want) env qi.data with
-  | Some s when kind s = want -> Some (full_name s)
-  | _ -> None
-
 let qualify env kind (qi : Ast.qual_ident Ast.node) =
-  match full_name env kind qi with
+  match full_name_of kind env qi.data with
   | Some full -> { qi with data = qual_ident_of_name qi.loc full }
   | None -> qi
 
