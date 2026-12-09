@@ -691,8 +691,8 @@ let def_struct m (d : def_struct) =
   let members =
     map_members m
       (fun (s : struct_type_member) : struct_type_member ->
-        let type_ = ty m s.type_ in
         let size = exo m s.size in
+        let type_ = ty m s.type_ in
         { name = leaf m s.name; type_; size; format = str m s.format })
       d.members
   in
