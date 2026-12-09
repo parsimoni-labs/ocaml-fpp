@@ -44,6 +44,20 @@ A type that the enclosing module defines is in scope, as in ofpp check.
   $ ofpp to-ml scoped.fpp | grep -c 'A.a t.ctx'
   1
 
+A state machine of a component is generated with those of the modules.
+
+  $ cat > component.fpp <<EOF
+  > module M {
+  >   state machine A { initial enter X; state X }
+  > }
+  > passive component C {
+  >   state machine S { initial enter Y; state Y }
+  > }
+  > EOF
+  $ ofpp to-ml component.fpp | grep '^module [A-Z]* = struct'
+  module A = struct
+  module S = struct
+
 Only the selected state machine is checked.
 
   $ cat typed.fpp > both.fpp
