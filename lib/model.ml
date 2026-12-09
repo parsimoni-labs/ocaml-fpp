@@ -233,35 +233,30 @@ let constant t name =
 (* The ports of [comp], defined in [env], each as the general port it stands
    for. *)
 let ports env (comp : Ast.def_component) =
-  List.filter_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_port_instance p ->
-          let (g : Ast.port_instance_general), special =
-            match p with
-            | General g -> (g, None)
-            | Special s -> (Check_env.general_of_special s, Some s.kind)
-          in
-          let size =
-            match port_size env g with
-            | Some n -> n
-            | None ->
-                fail_invalid "%a: port size is not an integer constant"
-                  Ast.pp_loc g.name.loc
-          in
-          let port_type (qi : Ast.qual_ident Ast.node) =
-            Ast.string_of_qual_ident qi.data
-          in
-          Some
-            {
-              name = g.name.data;
-              kind = g.kind;
-              special;
-              port_type = Option.map port_type g.port;
-              size;
-            }
-      | _ -> None)
-    comp.members
+  List.map
+    (fun (p : Ast.spec_port_instance) ->
+      let g = Topology.general p in
+      let special =
+        match p with Special s -> Some s.kind | General _ -> None
+      in
+      let size =
+        match port_size env g with
+        | Some n -> n
+        | None ->
+            fail_invalid "%a: port size is not an integer constant" Ast.pp_loc
+              g.name.loc
+      in
+      let port_type (qi : Ast.qual_ident Ast.node) =
+        Ast.string_of_qual_ident qi.data
+      in
+      {
+        name = g.name.data;
+        kind = g.kind;
+        special;
+        port_type = Option.map port_type g.port;
+        size;
+      })
+    (Topology.ports comp)
 
 (* The dictionary specifiers of [members], with their identifiers. *)
 let dictionary env members =

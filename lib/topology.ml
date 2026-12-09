@@ -798,7 +798,6 @@ let compare_items a b =
   | 0 -> endpoint a.to_ (snd a.src) b.to_ (snd b.src)
   | c -> c
 
-(* The size of the port [port] of the instance [inst], if it is known. *)
 let instance_port_size t (inst, port) =
   Option.bind (SMap.find_opt inst t.components) (fun comp ->
       port_size t.env comp port)

@@ -91,8 +91,15 @@ val resolve_component :
 (** [resolve_component env comp] is [comp], defined in the scope [env], with its
     interface imports replaced by their ports, and full names for port types. *)
 
+val ports : Ast.def_component -> Ast.spec_port_instance list
+(** [ports comp] is the port instances of [comp], in its order. *)
+
 val port : Ast.def_component -> string -> Ast.spec_port_instance Ast.node option
 (** [port comp name] is the port instance [name] of [comp], at its specifier. *)
+
+val special_port : Ast.def_component -> Ast.special_port_kind -> string option
+(** [special_port comp kind] is the name of the special port of kind [kind] of
+    [comp], if it has one. *)
 
 val general : Ast.spec_port_instance -> Ast.port_instance_general
 (** [general p] is [p] as the general port it stands for, as
@@ -102,6 +109,11 @@ val port_size : Check_tu_env.tu_env -> Ast.def_component -> string -> int option
 (** [port_size env comp name] is the number of ports of the port [name] of
     [comp], defined in [env], as {!Check_tu_env.port_size}; a special port is
     one. It is [None] when there is no such port or its size is not known. *)
+
+val instance_port_size : t -> string * string -> int option
+(** [instance_port_size t (i, p)] is {!port_size} of the port [p] of the
+    instance [i] of [t], by full name, with the component of
+    {!field-components}. *)
 
 val expand_all : Ast.translation_unit -> t list
 (** [expand_all tu] expands all the topologies of [tu]. *)
