@@ -396,6 +396,11 @@ let find g env qi =
 
 let symbol g env qi = Option.map snd (find g env qi)
 
+let full_name_of want env qi =
+  match symbol (use_group want) env qi with
+  | Some s when kind s = want -> Some (full_name s)
+  | Some _ | None -> None
+
 let article word =
   match word.[0] with 'a' | 'e' | 'i' | 'o' | 'u' -> "an" | _ -> "a"
 

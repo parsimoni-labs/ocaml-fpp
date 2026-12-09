@@ -559,6 +559,11 @@ let rec qual_ident_of_expr e =
         (qual_ident_of_expr inner)
   | _ -> None
 
+let rec expr_of_qual_ident = function
+  | Unqualified id -> Ident id
+  | Absolute id -> Absolute_ident id
+  | Qualified (q, id) -> Dot ({ q with data = expr_of_qual_ident q.data }, id)
+
 let int_literal e =
   match e.data with Literal (Int s) -> int_of_string_opt s | _ -> None
 

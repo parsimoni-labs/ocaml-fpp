@@ -195,6 +195,10 @@ val find : group -> tu_env -> Ast.qual_ident -> (tu_env * symbol) option
 val symbol : group -> tu_env -> Ast.qual_ident -> symbol option
 (** [symbol g env qi] is the symbol of [find g env qi]. *)
 
+val full_name_of : symbol_kind -> tu_env -> Ast.qual_ident -> string option
+(** [full_name_of kind env qi] is the full name of the definition that the use
+    [qi] of kind [kind] names in [env], if it names one of that kind. *)
+
 val type_definition : tu_env -> Ast.qual_ident -> (tu_env * type_def) option
 (** [type_definition env qi] is the type definition of [find `Type env qi], if
     it is one. *)

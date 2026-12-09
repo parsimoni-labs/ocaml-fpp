@@ -40,9 +40,7 @@ let expr_uses e = List.concat_map use (Ast.expr_uses e)
 (* The definition that [qi] names in [env], in the name group of [want], by
    its full name. *)
 let dep env (want, qi) =
-  match symbol (use_group want) env qi with
-  | Some s when kind s = want -> Some (want, full_name s)
-  | _ -> None
+  Option.map (fun name -> (want, name)) (full_name_of want env qi)
 
 (* The definitions of [module_member] [n], each keyed by its name group and its
    qualified name, with its location and the definitions that its uses resolve

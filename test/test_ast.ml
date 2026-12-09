@@ -25,6 +25,21 @@ let test_qual_ident_of_path () =
   Alcotest.(check string) "name" "Fw.Cmd" (Ast.string_of_qual_ident qi);
   Alcotest.(check bool) "absolute" true (Ast.is_absolute qi)
 
+(* An expression that spells a name gives the name back. *)
+let test_expr_of_qual_ident () =
+  let name qi =
+    Option.map Ast.string_of_qual_ident
+      (Ast.qual_ident_of_expr
+         (Ast.node Ast.dummy_loc (Ast.expr_of_qual_ident qi)))
+  in
+  let loc = Ast.dummy_loc in
+  Alcotest.(check (option string))
+    "absolute" (Some "Fw.Cmd")
+    (name (Ast.qual_ident_of_path loc [ "Fw"; "Cmd" ]));
+  Alcotest.(check (option string))
+    "relative" (Some "A.b")
+    (name (Ast.qual_ident_of_list [ Ast.node loc "A"; Ast.node loc "b" ]))
+
 let test_in_modules () =
   let tu =
     Fpp.parse_string
@@ -50,5 +65,6 @@ let suite =
       Alcotest.test_case "string_of_qual_ident" `Quick test_qual_ident_to_string;
       Alcotest.test_case "qual_ident_roundtrip" `Quick test_qual_ident_roundtrip;
       Alcotest.test_case "qual_ident_of_path" `Quick test_qual_ident_of_path;
+      Alcotest.test_case "expr_of_qual_ident" `Quick test_expr_of_qual_ident;
       Alcotest.test_case "in_modules" `Quick test_in_modules;
     ] )

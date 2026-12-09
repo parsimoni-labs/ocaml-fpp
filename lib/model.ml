@@ -122,9 +122,9 @@ let int_exn ~what env (e : Ast.expr Ast.node) =
 
 (* The full name of the type [qi] used in [env]. *)
 let type_name env (qi : Ast.qual_ident Ast.node) =
-  match symbol `Type env qi.data with
-  | Some ({ def = Type_def _; _ } as s) -> full_name s
-  | Some _ | None ->
+  match full_name_of Type env qi.data with
+  | Some name -> name
+  | None ->
       fail_invalid "%a: type %s not found" Ast.pp_loc qi.loc
         (Ast.string_of_qual_ident qi.data)
 
