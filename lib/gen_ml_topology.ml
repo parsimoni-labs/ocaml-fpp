@@ -885,34 +885,40 @@ let plan ~type_env ~names instances (i : inst) =
     },
     errors )
 
-(* The term that the generated code binds to the parameter [p] of the
-   instance [inst]: the Cmdliner term of the module that implements [inst]
-   for an [external param], or else one that reads the flag of the OCaml name
-   of [p], with the value of its default. *)
-let term ~names (inst : inst) (p : Ast.spec_param) =
-  let key = value [ p.name.data ] in
-  let parts = names inst.name p.name.data in
+(* The term that the generated code binds to the value [b]: the Cmdliner
+   term of the module that implements the instance of [b] for an argument
+   that a Runtime instance gives or an [external param], or else one that
+   reads the flag of the OCaml name of the parameter, with the value of its
+   default. *)
+let term ~names b =
+  let inst = b.inst in
+  let key = value [ b.id.data ] in
+  let parts = names inst.name b.id.data in
   let source =
-    if p.external_ then External { home = fst (implementation inst); key }
-    else
-      let default =
-        Option.map
-          (fun e -> fst (Check_tu_env.eval_expr ~scope:[] inst.def.comp_env e))
-          p.default
-      in
-      let conv = cmdliner_conv p.type_.data in
-      let spec =
-        match
-          (p.type_.data, default, Option.bind default (literal p.type_.data))
-        with
-        | Bool, (None | Some (Bool false)), _ -> Switch
-        | _, _, Some default -> Default { conv; default }
-        | _ ->
-            (* A parameter with no default, or one that OCaml cannot write in
+    match b.param with
+    | None -> External { home = fst (implementation inst); key }
+    | Some (p : Ast.spec_param) when p.external_ ->
+        External { home = fst (implementation inst); key }
+    | Some p ->
+        let default =
+          Option.map
+            (fun e ->
+              fst (Check_tu_env.eval_expr ~scope:[] inst.def.comp_env e))
+            p.default
+        in
+        let conv = cmdliner_conv p.type_.data in
+        let spec =
+          match
+            (p.type_.data, default, Option.bind default (literal p.type_.data))
+          with
+          | Bool, (None | Some (Bool false)), _ -> Switch
+          | _, _, Some default -> Default { conv; default }
+          | _ ->
+              (* A parameter with no default, or one that OCaml cannot write in
                its converter, is required on the command line. *)
-            Required { conv }
-      in
-      Flag { doc = key; flag = flag parts; spec }
+              Required { conv }
+        in
+        Flag { doc = key; flag = flag parts; spec }
   in
   { binding = value parts; source }
 
@@ -1051,9 +1057,7 @@ let v tu defs =
   with
   | _ :: _ as errors -> Error errors
   | [] ->
-      let terms =
-        List.filter_map (fun b -> Option.map (term ~names b.inst) b.param) bound
-      in
+      let terms = List.map (term ~names) bound in
       Ok { module_types = module_types instances; terms; topologies = plans }
 
 (* {1:fmt Formatting} *)
