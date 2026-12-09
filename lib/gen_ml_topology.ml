@@ -2,17 +2,6 @@ open Gen_ml_names
 
 let pf = Fmt.pf
 
-type instance = {
-  name : string;
-      (** Its OCaml name: its own name, or its full name with [_] between its
-          parts where another instance has an own name spelt the same. *)
-  full : string;  (** Its full name. *)
-  module_ : string;  (** Its OCaml module. *)
-  var : string;  (** Its OCaml variable. *)
-  def : Topology.instance_def;
-}
-(* An instance of the expanded topology. *)
-
 (* The value [v] of the first pre-annotation [@ ocaml.key v] of [pre]. *)
 let annotation key (pre : string list) =
   let prefix = "ocaml." ^ key ^ " " in
@@ -72,28 +61,6 @@ let override_code ~type_env env (tn : Ast.type_name) (e : Ast.expr Ast.node) =
           | _ -> code)
       | Some code, _, _ -> code)
 
-(* The instances of the expanded topology [members], by the OCaml name that
-   [ocaml] gives their full name, each with its parameter overrides
-   [instance i(p = v)]. *)
-let instance_annotations ~ocaml members =
-  List.map
-    (fun (full, (ci : Ast.spec_comp_instance)) -> (ocaml full, ci.params))
-    (Topology.instance_names members)
-
-(* The overrides [instance inst_name(p = v)] of [inst_annots], from the
-   snake-case name of [p] to [v]. *)
-let instance_param_annotations inst_annots inst_name =
-  let tbl = Hashtbl.create 4 in
-  List.iter
-    (fun (n, ci_params) ->
-      if n = inst_name then
-        List.iter
-          (fun ((name : Ast.ident Ast.node), (e : Ast.expr Ast.node)) ->
-            Hashtbl.replace tbl (value [ name.data ]) e)
-          ci_params)
-    inst_annots;
-  tbl
-
 (* A component named [Runtime] (possibly nested in a module, e.g.
    [Stacks.Runtime]) is a runtime config provider. Its output ports model
    labeled keyword arguments injected into the [connect] call of target
@@ -101,35 +68,449 @@ let instance_param_annotations inst_annots inst_name =
    application, and no lazy binding. *)
 let is_runtime_component (comp : Ast.def_component) = comp.name.data = "Runtime"
 
-(* The ports of the component of [d] itself, without those of the interfaces
-   that it imports, each with its pre-annotations, as the general ports that
-   they stand for: a special port is a port like the others. *)
-let ports (d : Topology.instance_def) =
+(* The port definition [qi] in [env], with its scope. *)
+let port_def env (qi : Ast.qual_ident Ast.node) =
+  match Check_tu_env.find `Port env qi.data with
+  | Some (env, { def = Port_def p; _ }) -> Some (env, p)
+  | _ -> None
+
+(* The struct definition [qi] in [env]. *)
+let struct_def env (qi : Ast.qual_ident Ast.node) =
+  match Check_tu_env.type_definition env qi.data with
+  | Some (_, Struct_def s) -> Some s
+  | _ -> None
+
+(* Build an association list mapping FPP type names to OCaml type strings, from
+   [@ ocaml.type X] annotations on abstract type, enum, and struct definitions.
+*)
+let build_type_env tu =
+  let from_members members =
+    List.filter_map
+      (fun ((pre, node, _) : Ast.module_member Ast.node Ast.annotated) ->
+        match node.Ast.data with
+        | Ast.Def_abs_type t ->
+            Option.map (fun ty -> (t.name.data, ty)) (annotation "type" pre)
+        | Ast.Def_enum e ->
+            Option.map (fun ty -> (e.name.data, ty)) (annotation "type" pre)
+        | Ast.Def_struct s ->
+            Option.map (fun ty -> (s.name.data, ty)) (annotation "type" pre)
+        | _ -> None)
+      members
+  in
+  from_members tu.Ast.tu_members
+
+(* The OCaml type of an operation of FPP port type [port_def]:
+   [t -> params -> return], or [t -> unit] when the port type is unknown. *)
+let port_val_type ~type_env = function
+  | None -> "t -> unit"
+  | Some (_, (port_def : Ast.def_port)) ->
+      let param_types =
+        List.map
+          (fun ann ->
+            let (fp : Ast.formal_param) = (Ast.unannotate ann).Ast.data in
+            ocaml_type_of_fpp_type ~type_env fp.type_.data)
+          port_def.params
+      in
+      let ret =
+        match port_def.return with
+        | Some tn -> ocaml_type_of_fpp_type ~type_env tn.data
+        | None -> "unit"
+      in
+      String.concat " -> " (("t" :: param_types) @ [ ret ])
+
+type formal = {
+  fpp_name : string;
+  type_ : Ast.type_name Ast.node;
+  labeled : bool;
+}
+(* A parameter of a constructor port: a parameter of its port type, or a field
+   of a struct parameter. *)
+
+(* The formals of the port parameters [params], defined in [env]: a struct
+   parameter gives a labeled formal per field, and another parameter is
+   labeled unless its name starts with [_]. *)
+let formals env (params : Ast.formal_param_list) =
+  List.concat_map
+    (fun ann ->
+      let (fp : Ast.formal_param) = (Ast.unannotate ann).Ast.data in
+      let struct_def =
+        match fp.type_.data with Ast.Qual qi -> struct_def env qi | _ -> None
+      in
+      match struct_def with
+      | Some s ->
+          List.map
+            (fun (m_ann : Ast.struct_type_member Ast.node Ast.annotated) ->
+              let m = (Ast.unannotate m_ann).Ast.data in
+              { fpp_name = m.name.data; type_ = m.type_; labeled = true })
+            s.members
+      | None ->
+          let name = fp.name.data in
+          let positional = String.length name > 0 && name.[0] = '_' in
+          [ { fpp_name = name; type_ = fp.type_; labeled = not positional } ])
+    params
+
+(* The role of a port of a component:
+
+   - the constructor port, its first sync or async input port of its own, with
+     the formals of its port type, defined in [env];
+   - an output port of a component that is not [Runtime], a dependency, only
+     of the functor when its name starts with [_];
+   - an output port of a [Runtime] component, an argument that its
+     connections give, left out when it is annotated [@ ocaml.optional];
+   - a sync input port of a port type, or annotated [@ ocaml.type], that is
+     not named after the constructor or [connect], an operation of the
+     module: its value [val_], annotated [@ ocaml.name] or named after the
+     port, and its type [type_], annotated [@ ocaml.type] or that of its port
+     type;
+   - another port, a marker. *)
+type role =
+  | Constructor of { env : Check_tu_env.tu_env; formals : formal list }
+  | Dependency of { functor_only : bool }
+  | Runtime_arg of { optional : bool }
+  | Operation of { val_ : string; type_ : string }
+  | Marker
+
+(* The ports of the component of [d], each with its role and the general port
+   that it stands for, and the name of the constructor of [d]: its
+   constructor port, or [connect], and whether the constructor returns a
+   value that is not a promise: a sync input port is bound with [let], an
+   async one, or none, with [let*]. *)
+let roles ~type_env (d : Topology.instance_def) =
+  let ports =
+    List.map
+      (fun (p : Topology.port) -> (p, Topology.general p.spec))
+      (Topology.ports d.comp_env d.comp)
+  in
+  let runtime = is_runtime_component d.comp in
+  let constructor =
+    if runtime then None
+    else
+      List.find_opt
+        (fun ((p : Topology.port), (g : Ast.port_instance_general)) ->
+          p.import = None && (g.kind = Sync_input || g.kind = Async_input))
+        ports
+  in
+  let method_, sync =
+    match constructor with
+    | Some (_, g) -> (value [ g.name.data ], g.kind = Sync_input)
+    | None -> ("connect", false)
+  in
+  let role ((p : Topology.port), (g : Ast.port_instance_general)) =
+    let name = value [ g.name.data ] in
+    let ocaml_type = annotation "type" p.pre in
+    match (constructor, g.kind) with
+    | Some (c, _), _ when c == p -> (
+        match Option.bind g.port (port_def p.env) with
+        | Some (env, pd) -> Constructor { env; formals = formals env pd.params }
+        | None -> Constructor { env = p.env; formals = [] })
+    | _ when p.import <> None && g.kind = Output -> Marker
+    | _, Output when runtime ->
+        Runtime_arg { optional = has_annotation "optional" p.pre }
+    | _, Output ->
+        let n = g.name.data in
+        Dependency { functor_only = String.length n > 0 && n.[0] = '_' }
+    | _, Sync_input
+      when name <> method_ && name <> "connect"
+           && (g.port <> None || ocaml_type <> None) ->
+        let val_ = Option.value ~default:name (annotation "name" p.pre) in
+        let type_ =
+          match ocaml_type with
+          | Some ty -> ty
+          | None ->
+              port_val_type ~type_env (Option.bind g.port (port_def p.env))
+        in
+        Operation { val_; type_ }
+    | _ -> Marker
+  in
+  (List.map (fun ((p, g) as port) -> (p, g, role port)) ports, method_, sync)
+
+type dep = { target : string; functor_only : bool }
+(* A dependency of an instance on the instance of full name [target]. *)
+
+type instance = {
+  name : string;
+      (** Its OCaml name: its own name, or its full name with [_] between its
+          parts where another instance has an own name spelt the same. *)
+  full : string;  (** Its full name. *)
+  module_ : string;  (** Its OCaml module. *)
+  var : string;  (** Its OCaml variable. *)
+  def : Topology.instance_def;
+  runtime : bool;  (** Whether its component is [Runtime]. *)
+  constructor : string;  (** The name of its constructor. *)
+  sync : bool;  (** Whether its constructor returns no promise. *)
+  formals : Check_tu_env.tu_env * formal list;
+      (** The formals of its constructor port, with their scope. *)
+  operations : (string * string) list;
+      (** Its operations: those of the interfaces that its component imports,
+          then its own. *)
+  dependency_ports : (string * bool) list;
+      (** Its dependency ports, with whether they are only of the functor. *)
+  runtime_ports : (Ast.ident Ast.node * bool) list;
+      (** For a [Runtime] instance, the ports that give arguments, with whether
+          they are optional. *)
+  overrides : (Ast.ident Ast.node * Ast.expr Ast.node) list;
+      (** Its overrides [instance i(p = v)], by the FPP name of [p]. *)
+  deps : dep list;
+      (** The instances that it depends on, none of them [Runtime]: the targets
+          of the connections of its dependency ports, in the order of its ports
+          and of the connections, once each, only of the functor when each
+          connection to the target is. *)
+  runtime_args : (instance * Ast.ident Ast.node * bool) list;
+      (** The arguments that [Runtime] instances give it: the instance and its
+          port of each connection to it, with whether it is optional. *)
+}
+(* An instance of the expanded topology. *)
+
+(* The members of [xs] whose [key] is not that of one before them. *)
+let first_of ~key xs =
+  let seen = Hashtbl.create 16 in
+  List.filter
+    (fun x ->
+      let k = key x in
+      if Hashtbl.mem seen k then false
+      else (
+        Hashtbl.add seen k ();
+        true))
+    xs
+
+(* The instance of full name [full], defined by [def], with the OCaml name
+   [parts] of [full] and the overrides [overrides], before its dependencies and
+   arguments are known: {!connect} gives them. *)
+let instance ~type_env ~parts ~overrides full def =
+  let roles, constructor, sync = roles ~type_env def in
+  let parts = parts full in
+  let operations which =
+    List.filter_map
+      (fun ((p : Topology.port), _, role) ->
+        match role with
+        | Operation { val_; type_ } when which p -> Some (val_, type_)
+        | _ -> None)
+      roles
+  in
+  {
+    name = String.concat "_" parts;
+    full;
+    module_ = module_ parts;
+    var = value parts;
+    def;
+    runtime = is_runtime_component def.comp;
+    constructor;
+    sync;
+    formals =
+      Option.value ~default:(def.comp_env, [])
+        (List.find_map
+           (fun (_, _, role) ->
+             match role with
+             | Constructor { env; formals } -> Some (env, formals)
+             | _ -> None)
+           roles);
+    operations =
+      operations (fun p -> p.import <> None)
+      @ operations (fun p -> p.import = None);
+    runtime_ports =
+      List.filter_map
+        (fun (_, (g : Ast.port_instance_general), role) ->
+          match role with
+          | Runtime_arg { optional } -> Some (g.name, optional)
+          | _ -> None)
+        roles;
+    overrides;
+    dependency_ports =
+      List.filter_map
+        (fun (_, (g : Ast.port_instance_general), role) ->
+          match role with
+          | Dependency { functor_only } -> Some (g.name.data, functor_only)
+          | _ -> None)
+        roles;
+    deps = [];
+    runtime_args = [];
+  }
+
+(* [i] with its dependencies and the arguments that [Runtime] instances give
+   it, from the construction connections [connections] between [instances]. *)
+let connect instances connections i =
+  let find full = List.find_opt (fun j -> j.full = full) instances in
+  let targets =
+    List.concat_map
+      (fun (port, functor_only) ->
+        List.filter_map
+          (fun (c : Topology.connection) ->
+            if c.from.instance = i.full && c.from.port = port then
+              match find c.to_.instance with
+              | Some t when not t.runtime ->
+                  Some { target = t.full; functor_only }
+              | _ -> None
+            else None)
+          connections)
+      i.dependency_ports
+  in
+  let deps =
+    List.map
+      (fun d ->
+        {
+          d with
+          functor_only =
+            List.for_all
+              (fun e -> e.target <> d.target || e.functor_only)
+              targets;
+        })
+      (first_of ~key:(fun d -> d.target) targets)
+  in
+  let runtime_args =
+    List.filter_map
+      (fun (c : Topology.connection) ->
+        if c.to_.instance <> i.full then None
+        else
+          match find c.from.instance with
+          | Some r when r.runtime ->
+              List.find_map
+                (fun ((id : Ast.ident Ast.node), optional) ->
+                  if id.data = c.from.port then Some (r, id, optional) else None)
+                r.runtime_ports
+          | _ -> None)
+      connections
+  in
+  { i with deps; runtime_args }
+
+(* The instances that [i] depends on, among [instances], only those whose
+   value it takes with [~values]. *)
+let targets ?(values = false) instances i =
   List.filter_map
-    (fun (p : Topology.port) ->
-      if p.import = None then Some (p.pre, Topology.general p.spec) else None)
-    (Topology.ports d.comp_env d.comp)
+    (fun d ->
+      if values && d.functor_only then None
+      else List.find_opt (fun j -> j.full = d.target) instances)
+    i.deps
 
-(* The constructor port of the component of [d]: its first sync or async
-   input port. *)
-let constructor_port d =
-  List.find_map
-    (fun (_, (p : Ast.port_instance_general)) ->
-      if p.kind = Sync_input || p.kind = Async_input then Some p else None)
-    (ports d)
+(* Topologically sort instances: instances with no dependencies first, then
+   those that depend only on already-placed instances. Falls back to input
+   order when no strict ordering is possible. *)
+let topo_sort_instances instances =
+  let placed = ref [] in
+  let remaining = ref instances in
+  let changed = ref true in
+  while !changed do
+    changed := false;
+    let new_remaining = ref [] in
+    List.iter
+      (fun entry ->
+        let all_placed =
+          List.for_all
+            (fun d -> List.exists (fun i -> i.full = d.target) !placed)
+            entry.deps
+        in
+        if all_placed then (
+          placed := !placed @ [ entry ];
+          changed := true)
+        else new_remaining := !new_remaining @ [ entry ])
+      !remaining;
+    remaining := !new_remaining
+  done;
+  !placed @ !remaining
 
-(* The name of the constructor of the component of [d]: its constructor port,
-   or [connect]. *)
-let method_name d =
-  match constructor_port d with
-  | Some p -> value [ p.name.data ]
-  | None -> "connect"
+(* Assign each instance to its earliest connection group, or to a synthetic
+   group named after its constructor if it appears in no group. *)
+let assign_instances_to_groups non_rt groups =
+  let assigned = Hashtbl.create 16 in
+  List.iter
+    (fun i ->
+      let earliest =
+        List.find_map
+          (fun (gname, conns) ->
+            let appears =
+              List.exists
+                (fun (c : Topology.connection) ->
+                  c.from.instance = i.full || c.to_.instance = i.full)
+                conns
+            in
+            if appears then Some gname else None)
+          groups
+      in
+      match earliest with
+      | Some g -> Hashtbl.replace assigned i.full g
+      | None -> Hashtbl.replace assigned i.full i.constructor)
+    non_rt;
+  assigned
 
-(* Whether the constructor of the component of [d] returns a value that is not
-   a promise: a sync input port is bound with [let], an async one, or none,
-   with [let*]. *)
-let is_sync_return_method d =
-  match constructor_port d with Some p -> p.kind = Sync_input | None -> false
+(* The groups in order: the declared ones, then the synthetic ones. *)
+let compute_group_order non_rt groups assigned =
+  let declared = List.map fst groups in
+  let synthetic =
+    List.filter_map
+      (fun i ->
+        let g = Hashtbl.find assigned i.full in
+        if List.mem g declared then None else Some g)
+      non_rt
+  in
+  first_of ~key:Fun.id (declared @ synthetic)
+
+(* Pull backward cross-group dependencies into the earlier group. If an
+   instance depends on one in a later group, the dependency moves forward. *)
+let pull_backward_deps non_rt assigned group_order =
+  let group_index name =
+    let rec find i = function
+      | [] -> max_int
+      | n :: _ when n = name -> i
+      | _ :: rest -> find (i + 1) rest
+    in
+    find 0 group_order
+  in
+  let changed = ref true in
+  while !changed do
+    changed := false;
+    List.iter
+      (fun i ->
+        let my_group = Hashtbl.find assigned i.full in
+        let my_idx = group_index my_group in
+        List.iter
+          (fun d ->
+            match Hashtbl.find_opt assigned d.target with
+            | Some dep_group ->
+                let dep_idx = group_index dep_group in
+                if dep_idx > my_idx then (
+                  Hashtbl.replace assigned d.target my_group;
+                  changed := true)
+            | None -> ())
+          i.deps)
+      non_rt
+  done
+
+let partition_instances_by_group non_rt groups =
+  let assigned = assign_instances_to_groups non_rt groups in
+  let group_order = compute_group_order non_rt groups assigned in
+  pull_backward_deps non_rt assigned group_order;
+  List.filter_map
+    (fun gname ->
+      let insts =
+        List.filter (fun i -> Hashtbl.find assigned i.full = gname) non_rt
+      in
+      if insts <> [] then Some (gname, insts) else None)
+    group_order
+
+(* For each group, compute which values it must return. This includes both
+   instances produced by this group and pass-through values received from
+   earlier groups that later groups still need. *)
+let cross_group_exports partitioned =
+  let n = List.length partitioned in
+  let all_up_to =
+    Array.init n (fun i ->
+        List.concat_map
+          (fun (_, insts) -> insts)
+          (List.filteri (fun j _ -> j <= i) partitioned))
+  in
+  List.mapi
+    (fun i (_gname, _insts) ->
+      if i = n - 1 then []
+      else
+        let later_deps =
+          List.concat_map
+            (fun (_, later_insts) ->
+              List.concat_map (fun i -> i.deps) later_insts)
+            (List.filteri (fun j _ -> j > i) partitioned)
+        in
+        List.filter
+          (fun i -> List.exists (fun d -> d.target = i.full) later_deps)
+          all_up_to.(i))
+    partitioned
 
 (* The [param] specifiers of [comp], each with whether it is annotated
    [@ ocaml.positional] and whether it is annotated [@ ocaml.optional]. *)
@@ -156,351 +537,25 @@ let init_spec_overrides (d : Topology.instance_def) =
     d.inst.init;
   tbl
 
-(* The labelled arguments that Runtime instances give [inst_name]: for each
-   connection from a Runtime instance to [inst_name], the instance and its port,
-   with whether the port is annotated [@ ocaml.optional]. *)
-let runtime_labelled_args inst_name sorted connections =
-  List.filter_map
-    (fun (c : Topology.connection) ->
-      if c.to_.instance <> inst_name then None
-      else
-        match List.find_opt (fun i -> i.name = c.from.instance) sorted with
-        | Some i when is_runtime_component i.def.comp ->
-            List.find_map
-              (fun (pre, (p : Ast.port_instance_general)) ->
-                if p.name.data = c.from.port then
-                  Some (i, p.name, has_annotation "optional" pre)
-                else None)
-              (ports i.def)
-        | _ -> None)
-    connections
-
-(* Collect the names of instances that [inst_name] connects to. *)
-let connection_targets inst_name connections =
-  List.filter_map
-    (fun (c : Topology.connection) ->
-      if c.from.instance = inst_name then Some c.to_.instance else None)
-    connections
-
-(* Topologically sort instances: instances with no output ports first, then
-   those that connect only to already-placed instances. Falls back to input
-   order when no strict ordering is possible. *)
-let topo_sort_instances resolved connections =
-  let instance_outputs =
-    List.map (fun i -> (i.name, connection_targets i.name connections)) resolved
-  in
-  let placed = ref [] in
-  let remaining = ref resolved in
-  let changed = ref true in
-  while !changed do
-    changed := false;
-    let new_remaining = ref [] in
-    let targets_of name =
-      Option.value ~default:[] (List.assoc_opt name instance_outputs)
-    in
-    List.iter
-      (fun entry ->
-        let all_placed =
-          List.for_all
-            (fun t -> List.exists (fun i -> i.name = t) !placed)
-            (targets_of entry.name)
-        in
-        if all_placed then (
-          placed := !placed @ [ entry ];
-          changed := true)
-        else new_remaining := !new_remaining @ [ entry ])
-      !remaining;
-    remaining := !new_remaining
-  done;
-  !placed @ !remaining
-
-let conns_from inst_name port_name connections =
-  List.filter
-    (fun (c : Topology.connection) ->
-      c.from.instance = inst_name && value [ c.from.port ] = port_name)
-    connections
-
-(* Compute unique target instances for an instance from its output port
-   connections, deduped and ordered by first occurrence.
-
-   When [~runtime_only:true], output ports whose name starts with [_] are
-   skipped. By convention a leading underscore marks a functor-only dependency
-   whose value is not passed as a runtime argument to the constructor. *)
-let target_instances ?(runtime_only = false) inst_name d connections sorted =
-  let ports = List.map snd (ports d) in
-  let is_underscore_port (p : Ast.port_instance_general) =
-    let n = p.name.data in
-    String.length n > 0 && n.[0] = '_'
-  in
-  let outputs =
-    List.filter
-      (fun (p : Ast.port_instance_general) ->
-        p.kind = Output && not (runtime_only && is_underscore_port p))
-      ports
-  in
-  let seen = Hashtbl.create 4 in
-  let targets = ref [] in
-  let add_target (c : Topology.connection) =
-    let to_inst = c.to_.instance in
-    if not (Hashtbl.mem seen to_inst) then (
-      Hashtbl.add seen to_inst ();
-      match List.find_opt (fun i -> i.name = to_inst) sorted with
-      | Some i -> targets := i :: !targets
-      | None -> ())
-  in
-  List.iter
-    (fun (outp : Ast.port_instance_general) ->
-      let port_name = value [ outp.name.data ] in
-      List.iter add_target (conns_from inst_name port_name connections))
-    outputs;
-  List.rev !targets
-
-let filter_non_runtime sorted =
-  List.filter (fun i -> not (is_runtime_component i.def.comp)) sorted
-
-(* Assign each instance to its earliest connection group, or to a synthetic
-   group named after its sync input port if it appears in no group. *)
-let assign_instances_to_groups non_rt groups =
-  let assigned = Hashtbl.create 16 in
-  List.iter
-    (fun i ->
-      let earliest =
-        List.find_map
-          (fun (gname, conns) ->
-            let appears =
-              List.exists
-                (fun (c : Topology.connection) ->
-                  c.from.instance = i.name || c.to_.instance = i.name)
-                conns
-            in
-            if appears then Some gname else None)
-          groups
-      in
-      match earliest with
-      | Some g -> Hashtbl.replace assigned i.name g
-      | None -> Hashtbl.replace assigned i.name (method_name i.def))
-    non_rt;
-  assigned
-
-(* The groups in order: the declared ones, then the synthetic ones. *)
-let compute_group_order non_rt groups assigned =
-  let declared = List.map fst groups in
-  let synthetic =
-    List.filter_map
-      (fun i ->
-        let g = Hashtbl.find assigned i.name in
-        if List.mem g declared then None else Some g)
-      non_rt
-  in
-  let seen = Hashtbl.create 8 in
-  List.filter
-    (fun n ->
-      if Hashtbl.mem seen n then false
-      else (
-        Hashtbl.add seen n ();
-        true))
-    (declared @ synthetic)
-
-(* Pull backward cross-group dependencies into the earlier group. If an
-   instance depends on one in a later group, the dependency moves forward. *)
-let pull_backward_deps non_rt all_conns assigned group_order =
-  let group_index name =
-    let rec find i = function
-      | [] -> max_int
-      | n :: _ when n = name -> i
-      | _ :: rest -> find (i + 1) rest
-    in
-    find 0 group_order
-  in
-  let changed = ref true in
-  while !changed do
-    changed := false;
-    List.iter
-      (fun i ->
-        let my_group = Hashtbl.find assigned i.name in
-        let my_idx = group_index my_group in
-        let deps = connection_targets i.name all_conns in
-        List.iter
-          (fun dep_name ->
-            match Hashtbl.find_opt assigned dep_name with
-            | Some dep_group ->
-                let dep_idx = group_index dep_group in
-                if dep_idx > my_idx then (
-                  Hashtbl.replace assigned dep_name my_group;
-                  changed := true)
-            | None -> ())
-          deps)
-      non_rt
-  done
-
-let partition_instances_by_group non_rt groups all_conns =
-  let assigned = assign_instances_to_groups non_rt groups in
-  let group_order = compute_group_order non_rt groups assigned in
-  pull_backward_deps non_rt all_conns assigned group_order;
-  List.filter_map
-    (fun gname ->
-      let insts =
-        List.filter (fun i -> Hashtbl.find assigned i.name = gname) non_rt
-      in
-      if insts <> [] then Some (gname, insts) else None)
-    group_order
-
-(* For each group, compute which values it must return. This includes both
-   instances produced by this group and pass-through values received from
-   earlier groups that later groups still need. *)
-let cross_group_exports partitioned all_conns =
-  let n = List.length partitioned in
-  let all_up_to =
-    Array.init n (fun i ->
-        List.concat_map
-          (fun (_, insts) -> insts)
-          (List.filteri (fun j _ -> j <= i) partitioned))
-  in
-  List.mapi
-    (fun i (_gname, _insts) ->
-      if i = n - 1 then []
-      else
-        let later_inst_names =
-          List.concat_map
-            (fun (_, later_insts) -> List.map (fun i -> i.name) later_insts)
-            (List.filteri (fun j _ -> j > i) partitioned)
-        in
-        let later_deps =
-          List.concat_map
-            (fun later_name -> connection_targets later_name all_conns)
-            later_inst_names
-        in
-        List.filter (fun i -> List.mem i.name later_deps) all_up_to.(i))
-    partitioned
-
-(* The port definition [qi] in [env], with its scope. *)
-let port_def env (qi : Ast.qual_ident Ast.node) =
-  match Check_tu_env.find `Port env qi.data with
-  | Some (env, { def = Port_def p; _ }) -> Some (env, p)
-  | _ -> None
-
-(* Build an association list mapping FPP type names to OCaml type strings, from
-   [@ ocaml.type X] annotations on abstract type, enum, and struct definitions.
-*)
-let build_type_env tu =
-  let from_members members =
-    List.filter_map
-      (fun ((pre, node, _) : Ast.module_member Ast.node Ast.annotated) ->
-        match node.Ast.data with
-        | Ast.Def_abs_type t ->
-            Option.map (fun ty -> (t.name.data, ty)) (annotation "type" pre)
-        | Ast.Def_enum e ->
-            Option.map (fun ty -> (e.name.data, ty)) (annotation "type" pre)
-        | Ast.Def_struct s ->
-            Option.map (fun ty -> (s.name.data, ty)) (annotation "type" pre)
-        | _ -> None)
-      members
-  in
-  from_members tu.Ast.tu_members
-
-(* The interface port [(name, port definition, OCaml type)] of the port [p],
-   whose type is defined in [env], with the pre-annotations [pre], unless [p] is
-   not a sync input or is [connect] or the method [method_name]. *)
-let interface_port env method_name pre (p : Ast.port_instance_general) =
-  if p.kind <> Sync_input then None
-  else
-    let fpp_name = value [ p.name.data ] in
-    if fpp_name = method_name || fpp_name = "connect" then None
-    else
-      let ot = annotation "type" pre in
-      if p.port <> None || ot <> None then
-        let name = Option.value ~default:fpp_name (annotation "name" pre) in
-        Some (name, Option.bind p.port (port_def env), ot)
-      else None
-
-(* The interface sync input ports of an instance, excluding [connect] and
-   [start] (which are structural, not interface ports): those of the interfaces
-   that its component imports, then its own. A port is an interface port if it
-   has a typed port reference OR an [@ ocaml.type] annotation. *)
-let interface_ports (d : Topology.instance_def) =
-  let method_name = method_name d in
-  let imported, own =
-    List.partition
-      (fun (p : Topology.port) -> p.import <> None)
-      (Topology.ports d.comp_env d.comp)
-  in
-  List.filter_map
-    (fun (p : Topology.port) ->
-      interface_port p.env method_name p.pre (Topology.general p.spec))
-    (imported @ own)
-
-(* The struct definition [qi] in [env]. *)
-let struct_def env (qi : Ast.qual_ident Ast.node) =
-  match Check_tu_env.type_definition env qi.data with
-  | Some (_, Struct_def s) -> Some s
-  | _ -> None
-
-type effective_param = {
-  fpp_name : string;
-  type_ : Ast.type_name Ast.node;
-  labeled : bool;
-}
-(* A parameter of a connect call: a parameter of the constructor port, or a
-   field of a struct parameter. *)
-
-let flat_param (fp : Ast.formal_param) =
-  let name = fp.name.data in
-  let positional = String.length name > 0 && name.[0] = '_' in
-  { fpp_name = name; type_ = fp.type_; labeled = not positional }
-
-(* The connect parameters of the port parameters [params], defined in [env]: a
-   struct parameter gives a labeled parameter per field, and another parameter
-   is labeled unless its name starts with [_]. *)
-let expand_port_params (env, (params : Ast.formal_param_list)) =
-  List.concat_map
-    (fun ann ->
-      let (fp : Ast.formal_param) = (Ast.unannotate ann).Ast.data in
-      let struct_def =
-        match fp.type_.data with Ast.Qual qi -> struct_def env qi | _ -> None
-      in
-      match struct_def with
-      | Some s ->
-          List.map
-            (fun (m_ann : Ast.struct_type_member Ast.node Ast.annotated) ->
-              let m = (Ast.unannotate m_ann).Ast.data in
-              { fpp_name = m.name.data; type_ = m.type_; labeled = true })
-            s.members
-      | None -> [ flat_param fp ])
-    params
-
-(* Extract formal params from the constructor port's type definition. When a
-   component declares [async input port init: SomePort] and [SomePort] has
-   formal parameters, those params become labeled arguments on the constructor
-   call. They come with the scope of their port. *)
-let connect_port_params (d : Topology.instance_def) =
-  let port (p : Ast.port_instance_general) =
-    Option.bind p.port (port_def d.comp_env)
-  in
-  match Option.bind (constructor_port d) port with
-  | Some (env, pd) when pd.params <> [] -> (env, pd.params)
-  | _ -> (d.comp_env, [])
-
-(* Resolve the value for a port param on an instance from the native FPP
-   [instance name(param = expr)] overrides. *)
-let resolve_port_param_value inst_annots inst_name param_name =
-  let annot_overrides = instance_param_annotations inst_annots inst_name in
-  Hashtbl.find_opt annot_overrides param_name
+(* The override of the parameter or formal named [name] of [i]. *)
+let override i name =
+  List.find_map
+    (fun ((id : Ast.ident Ast.node), e) ->
+      if id.data = name then Some e else None)
+    (List.rev i.overrides)
 
 (* The setting of a parameter of an instance: its override
    [instance i(p = v)], or the code of an init phase. *)
 type setting = Override of Ast.expr Ast.node | Code of string
 
-(* The setting of the parameter [p], at index [idx], of the instance
-   [inst_name]: its override, or else the code of the init phase [idx], or else
-   [None], for a Cmdliner term with the default of [p]. *)
-let param_setting inst_annots inst_name (d : Topology.instance_def) idx
-    (p : Ast.spec_param) =
-  let param_name = value [ p.name.data ] in
-  let annot_overrides = instance_param_annotations inst_annots inst_name in
-  match Hashtbl.find_opt annot_overrides param_name with
+(* The setting of the parameter [p], at index [idx], of the instance [i]: its
+   override, or else the code of the init phase [idx], or else [None], for a
+   Cmdliner term with the default of [p]. *)
+let param_setting i idx (p : Ast.spec_param) =
+  match override i p.name.data with
   | Some v -> Some (Override v)
   | None ->
-      let init_overrides = init_spec_overrides d in
+      let init_overrides = init_spec_overrides i.def in
       Option.map (fun c -> Code c) (Hashtbl.find_opt init_overrides idx)
 
 (* The OCaml code of the setting of the parameter [p] of the instance [d]. *)
@@ -527,11 +582,11 @@ type arg = Set of setting | Omitted | Term
 
 (* The parameters of the instance [inst], each with whether it is positional,
    whether it is optional and its argument. *)
-let args inst_annots inst =
+let args inst =
   List.mapi
     (fun i ((p : Ast.spec_param), positional, optional) ->
       let arg =
-        match param_setting inst_annots inst.name inst.def i p with
+        match param_setting inst i p with
         | Some s -> Set s
         | None when optional -> Omitted
         | None -> Term
@@ -548,10 +603,10 @@ type binding = {
   param : Ast.spec_param option;  (** The parameter, for a term. *)
 }
 
-(* The values that the generated code binds for the instances [non_rt] of the
-   topology of [sorted] and [connections]: the terms of their parameters, then
-   the arguments that Runtime instances give them. *)
-let bindings inst_annots sorted connections non_rt =
+(* The values that the generated code binds for the instances [non_rt]: the
+   terms of their parameters, then the arguments that Runtime instances give
+   them. *)
+let bindings non_rt =
   List.concat_map
     (fun inst ->
       List.filter_map
@@ -559,20 +614,20 @@ let bindings inst_annots sorted connections non_rt =
           match arg with
           | Term -> Some { inst; id = p.name; param = Some p }
           | Set _ | Omitted -> None)
-        (args inst_annots inst))
+        (args inst))
     non_rt
   @ List.concat_map
       (fun inst ->
         List.filter_map
           (fun (src, id, optional) ->
             if optional then None else Some { inst = src; id; param = None })
-          (runtime_labelled_args inst.name sorted connections))
+          inst.runtime_args)
       non_rt
 
 (* The OCaml name of each value of [bound], by the OCaml name of its instance
-   and its own name, as snake-case parts: its own name, or the name of its
-   instance and its own name where another value of [bound] has a name that is
-   spelt the same in OCaml. *)
+   and its own name, as parts: its own name, or the name of its instance and
+   its own name where another value of [bound] has a name that is spelt the
+   same in OCaml. *)
 let binding_names bound =
   let q inst_name name = inst_name ^ "." ^ name in
   let parts = name_parts (List.map (fun b -> q b.inst.name b.id.data) bound) in
@@ -580,8 +635,8 @@ let binding_names bound =
 
 (* Emit the arguments of the parameters of the instance [inst], labelled or
    positional. *)
-let pp_component_params ppf ~type_env ~names has_any_arg positional_params
-    inst_annots inst =
+let pp_component_params ppf ~type_env ~names has_any_arg positional_params inst
+    =
   List.iter
     (fun ((p : Ast.spec_param), positional, optional, arg) ->
       let code =
@@ -602,13 +657,13 @@ let pp_component_params ppf ~type_env ~names has_any_arg positional_params
               (if optional then "?" else "~")
               (value [ p.name.data ]) code)
         code)
-    (args inst_annots inst)
+    (args inst)
 
-(* Emit port params expanded through struct types. *)
-let pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params =
-  let expanded_params = expand_port_params port_params in
+(* Emit the overridden formals of the constructor port of [inst]. *)
+let pp_port_params ppf ~type_env has_any_arg inst =
+  let env, formals = inst.formals in
   List.iter
-    (fun (ep : effective_param) ->
+    (fun (ep : formal) ->
       let raw_name = ep.fpp_name in
       let base_name =
         if (not ep.labeled) && String.length raw_name > 0 && raw_name.[0] = '_'
@@ -616,77 +671,63 @@ let pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params =
         else raw_name
       in
       let param_name = value [ base_name ] in
-      let annot_name = value [ raw_name ] in
-      match resolve_port_param_value inst_annots inst_name annot_name with
+      match override inst raw_name with
       | Some e ->
           has_any_arg := true;
-          let code =
-            override_code ~type_env (fst port_params) ep.type_.data e
-          in
+          let code = override_code ~type_env env ep.type_.data e in
           if ep.labeled then pf ppf " ~%s:%s" param_name code
           else pf ppf " %s" code
       | None -> ())
-    expanded_params
+    formals
 
 (* Emit the connect expression [Mod.method args] of an instance, without the
    [let*] and the [in] that its caller adds. *)
-let pp_instance_expr ppf ~type_env ~names i connections sorted inst_annots =
-  let inst_name = i.name in
-  let mod_name = i.module_ in
-  let method_name = method_name i.def in
-  let targets =
-    target_instances ~runtime_only:true inst_name i.def connections sorted
-  in
-  let rt_args = runtime_labelled_args inst_name sorted connections in
-  let port_params = connect_port_params i.def in
-  pf ppf "%s.%s" mod_name method_name;
-  pp_runtime_labelled_args ppf ~names rt_args;
-  let has_any_arg = ref (rt_args <> []) in
+let pp_instance_expr ppf ~type_env ~names ~instances i =
+  pf ppf "%s.%s" i.module_ i.constructor;
+  pp_runtime_labelled_args ppf ~names i.runtime_args;
+  let has_any_arg = ref (i.runtime_args <> []) in
   let positional_params = ref [] in
-  pp_component_params ppf ~type_env ~names has_any_arg positional_params
-    inst_annots i;
-  pp_port_params ppf ~type_env has_any_arg inst_annots inst_name port_params;
+  pp_component_params ppf ~type_env ~names has_any_arg positional_params i;
+  pp_port_params ppf ~type_env has_any_arg i;
   List.iter
     (fun target_inst ->
       has_any_arg := true;
       pf ppf " %s" target_inst.var)
-    targets;
+    (targets ~values:true instances i);
   List.iter (fun f -> f ()) (List.rev !positional_params);
   if not !has_any_arg then pf ppf " ()"
 
 (* The instance names that later instances or the exports refer to. *)
-let group_used_vars exports insts all_conns sorted =
+let group_used_vars exports insts =
   let tbl = Hashtbl.create 8 in
-  List.iter (fun e -> Hashtbl.replace tbl e.name ()) exports;
+  List.iter (fun e -> Hashtbl.replace tbl e.full ()) exports;
   List.iter
     (fun i ->
-      let targets =
-        target_instances ~runtime_only:true i.name i.def all_conns sorted
-      in
-      List.iter (fun t -> Hashtbl.replace tbl t.name ()) targets)
+      List.iter
+        (fun d -> if not d.functor_only then Hashtbl.replace tbl d.target ())
+        i.deps)
     insts;
   tbl
 
 (* Emit the let* chain for instances in a multi-instance group. *)
-let pp_group_let_chain ppf ~type_env ~names n need_tuple_return used_vars insts
-    all_conns sorted inst_annots exports =
+let pp_group_let_chain ppf ~type_env ~names ~instances n need_tuple_return
+    used_vars insts exports =
   List.iteri
     (fun k i ->
       let is_last = k = n - 1 in
-      let sync = is_sync_return_method i.def in
-      let var = if Hashtbl.mem used_vars i.name then i.var else unused i.var in
+      let var = if Hashtbl.mem used_vars i.full then i.var else unused i.var in
       if is_last && not need_tuple_return then (
         pf ppf "@,  ";
-        if sync then pf ppf "Lwt.return (";
-        pp_instance_expr ppf ~type_env ~names i all_conns sorted inst_annots;
-        if sync then pf ppf ")")
-      else if sync then (
+        if i.sync then pf ppf "Lwt.return (";
+        pp_instance_expr ppf ~type_env ~names ~instances i;
+        if i.sync then pf ppf ")")
+      else if i.sync then (
         pf ppf "@,  let %s = " var;
-        pp_instance_expr ppf ~type_env ~names i all_conns sorted inst_annots;
+        pp_instance_expr ppf ~type_env ~names ~instances i;
         pf ppf " in")
       else (
         pf ppf "@,  let* %s = " var;
-        pp_instance_expr ppf ~type_env ~names i all_conns sorted inst_annots;
+        pp_instance_expr ppf ~type_env ~names ~instances i;
         pf ppf " in"))
     insts;
   if need_tuple_return then
@@ -697,28 +738,27 @@ let pp_group_let_chain ppf ~type_env ~names n need_tuple_return used_vars insts
    previous group (if any). [exports] lists instance names this group must
    return for later groups. Each group is a [lazy] value that memoises its
    result, so forcing it multiple times is safe. *)
-let pp_group_function ppf ~type_env ~names ~prev_group group_name insts
-    all_conns sorted inst_annots exports =
+let pp_group_function ppf ~type_env ~names ~instances ~prev_group group_name
+    insts exports =
   let n = List.length insts in
   let has_cross_deps = prev_group <> None in
   let needs_lwt_syntax = n > 1 || has_cross_deps in
   let last_inst_name =
-    match List.rev insts with i :: _ -> i.name | [] -> ""
+    match List.rev insts with i :: _ -> i.full | [] -> ""
   in
   let need_tuple_return =
     match exports with
     | [] -> false
-    | [ single ] -> single.name <> last_inst_name
+    | [ single ] -> single.full <> last_inst_name
     | _ -> true
   in
   if not needs_lwt_syntax then
     match insts with
     | [ i ] ->
-        let sync = is_sync_return_method i.def in
         pf ppf "@,@,let %s = lazy (" group_name;
-        if sync then pf ppf "Lwt.return (";
-        pp_instance_expr ppf ~type_env ~names i all_conns sorted inst_annots;
-        if sync then pf ppf ")";
+        if i.sync then pf ppf "Lwt.return (";
+        pp_instance_expr ppf ~type_env ~names ~instances i;
+        if i.sync then pf ppf ")";
         pf ppf ")"
     | _ -> ()
   else (
@@ -732,9 +772,9 @@ let pp_group_function ppf ~type_env ~names ~prev_group group_name insts
             let vars = List.map (fun i -> i.var) prev_exports in
             pf ppf "@,  let* (%s) = Lazy.force %s in" (String.concat ", " vars)
               prev_name));
-    let used_vars = group_used_vars exports insts all_conns sorted in
-    pp_group_let_chain ppf ~type_env ~names n need_tuple_return used_vars insts
-      all_conns sorted inst_annots exports;
+    let used_vars = group_used_vars exports insts in
+    pp_group_let_chain ppf ~type_env ~names ~instances n need_tuple_return
+      used_vars insts exports;
     pf ppf ")")
 
 (* Emit the registration of the term that the generated code binds to the
@@ -779,11 +819,10 @@ let pp_term ppf ~names inst (p : Ast.spec_param) =
            %s) None doc)"
           conv
 
-let pp_module_aliases ppf all_conns module_break non_rt =
+let pp_module_aliases ppf module_break non_rt =
   List.iter
     (fun i ->
-      let targets = target_instances i.name i.def all_conns non_rt in
-      if targets = [] then
+      if i.deps = [] then
         let mod_name = i.module_ in
         let comp_name = i.def.comp_name in
         if String.contains comp_name '.' && comp_name <> mod_name then (
@@ -797,14 +836,13 @@ let functor_path i =
   let comp_name = i.def.comp_name in
   if String.contains comp_name '.' then comp_name else i.module_ ^ ".Make"
 
-let pp_functor_applications ppf all_conns module_break non_rt =
+let pp_functor_applications ppf module_break non_rt =
   List.iter
     (fun i ->
-      let targets = target_instances i.name i.def all_conns non_rt in
-      if targets <> [] then (
+      if i.deps <> [] then (
         module_break ();
         pf ppf "module %s = %s" i.module_ (functor_path i);
-        List.iter (fun t -> pf ppf "(%s)" t.module_) targets))
+        List.iter (fun t -> pf ppf "(%s)" t.module_) (targets non_rt i)))
     non_rt
 
 (* Emit [module type X = Sig.Path] for components with interface ports and an
@@ -813,25 +851,20 @@ let pp_functor_applications ppf all_conns module_break non_rt =
 let pp_derived_module_types ppf module_break non_rt =
   List.iter
     (fun i ->
-      let ports = interface_ports i.def in
       match import_sig_path i.def with
       | None -> ()
       | Some sig_path ->
-          if ports = [] then ()
+          if i.operations = [] then ()
           else begin
-            let mod_type_name = i.module_ in
             module_break ();
-            pf ppf "module type %s = %s" mod_type_name sig_path
+            pf ppf "module type %s = %s" i.module_ sig_path
           end)
     non_rt
 
 type topology = {
   topo : Ast.def_topology;
   type_env : (string * string) list;
-  inst_annots : (string * (Ast.ident Ast.node * Ast.expr Ast.node) list) list;
   groups : (string * Topology.connection list) list;
-  connections : Topology.connection list;
-  sorted : instance list;
   non_rt : instance list;
   names : string -> string -> string list;
       (** The OCaml name of each value that the generated code binds, by the
@@ -866,75 +899,35 @@ let full_names (t : Topology.t) conns =
 (* The topology [t], whose connections are [conns], to generate with the OCaml
    types [type_env] and the OCaml name [parts] of the full name of each
    instance, if it generates code: the values that it binds, and the topology
-   with the OCaml names [names] of these values: its construction connections,
-   its instances in dependency order, and those whose component is not
-   [Runtime]. *)
+   with the OCaml names [names] of these values: its construction connections
+   and the instances whose component is not [Runtime], in dependency order. *)
 let topology ~ctx ~type_env ~parts ((t : Topology.t), conns) =
-  let ocaml full = String.concat "_" (parts full) in
   let instances =
     List.filter_map
-      (fun (full, _) ->
+      (fun (full, (ci : Ast.spec_comp_instance)) ->
         match Topology.instance_def ctx full with
         | Ok def ->
-            let parts = parts full in
-            Some
-              {
-                name = ocaml full;
-                full;
-                module_ = module_ parts;
-                var = value parts;
-                def;
-              }
+            Some (instance ~type_env ~parts ~overrides:ci.params full def)
         | Error _ -> None)
       (Topology.instance_names t.members)
   in
-  let endpoint (e : Topology.endpoint) =
-    { e with instance = ocaml e.instance }
-  in
-  let groups =
-    construction_groups
-      (List.map
-         (fun (c : Topology.connection) ->
-           { c with from = endpoint c.from; to_ = endpoint c.to_ })
-         conns)
-  in
+  let groups = construction_groups conns in
   let connections = List.concat_map snd groups in
-  let sorted = topo_sort_instances instances connections in
-  let inst_annots = instance_annotations ~ocaml t.members in
-  match filter_non_runtime sorted with
+  let instances = List.map (connect instances connections) instances in
+  match
+    topo_sort_instances (List.filter (fun i -> not i.runtime) instances)
+  with
   | [] -> None
   | non_rt ->
       Some
-        ( bindings inst_annots sorted connections non_rt,
-          fun ~names ->
-            {
-              topo = t.topo;
-              type_env;
-              inst_annots;
-              groups;
-              connections;
-              sorted;
-              non_rt;
-              names;
-            } )
+        ( bindings non_rt,
+          fun ~names -> { topo = t.topo; type_env; groups; non_rt; names } )
 
 type t = {
   topologies : topology list;
   bound : binding list;  (** The values that they bind, once each. *)
   names : string -> string -> string list;  (** Their OCaml names. *)
 }
-
-(* The members of [xs] whose [key] is not that of one before them. *)
-let first_of ~key xs =
-  let seen = Hashtbl.create 16 in
-  List.filter
-    (fun x ->
-      let k = key x in
-      if Hashtbl.mem seen k then false
-      else (
-        Hashtbl.add seen k ();
-        true))
-    xs
 
 let v tu defs =
   let type_env = build_type_env tu in
@@ -978,7 +971,7 @@ let errors t =
       (List.concat_map (fun r -> r.non_rt) t.topologies)
   in
   let groups r =
-    List.map fst (partition_instances_by_group r.non_rt r.groups r.connections)
+    List.map fst (partition_instances_by_group r.non_rt r.groups)
   in
   let what b =
     match b.param with
@@ -1023,23 +1016,13 @@ let module_breaker ppf =
 (* Pretty-print topology body. Module aliases and functor applications are at
    top level, followed by one function per connection group. *)
 let pp_topology_body ppf r =
-  let {
-    type_env;
-    inst_annots;
-    groups;
-    connections = all_conns;
-    sorted;
-    non_rt;
-    names;
-    _;
-  } =
-    r
-  in
+  let { type_env; groups; non_rt; names; _ } = r in
+  let instances = non_rt in
   let module_break = module_breaker ppf in
-  pp_module_aliases ppf all_conns module_break non_rt;
-  pp_functor_applications ppf all_conns module_break non_rt;
-  let partitioned = partition_instances_by_group non_rt groups all_conns in
-  let exports = cross_group_exports partitioned all_conns in
+  pp_module_aliases ppf module_break non_rt;
+  pp_functor_applications ppf module_break non_rt;
+  let partitioned = partition_instances_by_group non_rt groups in
+  let exports = cross_group_exports partitioned in
   let _, any_needs_lwt =
     List.fold_left2
       (fun (has_prev_exports, acc) (_, insts) group_exports ->
@@ -1049,8 +1032,8 @@ let pp_topology_body ppf r =
   if any_needs_lwt then pf ppf "@,@,open Lwt.Syntax";
   List.fold_left2
     (fun prev_group (gname, insts) group_exports ->
-      pp_group_function ppf ~type_env ~names ~prev_group gname insts all_conns
-        sorted inst_annots group_exports;
+      pp_group_function ppf ~type_env ~names ~instances ~prev_group gname insts
+        group_exports;
       if group_exports = [] then None else Some (gname, group_exports))
     None partitioned exports
   |> ignore
@@ -1066,53 +1049,23 @@ let pp_topology ppf r =
   pp_topology_body ppf r;
   pf ppf "@]@."
 
-(* The OCaml type of an interface port value of FPP port type [port_def]:
-   [t -> params -> return], or [t -> unit] when the port type is unknown. *)
-let port_val_type ~type_env = function
-  | None -> "t -> unit"
-  | Some (_, (port_def : Ast.def_port)) ->
-      let param_types =
-        List.map
-          (fun ann ->
-            let (fp : Ast.formal_param) = (Ast.unannotate ann).Ast.data in
-            ocaml_type_of_fpp_type ~type_env fp.type_.data)
-          port_def.params
-      in
-      let ret =
-        match port_def.return with
-        | Some tn -> ocaml_type_of_fpp_type ~type_env tn.data
-        | None -> "unit"
-      in
-      String.concat " -> " (("t" :: param_types) @ [ ret ])
-
 (* Emit the module type for a component based on its typed ports. When the
    component has typed input ports beyond [connect]/[start], emit
    [sig type t val x : t -> T ... end]; otherwise emit [sig end]. *)
-let pp_mli_derived_sig r ppf (d : Topology.instance_def) =
-  let ports = interface_ports d in
-  let method_name = method_name d in
-  let has_type_t = method_name <> "start" in
-  match ports with
+let pp_mli_derived_sig ppf i =
+  let has_type_t = i.constructor <> "start" in
+  match i.operations with
   | [] -> pf ppf "sig end"
-  | _ ->
+  | ports ->
       pf ppf "sig";
       if has_type_t then pf ppf "@,  type t";
-      List.iter
-        (fun (name, port_def, ocaml_ty) ->
-          let ty =
-            match ocaml_ty with
-            | Some ty -> ty
-            | None -> port_val_type ~type_env:r.type_env port_def
-          in
-          pf ppf "@,  val %s : %s" name ty)
-        ports;
+      List.iter (fun (name, ty) -> pf ppf "@,  val %s : %s" name ty) ports;
       pf ppf "@,end"
 
 (* The return type of a connect/start call. [start] returns [unit]; [connect]
    returns the module's [t]. *)
 let mli_return_type i =
-  let method_name = method_name i.def in
-  if method_name = "start" then "unit" else i.module_ ^ ".t"
+  if i.constructor = "start" then "unit" else i.module_ ^ ".t"
 
 (* Emit module declarations for non-runtime instances. *)
 let pp_mli_module_decls ppf r module_break =
@@ -1120,17 +1073,14 @@ let pp_mli_module_decls ppf r module_break =
     (fun i ->
       let mod_name = i.module_ in
       let sig_path = import_sig_path i.def in
-      let has_sig_module_type =
-        sig_path <> None && interface_ports i.def <> []
-      in
-      let targets = target_instances i.name i.def r.connections r.sorted in
+      let has_sig_module_type = sig_path <> None && i.operations <> [] in
       let comp_path = i.def.comp_name in
       let has_qualified_leaf =
-        targets = [] && String.contains comp_path '.' && comp_path <> mod_name
+        i.deps = [] && String.contains comp_path '.' && comp_path <> mod_name
       in
-      if not (targets <> [] || has_qualified_leaf) then ()
+      if not (i.deps <> [] || has_qualified_leaf) then ()
       else
-        match (sig_path, targets) with
+        match (sig_path, i.deps) with
         | Some _, _ when has_sig_module_type ->
             module_break ();
             pf ppf "module %s : %s" mod_name mod_name
@@ -1142,17 +1092,17 @@ let pp_mli_module_decls ppf r module_break =
             pf ppf "module %s = %s" mod_name comp_path
         | None, _ ->
             module_break ();
-            pf ppf "module %s : %a" mod_name (pp_mli_derived_sig r) i.def)
+            pf ppf "module %s : %a" mod_name pp_mli_derived_sig i)
     r.non_rt
 
 (* The return type of a group binding. *)
 let group_return_type insts group_exports =
   let last_inst_name =
-    match List.rev insts with i :: _ -> i.name | [] -> ""
+    match List.rev insts with i :: _ -> i.full | [] -> ""
   in
   match group_exports with
   | ([] | [ _ ])
-    when group_exports = [] || (List.hd group_exports).name = last_inst_name
+    when group_exports = [] || (List.hd group_exports).full = last_inst_name
     -> (
       match List.rev insts with i :: _ -> mli_return_type i | [] -> "unit")
   | _ ->
@@ -1160,9 +1110,9 @@ let group_return_type insts group_exports =
       "(" ^ String.concat " * " types ^ ")"
 
 (* Emit [val] declarations for lazy group bindings. *)
-let pp_mli_val_decls ppf non_rt groups all_conns =
-  let partitioned = partition_instances_by_group non_rt groups all_conns in
-  let exports = cross_group_exports partitioned all_conns in
+let pp_mli_val_decls ppf non_rt groups =
+  let partitioned = partition_instances_by_group non_rt groups in
+  let exports = cross_group_exports partitioned in
   List.iter2
     (fun (gname, insts) group_exports ->
       let ret_type = group_return_type insts group_exports in
@@ -1179,11 +1129,9 @@ let pp_topology_mli ppf r =
   let module_break = module_breaker ppf in
   pp_derived_module_types ppf module_break r.non_rt;
   pp_mli_module_decls ppf r module_break;
-  pp_mli_val_decls ppf r.non_rt r.groups r.connections;
+  pp_mli_val_decls ppf r.non_rt r.groups;
   pf ppf "@]@."
 
 let topology_active_instance_names r =
-  let partitioned =
-    partition_instances_by_group r.non_rt r.groups r.connections
-  in
+  let partitioned = partition_instances_by_group r.non_rt r.groups in
   List.map (fun (gname, _) -> (gname, gname)) partitioned
