@@ -45,12 +45,26 @@ let import_sig_path (d : Topology.instance_def) =
       | _ -> None)
     d.comp.members
 
+(* The FPP float literal [s] as an OCaml float literal: the shortest decimal
+   that reads back as the same float, with a [.] when it has no exponent. A
+   binary64 float needs at most 17 significant digits. *)
+let ocaml_float s =
+  let x = float_of_string s in
+  let rec shortest digits =
+    let t = Fmt.str "%.*g" digits x in
+    if digits >= 17 || float_of_string t = x then t else shortest (digits + 1)
+  in
+  if not (Float.is_finite x) then "infinity"
+  else
+    let t = shortest 1 in
+    if String.exists (fun c -> c = '.' || c = 'e') t then t else t ^ "."
+
 (* Render an FPP default expression as an OCaml literal. *)
 let rec ocaml_literal_of_expr (e : Ast.expr) =
   match e with
   | Literal (String s) -> Fmt.str "%S" s
   | Literal (Int s) -> s
-  | Literal (Float s) -> s
+  | Literal (Float s) -> ocaml_float s
   | Literal (Bool b) -> string_of_bool b
   | Ident id -> id.data
   | Paren e -> ocaml_literal_of_expr e.data
