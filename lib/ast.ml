@@ -562,6 +562,13 @@ let rec qual_ident_of_expr e =
 let int_literal e =
   match e.data with Literal (Int s) -> int_of_string_opt s | _ -> None
 
+let split_name n =
+  match String.rindex_opt n '.' with
+  | Some i ->
+      ( String.split_on_char '.' (String.sub n 0 i),
+        String.sub n (i + 1) (String.length n - i - 1) )
+  | None -> ([], n)
+
 let qual_ident_of_list = function
   | [] -> invalid_arg "qual_ident_of_list: empty list"
   | id :: rest ->

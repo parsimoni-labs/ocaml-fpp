@@ -858,9 +858,9 @@ let pp_one_external_param ppf ~base_id ~inst_name ~comp_name
   let param_name = snake_of_camel p.name.data in
   let binding = param_binding_name ~base_id param_name in
   let mod_prefix =
-    match String.rindex_opt comp_name '.' with
-    | Some i -> String.sub comp_name 0 i
-    | None -> module_name inst_name
+    match Check_env.scope_of comp_name with
+    | "" -> module_name inst_name
+    | prefix -> prefix
   in
   pf ppf "@\nlet %s = Mirage_runtime.register_arg @@@@ %s.%s" binding mod_prefix
     param_name

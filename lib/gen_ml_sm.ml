@@ -50,7 +50,7 @@ type sm = {
 (* The name of each of [qs], by its qualified name: its own name, or its path
    where another of [qs] has a name that is spelt the same in OCaml. *)
 let name_parts qs =
-  let own q = List.hd (List.rev (String.split_on_char '.' q)) in
+  let own q = snd (Ast.split_name q) in
   let key q = snake_of_camel (own q) in
   let count = Hashtbl.create 16 in
   List.iter
