@@ -167,11 +167,14 @@ val exit_actions : Ast.def_state -> Ast.ident Ast.node list
 val enter :
   sm_names ->
   string * sm_node ->
-  (Ast.transition_expr Ast.node list * (string * sm_node)) option
+  (((string * Ast.def_state Ast.node) * Ast.transition_expr Ast.node) list
+  * (string * sm_node))
+  option
 (** [enter names n] is where entering [n] ends: [n] if it is a choice or a state
     without substates, else where entering the target of its initial transition
-    ends, with the initial transitions taken, outermost first. It is [None] when
-    a state with substates has no initial transition or one whose target is not
+    ends. It comes with each state with substates that entering [n] passes
+    through and its initial transition, outermost first. It is [None] when a
+    state with substates has no initial transition or one whose target is not
     one of its members. *)
 
 val reach :
@@ -188,6 +191,20 @@ val reach :
 
 val ancestors : sm_names -> string -> (string * Ast.def_state Ast.node) list
 (** [ancestors names q] is the states that enclose [q], innermost first. *)
+
+val crossed :
+  sm_names ->
+  source:string ->
+  target:string ->
+  (string * Ast.def_state Ast.node) list
+  * (string * Ast.def_state Ast.node) list
+(** [crossed names ~source ~target] is the states that a transition from the
+    leaf state or choice [source] to the state or choice [target] exits,
+    innermost first, and those that it enters before it enters [target],
+    outermost first. They are the states below the lowest common ancestor of
+    [source] and [target]: the innermost state, or the state machine itself,
+    that strictly encloses both. A transition from a state to itself or to one
+    of its ancestors thus exits that state. *)
 
 val transitions :
   sm_names -> string -> (string * Ast.spec_state_transition) list

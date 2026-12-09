@@ -20,6 +20,7 @@ let os_module_of_target = function
   | Xen | Qubes -> "Xen_os"
   | Hvt | Spt | Virtio | Muen | Genode -> "Solo5_os"
 
+let errors = Gen_ml_sm.errors
 let pp = Gen_ml_sm.pp
 let pp_topology = Gen_ml_topology.pp_topology
 let topology_has_output = Gen_ml_topology.topology_has_output

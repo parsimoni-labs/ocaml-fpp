@@ -91,16 +91,16 @@ Door example (guards, actions, signals)
   
     let state t = t.state
   
-    let enter_unlocked t =
-      if G.locked t.ctx then (
-        { t with state = State Closed })
+    let enter_unlocked ctx =
+      if G.locked ctx then (
+        { state = State Closed; ctx })
       else (
-        { t with state = State Opened })
+        { state = State Opened; ctx })
   
     let step t signal =
       match t.state, signal with
       | State Closed, Open ->
-          enter_unlocked t
+          enter_unlocked t.ctx
       | State Closed, _ -> t
       | State Opened, Close ->
           A.lock t.ctx;

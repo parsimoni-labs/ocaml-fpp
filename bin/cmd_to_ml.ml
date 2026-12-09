@@ -134,17 +134,21 @@ let write_output output text =
   | None -> print_string text
 
 (* The errors that ofpp check reports in the state machines that [run]
-   generates, which the generator requires to have none. *)
+   generates, which the generator requires to have none, then those that keep
+   the generator from spelling their states, choices and types in OCaml. *)
 let sm_errors tu ~sm_name ~topologies =
   if topologies <> [] then []
   else
     let config =
       Fpp.Check.config ~warning_spec:[ Fpp.Check.Disable_all ] ~error_spec:[]
     in
-    Fpp.Check.state_machines config tu
-      (List.map
-         (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data)
-         (Common.state_machines ~name:sm_name tu))
+    let sms = Common.state_machines ~name:sm_name tu in
+    match
+      Fpp.Check.state_machines config tu
+        (List.map (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data) sms)
+    with
+    | [] -> List.concat_map Fpp.Gen_ml.errors sms
+    | errors -> errors
 
 let run ~output ~sm_name ~target ~topologies files =
   match Common.parse_files files with

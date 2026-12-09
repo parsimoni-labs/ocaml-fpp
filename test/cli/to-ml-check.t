@@ -84,3 +84,39 @@ machine, and an undefined type in a struct that it defines.
   $ ofpp to-ml struct.fpp
   ✗ struct.fpp:3:19: error in SM 'S': undefined type 'Missing'
   [1]
+
+Two leaf states, two choices, or a leaf state and a type, that are spelt the
+same in OCaml are an error: A_X and the path A.X of the leaf X in A, Idle and
+the enum Idle, State and the type of states, a_c and the path A.c of the
+choice c in A
+  $ cat > clash.fpp <<EOF
+  > state machine M {
+  >   enum Idle { ON, OFF }
+  >   guard g
+  >   signal s
+  >   initial enter A
+  >   state A {
+  >     initial enter c
+  >     choice c { if g enter X else enter Y }
+  >     state X { on s enter A_X }
+  >     state Y { on s enter a_c }
+  >   }
+  >   state B {
+  >     initial enter c
+  >     choice c { if g enter X else enter X }
+  >     state X { on s enter Idle }
+  >   }
+  >   choice a_c { if g enter A_X else enter B }
+  >   state A_X { on s enter State }
+  >   state Idle { on s enter A }
+  >   state State { on s enter Idle }
+  > }
+  > EOF
+  $ ofpp to-ml -o clash.ml clash.fpp
+  ✗ clash.fpp:18:9: error in SM 'M': state 'A.X' and state 'A_X' have the same OCaml constructor A_X
+  ✗ clash.fpp:20:9: error in SM 'M': state 'State' has the OCaml type name state, which the generated module defines
+  ✗ clash.fpp:2:8: error in SM 'M': state 'Idle' and type 'Idle' have the same OCaml type name idle
+  ✗ clash.fpp:17:10: error in SM 'M': choice 'A.c' and choice 'a_c' have the same OCaml function enter_a_c
+  [1]
+  $ test -e clash.ml
+  [1]

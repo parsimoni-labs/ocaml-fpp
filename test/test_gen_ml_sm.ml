@@ -139,20 +139,19 @@ end = struct
 
   let state t = t.state
 
-  let enter_c t =
-    if G.g t.ctx then (
-      A.a1 t.ctx;
-      { t with state = State S })
+  let enter_c ctx =
+    if G.g ctx then (
+      A.a1 ctx;
+      { state = State S; ctx })
     else (
-      { t with state = State S })
+      { state = State S; ctx })
 
   let step t signal =
     match t.state, signal with
     | _ -> t
 
   let create ctx =
-    let t = { state = State S; ctx } in
-    enter_c t
+    enter_c ctx
 end|}
 
 let test_nested_state () =
@@ -462,22 +461,22 @@ end = struct
 
   let state t = t.state
 
-  let rec enter_c1 t =
-    if G.g1 t.ctx then (
-      { t with state = State S2 })
+  let rec enter_c1 ctx =
+    if G.g1 ctx then (
+      { state = State S2; ctx })
     else (
-      enter_c2 t)
+      enter_c2 ctx)
 
-  and enter_c2 t =
-    if G.g2 t.ctx then (
-      { t with state = State S3 })
+  and enter_c2 ctx =
+    if G.g2 ctx then (
+      { state = State S3; ctx })
     else (
-      { t with state = State S1 })
+      { state = State S1; ctx })
 
   let step t signal =
     match t.state, signal with
     | State S1, S ->
-        enter_c1 t
+        enter_c1 t.ctx
     | _ -> t
 
   let create ctx =
