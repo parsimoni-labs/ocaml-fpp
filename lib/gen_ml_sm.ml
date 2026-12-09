@@ -1,59 +1,211 @@
 open Gen_ml_names
 
-let ocaml_variant_of_const name =
-  let title_case s =
-    if s = "" then s
-    else
-      String.make 1 (Char.uppercase_ascii s.[0])
-      ^ String.lowercase_ascii (String.sub s 1 (String.length s - 1))
-  in
-  String.concat "_" (List.map title_case (String.split_on_char '_' name))
+type rhs =
+  | Variant of string list
+  | Record of (string * string) list
+  | Abbrev of string
 
-let collect_actions members =
-  List.filter_map
-    (fun ann ->
+type type_def = { name : string; rhs : rhs }
+type call = { fn : string; arg : string option }
+type goto = Stay | State of string | Choice of call
+type effect_ = { run : call list; goto : goto }
+
+type choice = {
+  fn : string;
+  param : string option;
+  guard : call;
+  if_ : effect_;
+  else_ : effect_;
+}
+
+type case = {
+  signal : string;
+  var : string option;
+  guard : call option;
+  effect_ : effect_;
+}
+
+type leaf_step = { state : string; cases : case list; others : bool }
+type step = { leaves : leaf_step list; catch_all : bool }
+
+type t = {
+  name : string;
+  types : type_def list;
+  states : (string * string) list;
+  signals : (string * string option) list;
+  module_types : (string * (string * string) list) list;
+  params : (string * string) list;
+  ctx : string option;
+  choices : choice list;
+  rec_ : bool;
+  step : step option;
+  create : effect_;
+}
+
+(* {1:builder Builder} *)
+
+let ( let* ) = Result.bind
+
+(* The values of [rs], or the errors of each of them that is one. *)
+let all rs =
+  match
+    List.partition_map (function Ok x -> Left x | Error e -> Right e) rs
+  with
+  | xs, [] -> Ok xs
+  | _, errors -> Error (List.concat errors)
+
+(* An action or a guard: its name, its OCaml value, and the OCaml type of its
+   value, if any. *)
+type op = { id : Ast.ident Ast.node; value : string; arg : string option }
+
+(* A signal: its name, its OCaml constructor, the OCaml type of its value, if
+   any, and the variable of that value. *)
+type signal = {
+  sid : Ast.ident Ast.node;
+  ctor : string;
+  type_ : string option;
+  var : string option;
+}
+
+(* A type definition: its name, its code and the OCaml spellings of its
+   constants, which are constructors, or of its fields. *)
+type typedef = {
+  tid : Ast.ident Ast.node;
+  def : type_def;
+  members : [ `Constructor | `Field ] * spelling list;
+}
+
+(* The definitions of a state machine body that its code reads. *)
+type defs = {
+  actions : op list;
+  guards : op list;
+  signals : signal list;
+  typedefs : typedef list;
+}
+
+let ocaml_type (tn : Ast.type_name Ast.node) = ocaml_type_of_fpp_type tn.data
+
+let op (id : Ast.ident Ast.node) type_ =
+  { id; value = value [ id.data ]; arg = Option.map ocaml_type type_ }
+
+let typedef (id : Ast.ident Ast.node) members rhs =
+  { tid = id; def = { name = value [ id.data ]; rhs }; members }
+
+let typedef_of : Ast.state_machine_member -> _ = function
+  | Def_enum e ->
+      let constants =
+        List.map
+          (fun ann ->
+            let (c : Ast.def_enum_constant) = (Ast.unannotate ann).Ast.data in
+            ( Fmt.str "constant '%s.%s'" e.name.data c.name.data,
+              c.name,
+              enum_constructor c.name.data ))
+          e.constants
+      in
+      Some
+        (typedef e.name (`Constructor, constants)
+           (Variant (List.map (fun (_, _, c) -> c) constants)))
+  | Def_struct s ->
+      let fields =
+        List.map
+          (fun ann ->
+            let (m : Ast.struct_type_member) = (Ast.unannotate ann).Ast.data in
+            let t = ocaml_type m.type_ in
+            ( ( Fmt.str "field '%s.%s'" s.name.data m.name.data,
+                m.name,
+                value [ m.name.data ] ),
+              match m.size with None -> t | Some _ -> t ^ " array" ))
+          s.members
+      in
+      Some
+        (typedef s.name
+           (`Field, List.map fst fields)
+           (Record (List.map (fun ((_, _, f), t) -> (f, t)) fields)))
+  | Def_array a ->
+      Some
+        (typedef a.name (`Field, [])
+           (Abbrev (ocaml_type a.elt_type ^ " array")))
+  | Def_alias_type a ->
+      Some (typedef a.name (`Field, []) (Abbrev (ocaml_type a.type_)))
+  | _ -> None
+
+let defs members =
+  let empty = { actions = []; guards = []; signals = []; typedefs = [] } in
+  List.fold_right
+    (fun ann d ->
       match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_action a -> Some a
-      | _ -> None)
-    members
+      | Ast.Def_action a -> { d with actions = op a.name a.type_ :: d.actions }
+      | Def_guard g -> { d with guards = op g.name g.type_ :: d.guards }
+      | Def_signal s ->
+          let signal =
+            {
+              sid = s.name;
+              ctor = module_ [ s.name.data ];
+              type_ = Option.map ocaml_type s.type_;
+              var = Option.map (fun _ -> value [ s.name.data ]) s.type_;
+            }
+          in
+          { d with signals = signal :: d.signals }
+      | m -> (
+          match typedef_of m with
+          | Some td -> { d with typedefs = td :: d.typedefs }
+          | None -> d))
+    members empty
 
-let collect_guards members =
-  List.filter_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_guard g -> Some g
-      | _ -> None)
-    members
+(* The functor parameters of the actions and of the guards, and their module
+   types. *)
+let actions_param = "A"
+let actions_type = "ACTIONS"
+let guards_param = "G"
+let guards_type = "GUARDS"
 
-let collect_signals members =
-  List.filter_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_signal s -> Some s
-      | _ -> None)
-    members
+(* The parameters of [Make] and the type of the context, when there are
+   actions or guards: that of the actions, which the guards share. *)
+let functor_params d =
+  let ctx m = m ^ ".ctx" in
+  match (d.actions, d.guards) with
+  | [], [] -> ([], None)
+  | _ :: _, [] -> ([ (actions_param, actions_type) ], Some (ctx actions_param))
+  | [], _ :: _ -> ([ (guards_param, guards_type) ], Some (ctx guards_param))
+  | _ :: _, _ :: _ ->
+      ( [
+          (actions_param, actions_type);
+          (guards_param, guards_type ^ " with type ctx = " ^ ctx actions_param);
+        ],
+        Some (ctx actions_param) )
 
-(* A state machine to generate: its state tree, its leaf states and choices,
-   the name of each, by qualified name, as a list of parts, and the actions and
-   guards that take a value. *)
+(* The module type [name] of the actions or guards [ops], each a function of
+   the context and of its value, if any, that returns [result]. *)
+let module_type name result ops =
+  match ops with
+  | [] -> []
+  | _ ->
+      [
+        ( name,
+          List.map
+            (fun o ->
+              ( o.value,
+                String.concat " -> "
+                  (("ctx" :: Option.to_list o.arg) @ [ result ]) ))
+            ops );
+      ]
+
+(* A state machine as its builder sees it: its name, its state tree, its leaf
+   states and choices, each with its OCaml names, and its actions and
+   guards. *)
 type sm = {
+  sm : string;
   names : Check_env.sm_names;
   leaves : (string * Ast.def_state Ast.node) list;
   choices : (string * Ast.def_choice Ast.node) list;
-  leaf_parts : string -> string list;
-  choice_parts : string -> string list;
-  action_types : (string * bool) list;
-  guard_types : (string * bool) list;
-  has_ctx : bool;
+  leaf_ctor : string -> string;
+  leaf_type : string -> string;
+  choice_fn : string -> string;
+  actions : op list;
+  guards : op list;
 }
 
-let leaf_ctor sm q = module_ (sm.leaf_parts q)
-let leaf_type sm q = value (sm.leaf_parts q)
-let choice_fn sm q = value ("enter" :: sm.choice_parts q)
-
-let sm_of members =
-  let actions = collect_actions members in
-  let guards = collect_guards members in
+let sm_of (def : Ast.def_state_machine) (d : defs) members =
   let names = Check_env.sm_names members in
   let leaves = Check_env.leaves names in
   let choices =
@@ -62,473 +214,452 @@ let sm_of members =
         | q, Check_env.Choice c -> Some (q, c) | _, Check_env.State _ -> None)
       (Check_env.nodes names)
   in
-  let typed name type_ = (name, Option.is_some type_) in
+  let leaf_parts = name_parts (List.map fst leaves) in
+  let choice_parts = name_parts (List.map fst choices) in
   {
+    sm = def.name.data;
     names;
     leaves;
     choices;
-    leaf_parts = name_parts (List.map fst leaves);
-    choice_parts = name_parts (List.map fst choices);
-    action_types =
-      List.map (fun (a : Ast.def_action) -> typed a.name.data a.type_) actions;
-    guard_types =
-      List.map (fun (g : Ast.def_guard) -> typed g.name.data g.type_) guards;
-    has_ctx = actions <> [] || guards <> [];
+    leaf_ctor = (fun q -> module_ (leaf_parts q));
+    leaf_type = (fun q -> value (leaf_parts q));
+    choice_fn = (fun q -> value ("enter" :: choice_parts q));
+    actions = d.actions;
+    guards = d.guards;
   }
+
+(* {2:spellings Spellings} *)
 
 (* The types that the generated module defines whatever the state machine. *)
 let generated_types = [ "state"; "any"; "signal" ]
 
-(* The type definitions of a state machine, by name. *)
-let type_defs members =
-  List.filter_map
-    (fun (ann : Ast.state_machine_member Ast.node Ast.annotated) ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_enum { name; _ }
-      | Ast.Def_struct { name; _ }
-      | Ast.Def_array { name; _ }
-      | Ast.Def_alias_type { name; _ } ->
-          Some (name : Ast.ident Ast.node)
-      | _ -> None)
-    members
-
-(* The errors and the clashes in the state machine [sm]. *)
-let error ~sm = error ~scope:[ (`State_machine, sm) ]
-let clashes ~sm = clashes ~scope:[ (`State_machine, sm) ]
-
-let not_constructor ~sm ((what, id, n) : spelling) =
+let not_constructor ~scope ((what, id, n) : spelling) =
   match n.[0] with
   | 'A' .. 'Z' -> None
   | _ ->
       Some
-        (error ~sm id "%s has no OCaml constructor: %s is not capitalised" what
-           n)
+        (error ~scope id.loc
+           "%s has no OCaml constructor: %s is not capitalised" what n)
 
-let errors (def : Ast.def_state_machine) =
-  match def.members with
-  | None -> []
-  | Some members ->
-      let sm = sm_of members in
-      let leaf f (q, (st : Ast.def_state Ast.node)) =
-        (Fmt.str "state '%s'" q, st.data.name, f sm q)
-      in
-      let ctors = List.map (leaf leaf_ctor) sm.leaves in
-      let types =
-        List.map (leaf leaf_type) sm.leaves
-        @ List.map
-            (fun (id : Ast.ident Ast.node) ->
-              (Fmt.str "type '%s'" id.data, id, value [ id.data ]))
-            (type_defs members)
-      in
-      let fns =
-        List.map
-          (fun (q, (c : Ast.def_choice Ast.node)) ->
-            (Fmt.str "choice '%s'" q, c.data.name, choice_fn sm q))
-          sm.choices
-      in
-      let sm = def.name.data in
-      List.filter_map (not_constructor ~sm) ctors
-      @ clashes ~sm "constructor" ctors
-      @ clashes ~sm ~taken:generated_types "type name" types
-      @ clashes ~sm "function" fns
+(* The errors of the OCaml names of the leaf states and choices of [b] and of
+   the definitions [d]. *)
+let spelling_errors b d =
+  let scope = [ (`State_machine, b.sm) ] in
+  let leaf f (q, (st : Ast.def_state Ast.node)) =
+    (Fmt.str "state '%s'" q, st.data.name, f q)
+  in
+  let ctors = List.map (leaf b.leaf_ctor) b.leaves in
+  let types =
+    List.map (leaf b.leaf_type) b.leaves
+    @ List.map
+        (fun td -> (Fmt.str "type '%s'" td.tid.data, td.tid, td.def.name))
+        d.typedefs
+  in
+  let fns =
+    List.map
+      (fun (q, (c : Ast.def_choice Ast.node)) ->
+        (Fmt.str "choice '%s'" q, c.data.name, b.choice_fn q))
+      b.choices
+  in
+  let constructors cs =
+    List.filter_map (not_constructor ~scope) cs
+    @ clashes ~scope "constructor" cs
+  in
+  let signals =
+    List.map
+      (fun s -> (Fmt.str "signal '%s'" s.sid.data, s.sid, s.ctor))
+      d.signals
+  in
+  let vars =
+    List.filter_map
+      (fun s ->
+        Option.map (fun v -> (Fmt.str "signal '%s'" s.sid.data, s.sid, v)) s.var)
+      d.signals
+  in
+  let members td =
+    match td.members with
+    | `Constructor, cs -> constructors cs
+    | `Field, fs -> clashes ~scope "field" fs
+  in
+  let ops what os =
+    clashes ~scope "value"
+      (List.map (fun o -> (Fmt.str "%s '%s'" what o.id.data, o.id, o.value)) os)
+  in
+  constructors ctors
+  @ clashes ~scope ~taken:generated_types "type name" types
+  @ clashes ~scope "function" fns
+  @ constructors signals
+  @ clashes ~scope ~taken:[ "t" ] "variable" vars
+  @ List.concat_map members d.typedefs
+  @ ops "action" d.actions @ ops "guard" d.guards
 
-let pf = Fmt.pf
+(* {2:resolution Transitions} *)
 
-(* A state machine that Check rejects: the generated code would not be
-   OCaml. *)
-let unchecked what =
-  Fmt.invalid_arg "Gen_ml.pp: unchecked state machine, %s" what
-
-let pp_enum ppf (e : Ast.def_enum) =
-  let name = value [ e.name.data ] in
-  pf ppf "@,@,type %s =" name;
-  List.iter
-    (fun ann ->
-      let (c : Ast.def_enum_constant) = (Ast.unannotate ann).Ast.data in
-      pf ppf "@,  | %s" (ocaml_variant_of_const c.name.data))
-    e.constants
-
-let pp_struct_def ppf (s : Ast.def_struct) =
-  let name = value [ s.name.data ] in
-  pf ppf "@,@,type %s = {" name;
-  List.iter
-    (fun ann ->
-      let (m : Ast.struct_type_member) = (Ast.unannotate ann).Ast.data in
-      let t = ocaml_type_of_fpp_type m.type_.data in
-      let t = match m.size with None -> t | Some _ -> t ^ " array" in
-      pf ppf "@,  %s : %s;" (value [ m.name.data ]) t)
-    s.members;
-  pf ppf "@,}"
-
-let pp_array_def ppf (a : Ast.def_array) =
-  let name = value [ a.name.data ] in
-  let t = ocaml_type_of_fpp_type a.elt_type.data in
-  pf ppf "@,@,type %s = %s array" name t
-
-let pp_alias_type_def ppf (a : Ast.def_alias_type) =
-  let name = value [ a.name.data ] in
-  let t = ocaml_type_of_fpp_type a.type_.data in
-  pf ppf "@,@,type %s = %s" name t
-
-let pp_type_defs ppf members =
-  List.iter
-    (fun (ann : Ast.state_machine_member Ast.node Ast.annotated) ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_enum e -> pp_enum ppf e
-      | Ast.Def_struct s -> pp_struct_def ppf s
-      | Ast.Def_array a -> pp_array_def ppf a
-      | Ast.Def_alias_type a -> pp_alias_type_def ppf a
-      | _ -> ())
-    members
-
-let pp_phantom_types ppf sm leaves =
-  List.iter (fun (q, _) -> pf ppf "@,type %s" (leaf_type sm q)) leaves
-
-let pp_state_gadt ppf sm leaves =
-  pf ppf "@,@,type _ state =";
-  List.iter
-    (fun (q, _) ->
-      pf ppf "@,  | %s : %s state" (leaf_ctor sm q) (leaf_type sm q))
-    leaves;
-  pf ppf "@,@,type any = State : _ state -> any"
-
-let pp_signal_type ppf signals =
-  if signals <> [] then (
-    pf ppf "@,@,type signal =";
-    List.iter
-      (fun (s : Ast.def_signal) ->
-        match s.type_ with
-        | None -> pf ppf "@,  | %s" (module_ [ s.name.data ])
-        | Some tn ->
-            pf ppf "@,  | %s of %s" (module_ [ s.name.data ])
-              (ocaml_type_of_fpp_type tn.data))
-      signals)
-
-let pp_actions_sig ppf actions =
-  if actions <> [] then (
-    pf ppf "@,@,module type ACTIONS = sig";
-    pf ppf "@,  type ctx";
-    List.iter
-      (fun (a : Ast.def_action) ->
-        let extra =
-          match a.type_ with
-          | None -> ""
-          | Some tn -> " -> " ^ ocaml_type_of_fpp_type tn.data
-        in
-        pf ppf "@,  val %s : ctx%s -> unit" (value [ a.name.data ]) extra)
-      actions;
-    pf ppf "@,end")
-
-let pp_guards_sig ppf guards =
-  if guards <> [] then (
-    pf ppf "@,@,module type GUARDS = sig";
-    pf ppf "@,  type ctx";
-    List.iter
-      (fun (g : Ast.def_guard) ->
-        let extra =
-          match g.type_ with
-          | None -> ""
-          | Some tn -> " -> " ^ ocaml_type_of_fpp_type tn.data
-        in
-        pf ppf "@,  val %s : ctx%s -> bool" (value [ g.name.data ]) extra)
-      guards;
-    pf ppf "@,end")
-
-(* Where generated code runs: in [step], where the machine is [t], or in
-   [create] and the choice functions, where only its context is, as [ctx]. *)
-type site = Step | Ctx
-
-let ctx_var = function Step -> "t.ctx" | Ctx -> "ctx"
-
-(* The machine in the leaf state [q]. *)
-let in_state sm site q =
-  let ctor = leaf_ctor sm q in
-  match site with
-  | _ when not sm.has_ctx -> Fmt.str "{ state = State %s }" ctor
-  | Step -> Fmt.str "{ t with state = State %s }" ctor
-  | Ctx -> Fmt.str "{ state = State %s; ctx }" ctor
+(* The error at [loc] of a state machine that Check rejects, whose code
+   cannot be written. *)
+let unchecked b loc what =
+  Error
+    [
+      error
+        ~scope:[ (`State_machine, b.sm) ]
+        loc "%s, which ofpp check rejects" what;
+    ]
 
 (* What the target [qi] of a transition in the state [scope] names. *)
-let target sm ~scope qi =
-  match Check_env.target_node sm.names ~scope qi with
-  | Some n -> n
-  | None -> unchecked "a target that names nothing"
+let target b ~scope (qi : Ast.qual_ident Ast.node) =
+  match Check_env.target_node b.names ~scope qi with
+  | Some n -> Ok n
+  | None -> unchecked b qi.loc "a target that names nothing"
 
-(* Where entering [n] ends, with the states with substates that it passes
-   through and their initial transitions. *)
-let entered sm n =
-  match Check_env.enter sm.names n with
-  | Some e -> e
-  | None -> unchecked "a target that enters no state"
-
-(* [is_typed types name] is [true] when [types] marks the action or guard
-   [name] as taking a value. *)
-let is_typed types name =
-  match List.assoc_opt name types with Some true -> true | _ -> false
+(* Where entering [n], the target at [loc], ends, with the states with
+   substates that it passes through and their initial transitions. *)
+let entered b loc n =
+  match Check_env.enter b.names n with
+  | Some e -> Ok e
+  | None -> unchecked b loc "a target that enters no state"
 
 (* The choices that the branches of the choice [q] enter. *)
-let next_choices sm (q, (c : Ast.def_choice Ast.node)) =
-  List.filter_map
-    (fun (te : Ast.transition_expr Ast.node) ->
-      match
-        entered sm (target sm ~scope:(Check_env.scope_of q) te.data.target)
-      with
-      | _, (q', Check_env.Choice c') -> Some (q', c')
-      | _, (_, Check_env.State _) -> None)
-    (Check_env.choice_transitions c.data)
+let next_choices b (q, (c : Ast.def_choice Ast.node)) =
+  all
+    (List.map
+       (fun (te : Ast.transition_expr Ast.node) ->
+         let qi = te.data.target in
+         let* n = target b ~scope:(Check_env.scope_of q) qi in
+         let* _, final = entered b qi.loc n in
+         match final with
+         | q', Check_env.Choice _ -> Ok [ q' ]
+         | _, Check_env.State _ -> Ok [])
+       (Check_env.choice_transitions c.data))
+  |> Result.map List.concat
 
-(* Whether a choice enters a choice, so that the choice functions need
-   [let rec]. *)
-let choices_need_rec sm =
-  List.exists (fun c -> next_choices sm c <> []) sm.choices
-
-(* Whether the choice [c], or a choice that it enters, uses a typed action or
-   guard, so that its function takes the value of the signal. The other actions
-   that a choice runs, those of the states that it exits and enters, take no
-   value. *)
-let choice_needs_value sm c =
-  let rec go seen ((q, (c : Ast.def_choice Ast.node)) as n) =
-    (not (List.mem q seen))
-    && (is_typed sm.guard_types c.data.guard.data
-       || List.exists
-            (fun (act : Ast.ident Ast.node) ->
-              is_typed sm.action_types act.data)
-            (c.data.if_.data.actions @ c.data.else_.data.actions)
-       || List.exists (go (q :: seen)) (next_choices sm n))
+(* The choices of [b] whose functions take the value of the signal: those
+   that use a typed action or guard, or that enter such a choice. The other
+   actions that a choice runs, those of the states that it exits and enters,
+   take no value. *)
+let valued b next =
+  let typed ops (id : Ast.ident Ast.node) =
+    List.exists (fun o -> o.id.data = id.data && o.arg <> None) ops
   in
-  go [] c
+  let local (_, (c : Ast.def_choice Ast.node)) =
+    typed b.guards c.data.guard
+    || List.exists (typed b.actions)
+         (c.data.if_.data.actions @ c.data.else_.data.actions)
+  in
+  let locals =
+    List.filter_map (fun c -> if local c then Some (fst c) else None) b.choices
+  in
+  let rec reaches seen q =
+    List.mem q locals
+    || List.exists
+         (fun q' -> (not (List.mem q' seen)) && reaches (q' :: seen) q')
+         (Option.value ~default:[] (List.assoc_opt q next))
+  in
+  List.filter (fun q -> reaches [ q ] q) (List.map fst b.choices)
 
-let signal_value what = function Some v -> v | None -> unchecked what
+(* The call of the action or guard [id] of [ops], the values of [param],
+   which takes the value [value] of the signal when it is typed. *)
+let call b ~what ~param ops ~value (id : Ast.ident Ast.node) =
+  match List.find_opt (fun o -> o.id.data = id.data) ops with
+  | None -> unchecked b id.loc ("an undefined " ^ what)
+  | Some o -> (
+      let fn = param ^ "." ^ o.value in
+      match (o.arg, value) with
+      | None, _ -> Ok { fn; arg = None }
+      | Some _, Some _ -> Ok { fn; arg = value }
+      | Some _, None ->
+          unchecked b id.loc ("a typed " ^ what ^ " without a value"))
 
-let pp_actions ppf sm ~site ~sig_var ~indent acts =
-  List.iter
-    (fun (act : Ast.ident Ast.node) ->
-      let n = value [ act.data ] in
-      if is_typed sm.action_types act.data then
-        let v = signal_value "a typed action without a value" sig_var in
-        pf ppf "@,%sA.%s %s %s;" indent n (ctx_var site) v
-      else pf ppf "@,%sA.%s %s;" indent n (ctx_var site))
-    acts
+let action b = call b ~what:"action" ~param:actions_param b.actions
+let guard b = call b ~what:"guard" ~param:guards_param b.guards
+let actions b ~value acts = all (List.map (action b ~value) acts)
 
-(* The entry behaviour of [n]: the entry actions of each state with substates
-   that it passes through, each followed by the actions of its initial
-   transition, then the entry actions of the leaf state that it ends in, or the
-   function of the choice. *)
-let pp_enter ppf sm ~site ~sig_var ~indent n =
-  let steps, final = entered sm n in
-  pp_actions ppf sm ~site ~sig_var ~indent
-    (List.concat_map
-       (fun ( ((_, st) : _ * Ast.def_state Ast.node),
-              (te : Ast.transition_expr Ast.node) ) ->
-         Check_env.entry_actions st.data @ te.data.actions)
-       steps);
+(* A builder of transitions that knows which choices take the value of the
+   signal. *)
+type transitions = { b : sm; valued : string list }
+
+(* The entry behaviour of [n], the target at [loc]: the entry actions of each
+   state with substates that it passes through, each followed by the actions
+   of its initial transition, then the entry actions of the leaf state that
+   it ends in, or the function of the choice. *)
+let enter t ~value loc n =
+  let* steps, final = entered t.b loc n in
+  let passed =
+    List.concat_map
+      (fun ( ((_, st) : _ * Ast.def_state Ast.node),
+             (te : Ast.transition_expr Ast.node) ) ->
+        Check_env.entry_actions st.data @ te.data.actions)
+      steps
+  in
   match final with
-  | q, Check_env.Choice c ->
-      if choice_needs_value sm (q, c) then
-        let v =
-          signal_value "a choice that needs a value without one" sig_var
-        in
-        pf ppf "@,%s%s %s %s" indent (choice_fn sm q) (ctx_var site) v
-      else pf ppf "@,%s%s %s" indent (choice_fn sm q) (ctx_var site)
+  | q, Check_env.Choice _ ->
+      let* run = actions t.b ~value passed in
+      let* arg =
+        match (List.mem q t.valued, value) with
+        | false, _ -> Ok None
+        | true, Some _ -> Ok value
+        | true, None ->
+            unchecked t.b loc "a choice that needs a value without one"
+      in
+      Ok { run; goto = Choice { fn = t.b.choice_fn q; arg } }
   | q, Check_env.State leaf ->
-      pp_actions ppf sm ~site ~sig_var ~indent
-        (Check_env.entry_actions leaf.data);
-      pf ppf "@,%s%s" indent (in_state sm site q)
+      let* run =
+        actions t.b ~value (passed @ Check_env.entry_actions leaf.data)
+      in
+      Ok { run; goto = State (t.b.leaf_ctor q) }
 
 (* The transition [te] from the leaf state or choice [source], written in the
    state [scope]: the exit actions of the states that it leaves, innermost
    first, its actions, the entry actions of the states that it enters around
    its target, outermost first, then the entry behaviour of its target. *)
-let pp_external ppf sm ~site ~sig_var ~indent ~source ~scope
-    (te : Ast.transition_expr Ast.node) =
-  let ((q, _) as n) = target sm ~scope te.data.target in
-  let exits, entries = Check_env.crossed sm.names ~source ~target:q in
-  let actions f =
+let external_ t ~value ~source ~scope (te : Ast.transition_expr Ast.node) =
+  let qi = te.data.target in
+  let* ((q, _) as n) = target t.b ~scope qi in
+  let exits, entries = Check_env.crossed t.b.names ~source ~target:q in
+  let states f =
     List.concat_map (fun ((_, st) : _ * Ast.def_state Ast.node) -> f st.data)
   in
-  pp_actions ppf sm ~site ~sig_var ~indent
-    (actions Check_env.exit_actions exits
-    @ te.data.actions
-    @ actions Check_env.entry_actions entries);
-  pp_enter ppf sm ~site ~sig_var ~indent n
-
-(* A typed action in a choice makes the choice take [v], so [sig_var] is
-   always set when its actions need a value. *)
-let pp_choice_fn ppf sm ~needs_rec ~first
-    ((q, (c : Ast.def_choice Ast.node)) as n) =
-  let keyword =
-    if !first then (
-      first := false;
-      if needs_rec then "let rec" else "let")
-    else "and"
+  let* run =
+    actions t.b ~value
+      (states Check_env.exit_actions exits
+      @ te.data.actions
+      @ states Check_env.entry_actions entries)
   in
-  let needs_val = choice_needs_value sm n in
-  if needs_val then pf ppf "@,@,  %s %s ctx v =" keyword (choice_fn sm q)
-  else pf ppf "@,@,  %s %s ctx =" keyword (choice_fn sm q);
-  let sig_var = if needs_val then Some "v" else None in
-  let body te =
-    pp_external ppf sm ~site:Ctx ~sig_var ~indent:"      " ~source:q
-      ~scope:(Check_env.scope_of q) te;
-    pf ppf ")"
+  let* e = enter t ~value qi.loc n in
+  Ok { e with run = run @ e.run }
+
+let choice t (q, (c : Ast.def_choice Ast.node)) =
+  let param = if List.mem q t.valued then Some "v" else None in
+  let branch =
+    external_ t ~value:param ~source:q ~scope:(Check_env.scope_of q)
   in
-  let g = c.data.guard.data in
-  if is_typed sm.guard_types g then
-    pf ppf "@,    if G.%s ctx v then (" (value [ g ])
-  else pf ppf "@,    if G.%s ctx then (" (value [ g ]);
-  body c.data.if_;
-  pf ppf "@,    else (";
-  body c.data.else_
+  let* guard = guard t.b ~value:param c.data.guard in
+  let* if_ = branch c.data.if_ in
+  let* else_ = branch c.data.else_ in
+  Ok { fn = t.b.choice_fn q; param; guard; if_; else_ }
 
-(* The transition [tr] of the state [scope], from the leaf state [source]. *)
-let pp_transition ppf sm ~sig_var ~source
-    (scope, (tr : Ast.spec_state_transition)) =
-  let indent = "        " in
-  match tr.action with
-  | Ast.Transition te ->
-      pp_external ppf sm ~site:Step ~sig_var ~indent ~source ~scope te
-  | Ast.Do acts ->
-      pp_actions ppf sm ~site:Step ~sig_var ~indent acts;
-      pf ppf "@,        t"
-
-let pp_guarded ppf sm ~sig_var ~source guarded unguarded =
-  List.iteri
-    (fun i ((_, (tr : Ast.spec_state_transition)) as t) ->
-      let g = Option.get tr.guard in
-      let kw = if i = 0 then "if" else "else if" in
-      if is_typed sm.guard_types g.data then
-        let v = signal_value "a typed guard without a value" sig_var in
-        pf ppf "@,        %s G.%s t.ctx %s then begin" kw (value [ g.data ]) v
-      else pf ppf "@,        %s G.%s t.ctx then begin" kw (value [ g.data ]);
-      pp_transition ppf sm ~sig_var ~source t;
-      pf ppf "@,        end")
-    guarded;
-  match unguarded with
-  | [ t ] ->
-      pf ppf "@,        else begin";
-      pp_transition ppf sm ~sig_var ~source t;
-      pf ppf "@,        end"
-  | _ -> pf ppf "@,        else t"
-
-(* Whether some transition in [transitions] is triggered by signal [s]. *)
-let handles transitions (s : Ast.def_signal) =
-  List.exists
-    (fun (_, (tr : Ast.spec_state_transition)) -> tr.signal.data = s.name.data)
-    transitions
-
-(* Emit the match case for signal [s] in the leaf state [source], whose
-   transitions triggered by [s] are [matching]. *)
-let pp_signal_case ppf sm ~source (s : Ast.def_signal) matching =
-  let sig_ctor = module_ [ s.name.data ] in
-  let sig_var =
-    match s.type_ with None -> None | Some _ -> Some (value [ s.name.data ])
+(* The transition [tr] of the state [scope], from the leaf state [source], on
+   the signal [s]. *)
+let case t ~source s (scope, (tr : Ast.spec_state_transition)) =
+  let var = s.var in
+  let* guard =
+    match tr.guard with
+    | None -> Ok None
+    | Some g -> Result.map Option.some (guard t.b ~value:var g)
   in
-  let sig_pat =
-    match sig_var with None -> sig_ctor | Some v -> Fmt.str "%s %s" sig_ctor v
+  let* effect_ =
+    match tr.action with
+    | Ast.Transition te -> external_ t ~value:var ~source ~scope te
+    | Ast.Do acts ->
+        let* run = actions t.b ~value:var acts in
+        Ok { run; goto = Stay }
   in
-  pf ppf "@,    | State %s, %s ->" (leaf_ctor sm source) sig_pat;
-  let guarded, unguarded =
-    List.partition
-      (fun (_, (tr : Ast.spec_state_transition)) -> Option.is_some tr.guard)
-      matching
-  in
-  if guarded <> [] then pp_guarded ppf sm ~sig_var ~source guarded unguarded
-  else
-    match unguarded with
-    | [ t ] -> pp_transition ppf sm ~sig_var ~source t
-    | _ -> ()
+  Ok { signal = s.ctor; var; guard; effect_ }
 
-let pp_step_leaf ppf sm signals (q, _) =
-  let transitions = Check_env.transitions sm.names q in
-  List.iter
-    (fun (s : Ast.def_signal) ->
-      let matching =
-        List.filter
-          (fun (_, (tr : Ast.spec_state_transition)) ->
-            tr.signal.data = s.name.data)
-          transitions
-      in
-      if matching <> [] then pp_signal_case ppf sm ~source:q s matching)
-    signals;
-  let n_handled = List.length (List.filter (handles transitions) signals) in
-  if n_handled > 0 && n_handled < List.length signals then
-    pf ppf "@,    | State %s, _ -> t" (leaf_ctor sm q)
-
-let pp_step ppf sm signals =
-  pf ppf "@,@,  let step t signal =";
-  pf ppf "@,    match t.state, signal with";
-  List.iter (pp_step_leaf ppf sm signals) sm.leaves;
-  let needs_final_catchall =
-    List.exists
-      (fun (q, _) ->
-        let trs = Check_env.transitions sm.names q in
-        not (List.exists (handles trs) signals))
-      sm.leaves
+(* The transitions of the leaf state [q] on each of [signals] that it
+   handles. *)
+let leaf_step t signals (q, _) =
+  let transitions = Check_env.transitions t.b.names q in
+  let* cases =
+    all
+      (List.filter_map
+         (fun s ->
+           match
+             List.filter
+               (fun (_, (tr : Ast.spec_state_transition)) ->
+                 tr.signal.data = s.sid.data)
+               transitions
+           with
+           | [] -> None
+           | [ tr ] -> Some (case t ~source:q s tr)
+           | _ :: (_, tr) :: _ ->
+               Some
+                 (unchecked t.b tr.signal.loc
+                    "a state with two transitions on a signal"))
+         signals)
   in
-  if needs_final_catchall then pf ppf "@,    | _ -> t"
+  let n = List.length cases in
+  Ok
+    {
+      state = t.b.leaf_ctor q;
+      cases;
+      others = n > 0 && n < List.length signals;
+    }
+
+let step t signals =
+  match signals with
+  | [] -> Ok None
+  | _ ->
+      let* leaves = all (List.map (leaf_step t signals) t.b.leaves) in
+      Ok
+        (Some
+           {
+             leaves = List.filter (fun l -> l.cases <> []) leaves;
+             catch_all = List.exists (fun l -> l.cases = []) leaves;
+           })
 
 (* The initial transition of the state machine: its actions, then the entry
    behaviour of its target. *)
-let pp_create ppf sm initial =
-  let ctx_param = if sm.has_ctx then "ctx" else "()" in
-  pf ppf "@,@,  let create %s =" ctx_param;
-  match initial with
-  | None -> unchecked "no initial transition"
-  | Some (te : Ast.transition_expr Ast.node) ->
-      let indent = "    " in
-      pp_actions ppf sm ~site:Ctx ~sig_var:None ~indent te.data.actions;
-      pp_enter ppf sm ~site:Ctx ~sig_var:None ~indent
-        (target sm ~scope:"" te.data.target)
+let initial t (def : Ast.def_state_machine) =
+  match Check_env.initial_transition (Check_env.root t.b.names) with
+  | None -> unchecked t.b def.name.loc "no initial transition"
+  | Some te ->
+      let qi = te.data.target in
+      let* run = actions t.b ~value:None te.data.actions in
+      let* n = target t.b ~scope:"" qi in
+      let* e = enter t ~value:None qi.loc n in
+      Ok { e with run = run @ e.run }
 
-let pp_functor ppf sm signals ~has_actions ~has_guards initial =
-  let a_param = if has_actions then " (A : ACTIONS)" else "" in
-  let g_constraint =
-    if has_guards && has_actions then " (G : GUARDS with type ctx = A.ctx)"
-    else if has_guards then " (G : GUARDS)"
-    else ""
+let machine def (d : defs) b =
+  let* next =
+    all
+      (List.map
+         (fun c -> Result.map (fun qs -> (fst c, qs)) (next_choices b c))
+         b.choices)
   in
-  pf ppf "@,@,module Make%s%s : sig" a_param g_constraint;
-  pf ppf "@,  type t";
-  let ctx_param =
-    if has_actions then "A.ctx -> "
-    else if has_guards then "G.ctx -> "
-    else "unit -> "
-  in
-  pf ppf "@,  val create : %st" ctx_param;
-  pf ppf "@,  val state : t -> any";
-  if signals <> [] then pf ppf "@,  val step : t -> signal -> t";
-  pf ppf "@,end = struct";
-  if sm.has_ctx then
-    let ctx_type = if has_actions then "A.ctx" else "G.ctx" in
-    pf ppf "@,  type t = { state : any; ctx : %s }" ctx_type
-  else pf ppf "@,  type t = { state : any }";
-  pf ppf "@,@,  let state t = t.state";
-  let first = ref true in
-  let needs_rec = choices_need_rec sm in
-  List.iter (pp_choice_fn ppf sm ~needs_rec ~first) sm.choices;
-  if signals <> [] then pp_step ppf sm signals;
-  pp_create ppf sm initial;
-  pf ppf "@,end"
+  let t = { b; valued = valued b next } in
+  let* choices = all (List.map (choice t) b.choices) in
+  let* step = step t d.signals in
+  let* create = initial t def in
+  let params, ctx = functor_params d in
+  Ok
+    {
+      name = b.sm;
+      types = List.map (fun td -> td.def) d.typedefs;
+      states = List.map (fun (q, _) -> (b.leaf_ctor q, b.leaf_type q)) b.leaves;
+      signals = List.map (fun s -> (s.ctor, s.type_)) d.signals;
+      module_types =
+        module_type actions_type "unit" d.actions
+        @ module_type guards_type "bool" d.guards;
+      params;
+      ctx;
+      choices;
+      rec_ = List.exists (fun (_, qs) -> qs <> []) next;
+      step;
+      create;
+    }
 
-let pp ppf (def : Ast.def_state_machine) =
+let v (def : Ast.def_state_machine) =
   match def.members with
-  | None -> ()
-  | Some members ->
-      (match errors def with
-      | [] -> ()
-      | e :: _ -> Fmt.invalid_arg "Gen_ml.pp: %s" e.msg);
-      let sm = sm_of members in
-      let actions = collect_actions members in
-      let guards = collect_guards members in
-      let signals = collect_signals members in
-      pf ppf "@[<v>(* Generated by ofpp to-ml from state machine %s *)"
-        def.name.data;
-      pp_type_defs ppf members;
-      pp_phantom_types ppf sm sm.leaves;
-      pp_state_gadt ppf sm sm.leaves;
-      pp_signal_type ppf signals;
-      pp_actions_sig ppf actions;
-      pp_guards_sig ppf guards;
-      pp_functor ppf sm signals ~has_actions:(actions <> [])
-        ~has_guards:(guards <> [])
-        (Check_env.initial_transition (Check_env.root sm.names));
-      pf ppf "@]@."
+  | None -> Ok None
+  | Some members -> (
+      let d = defs members in
+      let b = sm_of def d members in
+      match (spelling_errors b d, machine def d b) with
+      | [], Ok m -> Ok (Some m)
+      | errors, Ok _ -> Error errors
+      | errors, Error more -> Error (errors @ more))
+
+(* {1:fmt Formatting} *)
+
+let pp_rhs ppf = function
+  | Variant constructors ->
+      Fmt.pf ppf "@[<2>Variant@ %a@]" Fmt.Dump.(list string) constructors
+  | Record fields ->
+      Fmt.pf ppf "@[<2>Record@ %a@]" Fmt.Dump.(list (pair string string)) fields
+  | Abbrev typ -> Fmt.pf ppf "@[<2>Abbrev@ %a@]" Fmt.Dump.string typ
+
+let pp_type_def ppf { name; rhs } =
+  Fmt.Dump.(
+    record
+      [
+        field "name" (Fun.const name) string; field "rhs" (Fun.const rhs) pp_rhs;
+      ])
+    ppf ()
+
+let pp_call ppf { fn; arg } =
+  Fmt.Dump.(
+    record
+      [
+        field "fn" (Fun.const fn) string;
+        field "arg" (Fun.const arg) (option string);
+      ])
+    ppf ()
+
+let pp_goto ppf = function
+  | Stay -> Fmt.string ppf "Stay"
+  | State constructor ->
+      Fmt.pf ppf "@[<2>State@ %a@]" Fmt.Dump.string constructor
+  | Choice call -> Fmt.pf ppf "@[<2>Choice@ %a@]" pp_call call
+
+let pp_effect ppf { run; goto } =
+  Fmt.Dump.(
+    record
+      [
+        field "run" (Fun.const run) (list pp_call);
+        field "goto" (Fun.const goto) pp_goto;
+      ])
+    ppf ()
+
+let pp_choice ppf ({ fn; param; guard; if_; else_ } : choice) =
+  Fmt.Dump.(
+    record
+      [
+        field "fn" (Fun.const fn) string;
+        field "param" (Fun.const param) (option string);
+        field "guard" (Fun.const guard) pp_call;
+        field "if_" (Fun.const if_) pp_effect;
+        field "else_" (Fun.const else_) pp_effect;
+      ])
+    ppf ()
+
+let pp_case ppf { signal = constructor; var; guard; effect_ } =
+  Fmt.Dump.(
+    record
+      [
+        field "signal" (Fun.const constructor) string;
+        field "var" (Fun.const var) (option string);
+        field "guard" (Fun.const guard) (option pp_call);
+        field "effect_" (Fun.const effect_) pp_effect;
+      ])
+    ppf ()
+
+let pp_leaf_step ppf { state; cases; others } =
+  Fmt.Dump.(
+    record
+      [
+        field "state" (Fun.const state) string;
+        field "cases" (Fun.const cases) (list pp_case);
+        field "others" (Fun.const others) Fmt.bool;
+      ])
+    ppf ()
+
+let pp_step ppf { leaves; catch_all } =
+  Fmt.Dump.(
+    record
+      [
+        field "leaves" (Fun.const leaves) (list pp_leaf_step);
+        field "catch_all" (Fun.const catch_all) Fmt.bool;
+      ])
+    ppf ()
+
+let pp ppf
+    {
+      name;
+      types;
+      states;
+      signals;
+      module_types;
+      params;
+      ctx;
+      choices;
+      rec_;
+      step;
+      create;
+    } =
+  Fmt.Dump.(
+    record
+      [
+        field "name" (Fun.const name) string;
+        field "types" (Fun.const types) (list pp_type_def);
+        field "states" (Fun.const states) (list (pair string string));
+        field "signals" (Fun.const signals) (list (pair string (option string)));
+        field "module_types" (Fun.const module_types)
+          (list (pair string (list (pair string string))));
+        field "params" (Fun.const params) (list (pair string string));
+        field "ctx" (Fun.const ctx) (option string);
+        field "choices" (Fun.const choices) (list pp_choice);
+        field "rec_" (Fun.const rec_) Fmt.bool;
+        field "step" (Fun.const step) (option pp_step);
+        field "create" (Fun.const create) pp_effect;
+      ])
+    ppf ()

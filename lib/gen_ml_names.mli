@@ -30,6 +30,11 @@ val flag : string list -> string
     joined by [-] in place of each underscore, e.g. [["left"; "gain"]] gives
     ["left-gain"]. *)
 
+val enum_constructor : string -> string
+(** [enum_constructor c] is the OCaml constructor of the enum constant [c]: each
+    part of [c] between underscores in lowercase with its first letter
+    capitalised, joined by [_], e.g. ["FAST_MODE"] gives ["Fast_Mode"]. *)
+
 (** {1:types Types} *)
 
 val ocaml_type_of_fpp_type :
@@ -62,10 +67,10 @@ type spelling = string * Ast.ident Ast.node * string
 
 val error :
   scope:Check.scope ->
-  Ast.ident Ast.node ->
+  Ast.loc ->
   ('a, Format.formatter, unit, Check.diagnostic) format4 ->
   'a
-(** [error ~scope id fmt] is the error in [scope] at [id] whose message [fmt]
+(** [error ~scope loc fmt] is the error in [scope] at [loc] whose message [fmt]
     formats. *)
 
 val clashes :

@@ -32,20 +32,16 @@ let run ~output ~sm_name ~target ~topologies files =
               Fmt.epr "%a %a@." Common.pp_err () Fpp.Check.pp_diagnostic d)
             errors;
           1
-      | Ok file -> (
-          match Fmt.str "%a" Fpp.Gen_ml.pp_ml file with
-          | exception Invalid_argument msg ->
-              Fmt.epr "%a %s@." Common.pp_err () msg;
-              1
-          | text ->
-              (match job with
-              | Library _ -> Common.write_output output text
-              | Unikernel _ ->
-                  let path = Option.value output ~default:"main.ml" in
-                  Common.write_output (Some path) text;
-                  Common.write_file (mli_path_of path)
-                    (Fmt.str "%a" Fpp.Gen_ml.pp_mli file));
-              0))
+      | Ok file ->
+          let text = Fmt.str "%a" Fpp.Gen_ml.pp_ml file in
+          (match job with
+          | Library _ -> Common.write_output output text
+          | Unikernel _ ->
+              let path = Option.value output ~default:"main.ml" in
+              Common.write_output (Some path) text;
+              Common.write_file (mli_path_of path)
+                (Fmt.str "%a" Fpp.Gen_ml.pp_mli file));
+          0)
 
 let topologies_t =
   let parse s =

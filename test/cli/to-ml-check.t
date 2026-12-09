@@ -120,3 +120,42 @@ choice c in A
   [1]
   $ test -e clash.ml
   [1]
+
+Two signals, two actions, two guards, two constants of an enum or two
+fields of a struct that are spelt the same in OCaml are an error, as is a
+signal or a constant whose name is not capitalised in OCaml, and a typed
+signal whose value is spelt as the machine t that its transitions read:
+S and s, do_it and doIt, G and g, A_B and a_b, x_y and xY, _s and _a, t
+  $ cat > names.fpp <<EOF
+  > state machine M {
+  >   action doIt
+  >   action do_it
+  >   guard g
+  >   guard G
+  >   signal s
+  >   signal S
+  >   signal _s
+  >   signal t: U32
+  >   enum E { A_B, a_b, _a }
+  >   struct P { xY: U32, x_y: U32 }
+  >   initial enter A
+  >   state A {
+  >     on s if g do { doIt, do_it } enter A
+  >     on S if G enter A
+  >     on _s enter A
+  >     on t enter A
+  >   }
+  > }
+  > EOF
+  $ ofpp to-ml -o names.ml names.fpp
+  ✗ names.fpp:8:10: error in SM 'M': signal '_s' has no OCaml constructor: _s is not capitalised
+  ✗ names.fpp:7:10: error in SM 'M': signal 's' and signal 'S' have the same OCaml constructor S
+  ✗ names.fpp:9:10: error in SM 'M': signal 't' has the OCaml variable t, which the generated module defines
+  ✗ names.fpp:10:22: error in SM 'M': constant 'E._a' has no OCaml constructor: _A is not capitalised
+  ✗ names.fpp:10:17: error in SM 'M': constant 'E.A_B' and constant 'E.a_b' have the same OCaml constructor A_B
+  ✗ names.fpp:11:23: error in SM 'M': field 'P.xY' and field 'P.x_y' have the same OCaml field x_y
+  ✗ names.fpp:3:10: error in SM 'M': action 'doIt' and action 'do_it' have the same OCaml value do_it
+  ✗ names.fpp:5:9: error in SM 'M': guard 'g' and guard 'G' have the same OCaml value g
+  [1]
+  $ test -e names.ml
+  [1]

@@ -80,6 +80,12 @@ let unused v = "_" ^ v
 let module_ parts = String.capitalize_ascii (String.concat "_" parts)
 let flag parts = String.map (fun c -> if c = '_' then '-' else c) (snake parts)
 
+let enum_constructor c =
+  String.concat "_"
+    (List.map
+       (fun s -> String.capitalize_ascii (String.lowercase_ascii s))
+       (String.split_on_char '_' c))
+
 (* The OCaml types of FPP types: a scalar, which is also the name of its
    Cmdliner converter, or the type that a named FPP type stands for. *)
 type ocaml_type = Bool | Int | Int64 | Float | String | Named
@@ -159,10 +165,8 @@ let name_parts qs =
 
 type spelling = string * Ast.ident Ast.node * string
 
-let error ~scope (id : Ast.ident Ast.node) fmt =
-  Fmt.kstr
-    (fun msg -> { Check.severity = `Error; loc = id.loc; scope; msg })
-    fmt
+let error ~scope loc fmt =
+  Fmt.kstr (fun msg -> { Check.severity = `Error; loc; scope; msg }) fmt
 
 let clashes ~scope ?(taken = []) kind (spellings : spelling list) =
   let seen = Hashtbl.create 16 in
@@ -172,11 +176,11 @@ let clashes ~scope ?(taken = []) kind (spellings : spelling list) =
       match Hashtbl.find_opt seen n with
       | Some (Some first) ->
           Some
-            (error ~scope id "%s and %s have the same OCaml %s %s" first what
-               kind n)
+            (error ~scope id.Ast.loc "%s and %s have the same OCaml %s %s" first
+               what kind n)
       | Some None ->
           Some
-            (error ~scope id
+            (error ~scope id.Ast.loc
                "%s has the OCaml %s %s, which the generated module defines" what
                kind n)
       | None ->
