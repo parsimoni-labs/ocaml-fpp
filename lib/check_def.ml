@@ -43,11 +43,7 @@ let module_dictionary_flags members =
 
 (* The file that the path of [sl] names: relative to the file of [sl]. *)
 let specified (sl : Ast.spec_loc) =
-  let path = sl.path.data in
-  Path.normalize
-    (if Filename.is_relative path then
-       Filename.concat (Filename.dirname sl.path.loc.file) path
-     else path)
+  Path.normalize (Path.resolve ~from:sl.path.loc.file sl.path.data)
 
 (* The path of [sl] names the file that holds [def], or the expansion that
    [def] is in. *)

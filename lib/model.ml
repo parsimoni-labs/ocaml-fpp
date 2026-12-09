@@ -385,11 +385,7 @@ let resolve_instance ctx full =
       let opt e = Option.map (int_exn ~what:"instance constant" ienv) e in
       let base = int_exn ~what:"base id" ienv i.base_id in
       let dict = dictionary env comp.members in
-      let rel_file f =
-        if Filename.is_relative f then
-          Filename.concat (Filename.dirname i.name.loc.file) f
-        else f
-      in
+      let rel_file = Path.resolve ~from:i.name.loc.file in
       {
         name = full;
         component;
