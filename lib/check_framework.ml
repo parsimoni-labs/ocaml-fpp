@@ -111,7 +111,7 @@ let check_constant ~scope ~loc env name (c : Ast.def_constant) rule =
   match (fst (eval_typed ~scope env c.value), rule) with
   | Int n, Nonnegative when n < 0 -> invalid "integer value" n
   | Int n, Positive when n <= 0 -> invalid "integer value" n
-  | Int n, String_size when n < 0 || n > 0x7FFFFFFF -> invalid "string size" n
+  | Int n, String_size when n < 0 || n > max_int32 -> invalid "string size" n
   | (Int _ | Unknown), _ -> []
   | (Float _ | String _ | Bool _ | Enum _ | Array _ | Struct _), _ ->
       [
