@@ -52,9 +52,12 @@ val with_severity :
 val errors : string -> Fpp.Check.diagnostic list
 (** [errors s] is the errors among [diags s]. *)
 
+val line : Fpp.Check.diagnostic -> string
+(** [line d] is [d] as [line:col: msg]. *)
+
 val error_lines : string -> string list
-(** [error_lines s] is each of [errors s] as [line:col: msg], in the order of
-    their locations. *)
+(** [error_lines s] is the {!line} of each of [errors s], in the order of their
+    locations. *)
 
 val warnings : string -> Fpp.Check.diagnostic list
 (** [warnings s] is the warnings among [diags s]. *)
@@ -113,9 +116,9 @@ module Upstream : sig
       or, when it prints none there, the lines of every location of [ref_txt],
       without their columns. *)
 
-  val at : position list -> file:string -> line:int -> col:int -> bool
-  (** [at positions ~file ~line ~col] is [true] iff the base name of [file],
-      [line] and [col] are those of a position of [positions], whose column
+  val at : position list -> Fpp.Ast.loc -> bool
+  (** [at positions loc] is [true] iff the base name of the file of [loc], its
+      line and its column are those of a position of [positions], whose column
       counts only if it has one. *)
 
   val cases :

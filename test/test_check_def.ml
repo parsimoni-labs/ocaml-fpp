@@ -25,18 +25,23 @@ let test_locate_system () =
 (* The path of a located definition is checked at its first location
    specifier; the others must give the same path. *)
 let test_locate_once () =
-  let lines src =
-    List.map (fun (d : Fpp.Check.diagnostic) -> d.loc.line) (errors src)
-  in
-  Alcotest.(check (list int))
-    "two specifiers" [ 1 ]
-    (lines
+  Alcotest.(check (list string))
+    "two specifiers"
+    [
+      "1:22: location path 'wrong.fpp' does not name the file of the \
+       definition at <string>:3:10";
+    ]
+    (error_lines
        "locate constant c at \"wrong.fpp\"\n\
         locate constant c at \"wrong.fpp\"\n\
         constant c = 0\n");
-  Alcotest.(check (list int))
-    "a template and its expansion" [ 2 ]
-    (lines
+  Alcotest.(check (list string))
+    "a template and its expansion"
+    [
+      "2:24: location path 'wrong.fpp' does not name the file of the \
+       definition at <string>:5:1";
+    ]
+    (error_lines
        "module template T {\n\
        \  locate constant c at \"wrong.fpp\"\n\
        \  constant c = 0\n\
@@ -494,11 +499,6 @@ let test_scoped_definitions () =
    resolve in the enclosing scopes, and fpp-check reports an undefined one at
    the name, wherever the definition uses it. *)
 let test_scoped_names () =
-  let at src =
-    List.map
-      (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col))
-      (errors src)
-  in
   let scopes =
     [
       ("module", Fmt.str "module M {\n%s\n}");
@@ -510,38 +510,41 @@ let test_scoped_names () =
   List.iter
     (fun (scope, inside) ->
       let check ?(before = "") def expected =
-        Alcotest.(check (list (pair int int)))
+        Alcotest.(check (list string))
           (scope ^ ": " ^ def)
           expected
-          (at (before ^ inside def))
+          (error_lines (before ^ inside def))
       in
       check ~before:"constant N = 3\n" "constant K = N + 1" [];
       check ~before:"enum E { A, B }\n" "constant c = E.A" [];
-      check "constant k = X" [ (2, 14) ];
-      check "enum E { A = X }" [ (2, 14) ];
-      check "array T = [3] U32 default X" [ (2, 27) ];
-      check "struct T { a: U32 } default { a = X }" [ (2, 35) ];
-      check "array T = [X] U32" [ (2, 12) ];
-      check "struct T { a: [X] U32 }" [ (2, 16) ];
-      check "constant k = sizeof(X)" [ (2, 21) ];
-      check "type T = X" [ (2, 10) ];
-      check ~before:(framework ^ "\n") "type T = string size X" [ (3, 22) ];
-      check ~before:(framework ^ "\n") "type T = string size -1" [ (3, 22) ])
+      check "constant k = X" [ "2:14: undefined constant 'X'" ];
+      check "enum E { A = X }" [ "2:14: undefined constant 'X'" ];
+      check "array T = [3] U32 default X" [ "2:27: undefined constant 'X'" ];
+      check "struct T { a: U32 } default { a = X }"
+        [ "2:35: undefined constant 'X'" ];
+      check "array T = [X] U32" [ "2:12: undefined constant 'X'" ];
+      check "struct T { a: [X] U32 }" [ "2:16: undefined constant 'X'" ];
+      check "constant k = sizeof(X)" [ "2:21: undefined type 'X'" ];
+      check "type T = X" [ "2:10: undefined type 'X'" ];
+      check ~before:(framework ^ "\n") "type T = string size X"
+        [ "3:22: undefined constant 'X'" ];
+      check ~before:(framework ^ "\n") "type T = string size -1"
+        [ "3:22: invalid string size -1" ])
     scopes;
-  Alcotest.(check (list (pair int int)))
+  Alcotest.(check (list string))
     "init phase"
-    [ (4, 11) ]
-    (at
+    [ "4:11: undefined constant 'x'" ]
+    (error_lines
        "passive component C { }\n\
         module M { }\n\
         instance c: C base id 0x100 {\n\
        \  phase M.x \"\"\"code\"\"\"\n\
         }");
   (* [A.x] names a member of the innermost [A]. *)
-  Alcotest.(check (list (pair int int)))
+  Alcotest.(check (list string))
     "shadowed module"
-    [ (4, 18) ]
-    (at
+    [ "4:18: undefined constant 'x'" ]
+    (error_lines
        "module A { constant x = 1 }\n\
         module M {\n\
        \  module A { constant y = 2 }\n\

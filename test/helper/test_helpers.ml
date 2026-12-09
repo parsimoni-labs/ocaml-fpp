@@ -95,12 +95,13 @@ let with_severity severity ds =
 
 let errors s = with_severity `Error (diags s)
 
+let line (d : Fpp.Check.diagnostic) =
+  Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg
+
 let error_lines s =
-  List.map
-    (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col, d.msg))
-    (errors s)
-  |> List.sort compare
-  |> List.map (fun (line, col, msg) -> Fmt.str "%d:%d: %s" line col msg)
+  let position (d : Fpp.Check.diagnostic) = (d.loc.line, d.loc.col, d.msg) in
+  List.map line
+    (List.sort (fun a b -> compare (position a) (position b)) (errors s))
 
 let warnings s = with_severity `Warning (diags s)
 
@@ -230,12 +231,12 @@ module Upstream = struct
     | main :: _ -> [ main ]
     | [] -> List.map (fun p -> { p with col = None }) (positions lines)
 
-  let at positions ~file ~line ~col =
+  let at positions (loc : Fpp.Ast.loc) =
     List.exists
       (fun p ->
-        p.file = Filename.basename file
-        && p.line = line
-        && Option.fold ~none:true ~some:(Int.equal col) p.col)
+        p.file = Filename.basename loc.file
+        && p.line = loc.line
+        && Option.fold ~none:true ~some:(Int.equal loc.col) p.col)
       positions
 
   (* The first line of [why], as the reason of an entry to paste. *)

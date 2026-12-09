@@ -144,65 +144,55 @@ let test_undefined_component_type () =
       "type T = M.X";
     ]
 
-(* The errors of [src], each at its line and column. *)
-let at src =
-  List.map
-    (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col, d.msg))
-    (errors src)
-
 (* A name is looked up in the name group of its use, wherever the use is, as
    fpp-check does: a symbol of that group but of another kind is misused, at
    the name, and a symbol of another group is not found, at the first name that
    is not defined, which the error names. *)
 let test_symbol_kinds () =
   let check name expected src =
-    Alcotest.(check (list (triple int int string))) name expected (at src)
+    Alcotest.(check (list string)) name expected (error_lines src)
   in
   check "array size"
-    [ (2, 12, "'C' is a component, not a constant") ]
+    [ "2:12: 'C' is a component, not a constant" ]
     "passive component C { }\narray A = [C] U32";
   check "init phase"
-    [ (3, 9, "'C' is a component, not a constant") ]
+    [ "3:9: 'C' is a component, not a constant" ]
     "passive component C { }\n\
      instance c: C base id 0x100 {\n\
     \  phase C \"\"\"code\"\"\"\n\
      }";
   check "type as a constant"
-    [ (2, 16, "undefined constant 'T'") ]
+    [ "2:16: undefined constant 'T'" ]
     "module M { struct T { x: U8 } }\nconstant z = M.T";
-  check "absolute name" [ (1, 14, "undefined constant 'a'") ] "constant z = .a";
+  check "absolute name" [ "1:14: undefined constant 'a'" ] "constant z = .a";
   check "absolute qualifier"
-    [ (1, 14, "undefined constant 'e5'") ]
+    [ "1:14: undefined constant 'e5'" ]
     "constant z = .e5.x";
   check "member of a module"
-    [ (2, 17, "undefined constant 'y'") ]
+    [ "2:17: undefined constant 'y'" ]
     "module M { constant x = 1 }\nconstant z = .M.y";
   check "escaped keyword"
-    [ (1, 38, "undefined port 'serial'") ]
+    [ "1:38: undefined port 'serial'" ]
     "passive component C { output port p: $serial }";
   check "port as an interface"
-    [ (2, 30, "undefined interface 'P'") ]
+    [ "2:30: undefined interface 'P'" ]
     "port P\npassive component C { import P }"
 
 (* The names of a member are checked in source order, so that its first error
    is the one that fpp-check reports: the size of a struct member is before its
    type. *)
 let test_source_order () =
-  Alcotest.(check (list (triple int int string)))
+  Alcotest.(check (list string))
     "struct member"
-    [ (1, 16, "undefined constant 'N'"); (1, 19, "undefined type 'T'") ]
-    (at "struct S { x: [N] T }")
+    [ "1:16: undefined constant 'N'"; "1:19: undefined type 'T'" ]
+    (List.map line (errors "struct S { x: [N] T }"))
 
 (* A cycle is reported once, at the definition in source order that leads to
    it, as fpp-check does. *)
-let cycle_at line src () =
-  let lines =
-    List.filter_map
-      (fun (d : Fpp.Check.diagnostic) ->
-        if msg_contains ~substr:"cycle" d.msg then Some d.loc.line else None)
-      (errors src)
-  in
-  Alcotest.(check (list int)) "lines of cycle errors" [ line ] lines
+let cycle_at expected src () =
+  Alcotest.(check (list string))
+    "cycle errors" [ expected ]
+    (List.filter (msg_contains ~substr:"cycle") (error_lines src))
 
 (* As in fpp-check, each name of an expression or of a type name is checked
    where it occurs: in a specifier of a component, of an instance or of a
@@ -228,17 +218,12 @@ let test_specifier_names () =
       framework member instance topology top
   in
   let undefined src =
-    List.filter_map
-      (fun (d : Fpp.Check.diagnostic) ->
-        if msg_contains ~substr:"undefined" d.msg then
-          Some (d.loc.line, d.loc.col, d.msg)
-        else None)
-      (errors src)
+    List.filter (msg_contains ~substr:"undefined") (error_lines src)
   in
   let check src (line, col) =
-    Alcotest.(check (list (triple int int string)))
+    Alcotest.(check (list string))
       src
-      [ (line, col, "undefined constant 'V'") ]
+      [ Fmt.str "%d:%d: undefined constant 'V'" line col ]
       (undefined src)
   in
   let member text col = check (src ~member:text ()) (7, col) in
@@ -283,19 +268,17 @@ let test_specifier_names () =
   top "state machine M { signal s: string size V\n initial enter A\n state A }"
     41;
   top "module template M(constant c: string size V) { }" 43;
-  Alcotest.(check (list (triple int int string)))
+  Alcotest.(check (list string))
     "template parameter type"
-    [ (2, 33, "undefined type 'X'") ]
+    [ "2:33: undefined type 'X'" ]
     (undefined "module N { }\nmodule template M(constant c: N.X) { }")
 
 (* As in fpp-check, the constants of an enum are in scope in its default. *)
 let test_enum_default_scope () =
-  Alcotest.(check (list (pair int int)))
+  Alcotest.(check (list string))
     "errors"
-    [ (1, 39) ]
-    (List.map
-       (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col))
-       (errors "enum E { A = 1, B = A + 1 } default A + 1"))
+    [ "1:39: cannot convert Integer to enum E" ]
+    (error_lines "enum E { A = 1, B = A + 1 } default A + 1")
 
 let suite =
   ( "check_sym",
@@ -320,9 +303,12 @@ let suite =
       Alcotest.test_case "scoped_cycles" `Quick test_scoped_cycles;
       Alcotest.test_case "scoped_no_cycle" `Quick test_scoped_no_cycle;
       Alcotest.test_case "array_cycle_at_first" `Quick
-        (cycle_at 1 "array A = [3] B\narray B = [3] C\narray C = [3] A");
+        (cycle_at "1:1: definition 'A' is part of a dependency cycle"
+           "array A = [3] B\narray B = [3] C\narray C = [3] A");
       Alcotest.test_case "interface_cycle" `Quick
-        (cycle_at 1 "interface I {\n  import J\n}\ninterface J {\n  import I\n}");
+        (cycle_at "1:1: definition 'I' is part of a dependency cycle"
+           "interface I {\n  import J\n}\ninterface J {\n  import I\n}");
       Alcotest.test_case "topology_cycle" `Quick
-        (cycle_at 1 "topology A {\n  import B\n}\ntopology B {\n  import A\n}");
+        (cycle_at "1:1: definition 'A' is part of a dependency cycle"
+           "topology A {\n  import B\n}\ntopology B {\n  import A\n}");
     ] )

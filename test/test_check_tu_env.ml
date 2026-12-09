@@ -452,13 +452,11 @@ let test_subscript_non_array () =
    which names the type of the value as fpp-check does. *)
 let test_member_selection () =
   let check value select col expected =
-    Alcotest.(check (list (triple int int string)))
+    Alcotest.(check (list string))
       value
-      [ (2, col, expected) ]
-      (List.map
-         (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col, d.msg))
-         (Fmt.kstr errors "enum E { X }\nconstant b = a%s\nconstant a = %s"
-            select value))
+      [ Fmt.str "2:%d: %s" col expected ]
+      (Fmt.kstr error_lines "enum E { X }\nconstant b = a%s\nconstant a = %s"
+         select value)
   in
   check "3" ".x" 16 "no member x in value of type Integer";
   check "1.e5" ".e5" 16 "no member e5 in value of type F64";
