@@ -205,6 +205,21 @@ let check_port_requirements ~scope ~loc tu_env (comp : Ast.def_component) =
   @ check_required_ports ~scope ~loc comp
   @ check_product_port_reqs ~scope ~loc comp
 
+(* As fpp-check, only an async input has a priority or a queue full
+   behaviour. *)
+let check_async_only ~scope ~async (priority : Ast.expr Ast.node option)
+    (queue_full : Ast.queue_full Ast.node option) =
+  if async then []
+  else
+    (match priority with
+      | Some e -> [ error ~scope e.loc "only async input may have a priority" ]
+      | None -> [])
+    @
+    match queue_full with
+    | Some qf ->
+        [ error ~scope qf.loc "only async input may have queue full behavior" ]
+    | None -> []
+
 let check_command_spec ~scope ~loc tu_env (comp : Ast.def_component)
     (cmd : Ast.spec_command) =
   let diags = ref [] in
@@ -222,21 +237,9 @@ let check_command_spec ~scope ~loc tu_env (comp : Ast.def_component)
   (match cmd.priority with
   | Some e -> add_all (check_numeric_expr ~scope tu_env e "command priority")
   | None -> ());
-  (if cmd.kind <> Async then
-     match cmd.priority with
-     | Some e ->
-         add_all
-           [ error ~scope e.loc "priority not allowed on sync/guarded command" ]
-     | None -> ());
-  (if cmd.kind <> Async then
-     match cmd.queue_full with
-     | Some qf ->
-         add_all
-           [
-             error ~scope qf.loc
-               "queue full not allowed on sync/guarded command";
-           ]
-     | None -> ());
+  add_all
+    (check_async_only ~scope ~async:(cmd.kind = Async) cmd.priority
+       cmd.queue_full);
   add_all (check_no_ref_params ~scope ~loc "command" cmd.name cmd.params);
   add_all (check_duplicate_params ~scope cmd.params);
   List.rev !diags
@@ -309,17 +312,6 @@ let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
   | None -> ());
   List.rev !diags
 
-(* Priority and queue full are for async input ports only. *)
-let check_non_async_general ~scope (g : Ast.port_instance_general) =
-  (match g.priority with
-    | Some e -> [ error ~scope e.loc "priority not allowed on non-async port" ]
-    | None -> [])
-  @
-  match g.queue_full with
-  | Some qf ->
-      [ error ~scope qf.loc "queue full not allowed on non-async port" ]
-  | None -> []
-
 let check_general_port_type ~scope ~loc tu_env (g : Ast.port_instance_general) =
   match g.port with
   | Some qi ->
@@ -342,7 +334,8 @@ let check_general_port_spec ~scope ~loc tu_env (comp : Ast.def_component)
   @ (match g.priority with
     | Some e -> check_numeric_expr ~scope tu_env e "port priority"
     | None -> [])
-  @ (if g.kind <> Async_input then check_non_async_general ~scope g else [])
+  @ check_async_only ~scope ~async:(g.kind = Async_input) g.priority
+      g.queue_full
   @ (match g.size with
     | Some e -> check_numeric_expr ~scope tu_env e "port array size"
     | None -> [])
@@ -354,17 +347,6 @@ let special_port_allows_input_kind = function
   | Product_get | Product_request | Product_send | Telemetry | Text_event
   | Time_get ->
       false
-
-let check_non_async_special ~scope (s : Ast.port_instance_special) =
-  (match s.priority with
-    | Some e ->
-        [ error ~scope e.loc "priority not allowed on non-async special port" ]
-    | None -> [])
-  @
-  match s.queue_full with
-  | Some qf ->
-      [ error ~scope qf.loc "queue full not allowed on non-async special port" ]
-  | None -> []
 
 (* Only a product recv port has an input kind, and it must. *)
 let check_special_input_kind ~scope ~loc (s : Ast.port_instance_special) =
@@ -388,7 +370,7 @@ let check_special_input_kind ~scope ~loc (s : Ast.port_instance_special) =
 let check_special_port_spec ~scope ~loc tu_env (comp : Ast.def_component)
     (s : Ast.port_instance_special) =
   let is_async = match s.input_kind with Some Async -> true | _ -> false in
-  (if not is_async then check_non_async_special ~scope s else [])
+  check_async_only ~scope ~async:is_async s.priority s.queue_full
   @ (match s.priority with
     | Some e -> check_numeric_expr ~scope tu_env e "special port priority"
     | None -> [])
@@ -696,28 +678,35 @@ let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
       | _ -> [])
     comp.members
 
-let check_duplicate_interface_imports ~scope (comp : Ast.def_component) =
+(* The imports of [imports], each the interface that it names at the
+   location of its specifier, that repeat an interface. *)
+let check_duplicate_imports ~scope imports =
   let seen = Hashtbl.create 4 in
   List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Spec_import_interface qi ->
-          let name = Ast.string_of_qual_ident qi.data in
-          let diags =
-            match Hashtbl.find_opt seen name with
-            | Some (prev_loc : Ast.loc) ->
-                [
-                  error ~scope n.loc
-                    (Fmt.str "duplicate interface import '%s' (first at %a)"
-                       name Ast.pp_loc prev_loc);
-                ]
-            | None -> []
-          in
-          Hashtbl.replace seen name n.loc;
-          diags
-      | _ -> [])
-    comp.members
+    (fun ((loc : Ast.loc), (qi : Ast.qual_ident Ast.node)) ->
+      let name = Ast.string_of_qual_ident qi.data in
+      let diags =
+        match Hashtbl.find_opt seen name with
+        | Some (prev_loc : Ast.loc) ->
+            [
+              errorf ~scope loc "duplicate interface import '%s' (first at %a)"
+                name Ast.pp_loc prev_loc;
+            ]
+        | None -> []
+      in
+      Hashtbl.replace seen name loc;
+      diags)
+    imports
+
+let check_duplicate_interface_imports ~scope (comp : Ast.def_component) =
+  check_duplicate_imports ~scope
+    (List.filter_map
+       (fun ann ->
+         let n = Ast.unannotate ann in
+         match n.Ast.data with
+         | Ast.Spec_import_interface qi -> Some (n.loc, qi)
+         | _ -> None)
+       comp.members)
 
 let check_interface_imports ~scope tu_env (comp : Ast.def_component) =
   List.concat_map
@@ -868,28 +857,14 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
         | Ast.Import qi -> check_symbol_as Interface ~scope tu_env qi
         | _ -> [])
       intf.members
-  @
-  let seen = Hashtbl.create 4 in
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Import qi ->
-          let name = Ast.string_of_qual_ident qi.data in
-          let diags =
-            match Hashtbl.find_opt seen name with
-            | Some (prev_loc : Ast.loc) ->
-                [
-                  error ~scope n.loc
-                    (Fmt.str "duplicate interface import '%s' (first at %a)"
-                       name Ast.pp_loc prev_loc);
-                ]
-            | None -> []
-          in
-          Hashtbl.replace seen name n.loc;
-          diags
-      | _ -> [])
-    intf.members
+  @ check_duplicate_imports ~scope
+      (List.filter_map
+         (fun ann ->
+           let n = Ast.unannotate ann in
+           match n.Ast.data with
+           | Ast.Import qi -> Some (n.loc, qi)
+           | Ast.Port_instance _ -> None)
+         intf.members)
 
 let check_definition ~scope env (n : Ast.module_member Ast.node) =
   match n.data with
