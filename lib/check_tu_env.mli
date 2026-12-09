@@ -384,37 +384,30 @@ val check_nonneg_id :
   Check_env.diagnostic list
 (** [check_nonneg_id ~scope env e what] is the diagnostics of {!eval_id}. *)
 
-val check_array_expr :
+val eval_constant_value :
   scope:Check_env.scope ->
   tu_env ->
   Ast.expr Ast.node ->
-  Check_env.diagnostic list
-(** [check_array_expr ~scope env e] is the diagnostics of the evaluation of [e]
-    in [env], or an error alone if [e] is the empty array expression. *)
-
-val check_converts :
-  scope:Check_env.scope ->
-  tu_env ->
-  Ast.expr Ast.node ->
-  Ast.type_name ->
-  Check_env.diagnostic list
-(** [check_converts ~scope env e tn] is the error that the value of [e] does not
-    convert to the type [tn] of [env], if it does not, with the type named as
-    fpp-check names it: a value whose type is not known converts, and no other
-    value converts to an abstract type. The errors of the evaluation of [e] are
-    not in it. *)
+  eval_result * Check_env.diagnostic list
+(** [eval_constant_value ~scope env e] is {!eval_typed} of the value [e] of a
+    constant definition, with an error alone if [e] is the empty array
+    expression. *)
 
 val check_value_converts :
+  ?parameter:string ->
   scope:Check_env.scope ->
   tu_env ->
   Ast.expr Ast.node ->
   eval_result ->
   [ `Type of Ast.type_name | `Struct of (string * Ast.type_name) list ] ->
   Check_env.diagnostic list
-(** [check_value_converts ~scope env e v target] is {!check_converts} of [e],
-    whose value is [v], to [target]: [`Type tn], the type [tn] of [env], or
-    [`Struct ms], the anonymous struct type whose members are [ms], each name
-    with its type. *)
+(** [check_value_converts ~scope env e v target] is the error that [v], the
+    value of [e], does not convert to [target], if it does not: [`Type tn], the
+    type [tn] of [env], or [`Struct ms], the anonymous struct type whose members
+    are [ms], each name with its type. The type is named as fpp-check names it:
+    a value whose type is not known converts, and no other value converts to an
+    abstract type. With [~parameter], [e] is the argument of the template
+    parameter [parameter], which the error names. *)
 
 val check_string_size :
   scope:Check_env.scope -> Ast.expr Ast.node -> int -> Check_env.diagnostic list

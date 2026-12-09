@@ -994,8 +994,8 @@ and size_value env e = int_of_value (fst (eval_typed ~scope:[] env e))
 and array_size_value env e =
   fst (array_size ~scope:[] e "array size" (fst (eval_typed ~scope:[] env e)))
 
-(* The value of the constant [c]. Its errors are those of its definition,
-   reported there, not at each use. *)
+(* The value of the constant [c], of its type if it has one. Its errors are
+   those of its definition, reported there, not at each use. *)
 and eval_constant tu_env (c : Ast.def_constant) =
   let key = c.name.loc in
   if Hashtbl.mem eval_visiting key then Unknown
@@ -1003,7 +1003,77 @@ and eval_constant tu_env (c : Ast.def_constant) =
     Hashtbl.replace eval_visiting key ();
     let v, _ = eval_typed ~scope:[] tu_env c.value in
     Hashtbl.remove eval_visiting key;
-    v)
+    match c.type_ with
+    | Some t -> of_type ~visited:[] tu_env t.data v
+    | None -> v)
+
+(* [v] as a value of the type [tn] of [env], as fpp-check converts a value to
+   a type: for an array type, each element of an array is of the type of the
+   elements, and a scalar is an array of copies of itself; for a struct type, a
+   struct has each member of the type, of its type, with the default value of
+   that type for one that it lacks, then those that the type does not have. *)
+and of_type ~visited env tn v =
+  match underlying_type ~visited env tn with
+  | Defined { env; name; def } -> of_def ~visited:(name :: visited) env def v
+  | Primitive _ | Unknown_type -> v
+
+and of_def ~visited env def v =
+  match (def, v) with
+  | Array_def a, Array vs ->
+      Array (List.map (of_type ~visited env a.elt_type.data) vs)
+  | Array_def a, (Int _ | Float _ | Bool _ | String _ | Enum _) ->
+      copies env a (of_type ~visited env a.elt_type.data v)
+  | Struct_def s, Struct ms ->
+      let member ann =
+        let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
+        let v =
+          match List.assoc_opt m.name.data ms with
+          | Some v -> of_type ~visited env m.type_.data v
+          | None -> default_value ~visited env m.type_.data
+        in
+        (m.name.data, v)
+      in
+      let members = List.map member s.members in
+      Struct
+        (members @ List.filter (fun (n, _) -> not (List.mem_assoc n members)) ms)
+  | (Abstract_def | Alias_def _ | Array_def _ | Enum_def _ | Struct_def _), _ ->
+      v
+
+(* The array of the type [a] of [env] whose elements are [elt], if its size has
+   a value. *)
+and copies env (a : Ast.def_array) elt =
+  match array_size_value env a.size with
+  | Some n -> Array (List.init n (fun _ -> elt))
+  | None -> elt
+
+(* The default value of the type [tn] of [env]: that of its definition, of the
+   type, or else zero, false, the empty string, the first constant of an enum,
+   and an array or a struct of default values. *)
+and default_value ~visited env tn =
+  match underlying_type ~visited env tn with
+  | Primitive (Ast.Int _) -> Int 0
+  | Primitive (Ast.Float _) -> Float 0.
+  | Primitive Ast.Bool -> Bool false
+  | Primitive (Ast.String _) -> String ""
+  | Primitive (Ast.Qual _) | Unknown_type -> Unknown
+  | Defined { env; name; def } -> (
+      let visited = name :: visited in
+      let given e = fst (eval_typed ~scope:[] env e) in
+      match def with
+      | Array_def a -> (
+          match a.default with
+          | Some d -> of_def ~visited env def (given d)
+          | None -> copies env a (default_value ~visited env a.elt_type.data))
+      | Struct_def s ->
+          of_def ~visited env def
+            (match s.default with Some d -> given d | None -> Struct [])
+      | Enum_def e -> (
+          match (e.default, Seq.uncons (enum_values ~scope:[] env e)) with
+          | Some d, _ -> given (in_enum e d)
+          | None, Some ((_, Some value), _) ->
+              Enum { name = e.name.data; at = e.name.loc; value }
+          | None, _ -> Unknown)
+      | Abstract_def | Alias_def _ -> Unknown)
 
 (* [x.a] names the constant [a] of the definition [x], or else the member [a]
    of the value of [x]. *)
@@ -1157,7 +1227,8 @@ let pp_type env ppf (tn : Ast.type_name) =
       | _ -> pp_type_name ppf tn)
   | Bool | Int _ | Float _ | String _ -> pp_type_name ppf tn
 
-let check_value_converts ~scope env (e : Ast.expr Ast.node) v target =
+let check_value_converts ?parameter ~scope env (e : Ast.expr Ast.node) v target
+    =
   let t = value_type v in
   let ok, pp_target =
     match target with
@@ -1170,12 +1241,17 @@ let check_value_converts ~scope env (e : Ast.expr Ast.node) v target =
           fun ppf ->
             Fmt.pf ppf "{ %a }" Fmt.(list ~sep:(any ", ") pp_member) members )
   in
+  let pp_argument ppf =
+    Option.iter
+      (Fmt.pf ppf "invalid argument for template parameter '%s': ")
+      parameter
+  in
   if ok then []
   else
-    [ errorf ~scope e.loc "cannot convert %a to %t" pp_value_type t pp_target ]
-
-let check_converts ~scope env (e : Ast.expr Ast.node) tn =
-  check_value_converts ~scope env e (fst (eval_typed ~scope env e)) (`Type tn)
+    [
+      errorf ~scope e.loc "%tcannot convert %a to %t" pp_argument pp_value_type
+        t pp_target;
+    ]
 
 let check_string_size ~scope (e : Ast.expr Ast.node) n =
   if n >= 0 && n <= max_int32 then []
@@ -1183,11 +1259,11 @@ let check_string_size ~scope (e : Ast.expr Ast.node) n =
 
 let displayable env tn = displayable ~visited:[] env tn
 
-let check_array_expr ~scope tu_env (e : Ast.expr Ast.node) =
-  let _, diags = eval_expr ~scope tu_env e in
+let eval_constant_value ~scope tu_env (e : Ast.expr Ast.node) =
+  let v, diags = eval_typed ~scope tu_env e in
   match e.data with
-  | Ast.Array [] -> [ error ~scope e.loc "empty array expression" ]
-  | _ -> diags
+  | Ast.Array [] -> (v, [ error ~scope e.loc "empty array expression" ])
+  | _ -> (v, diags)
 
 let check_struct_expr_dupes ~scope (e : Ast.expr Ast.node) =
   match e.data with

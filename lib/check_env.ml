@@ -28,9 +28,7 @@ let errorf ~scope loc fmt = Fmt.kstr (error ~scope loc) fmt
 let warning ~scope loc msg = { severity = `Warning; loc; scope; msg }
 let warningf ~scope loc fmt = Fmt.kstr (warning ~scope loc) fmt
 
-(* Each element of [xs], [Ok] if it repeats no key of one before it, and
-   [Error] with the key it repeats and the first element with that key. *)
-let firsts_and_repeats keys xs =
+let first_or_repeat keys xs =
   let firsts = Hashtbl.create 16 in
   List.map
     (fun x ->
@@ -48,10 +46,10 @@ let firsts_and_repeats keys xs =
 let repeats keys xs =
   List.filter_map
     (function Ok _ -> None | Error r -> Some r)
-    (firsts_and_repeats keys xs)
+    (first_or_repeat keys xs)
 
 let distinct keys xs =
-  List.filter_map Result.to_option (firsts_and_repeats keys xs)
+  List.filter_map Result.to_option (first_or_repeat keys xs)
 
 let duplicate ~scope ~previous loc msg first =
   errorf ~scope loc "%s (previous %s at %a)" msg previous Ast.pp_loc first

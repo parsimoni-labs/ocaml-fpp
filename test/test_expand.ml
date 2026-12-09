@@ -264,6 +264,30 @@ let test_argument_conversion () =
   expect_error ~substr:(invalid ^ " bool to T") (argument "N.T");
   expect_error ~substr:(invalid ^ " bool to U32") (argument "U32")
 
+(* The argument of a constant parameter is evaluated once, then converted to
+   the type of the parameter as fpp-check converts it: a scalar is an array of
+   copies of itself whatever the size of the array, and the member of a struct
+   is a value of its type, which an array size does not make an array. *)
+let test_argument_value () =
+  let check name expected src =
+    Alcotest.(check (list string)) name expected (error_lines src)
+  in
+  check "once"
+    [ "3:21: division by zero in constant" ]
+    "array A = [3] U32\n\
+     module template M(constant c: A) { constant d = c }\n\
+     expand M(constant 1/0)";
+  check "named size" []
+    "constant n = 2\n\
+     array A = [n] U32\n\
+     module template T(constant a: A) { constant e = a[1] }\n\
+     expand T(constant 7)";
+  check "struct member"
+    [ "2:49: Integer is not an array type" ]
+    "struct S { x: [2] U32, y: U32 }\n\
+     module template T(constant s: S) { constant e = s.x[1] }\n\
+     expand T(constant { x = 3 })"
+
 (* A constant that the member list of an expansion defines is not replaced by
    its value in an argument: its value uses the parameters of its expansion. *)
 let test_listed_constant_argument () =
@@ -388,6 +412,7 @@ let suite =
       Alcotest.test_case "arguments" `Quick test_arguments;
       Alcotest.test_case "provenance" `Quick test_provenance;
       Alcotest.test_case "argument conversion" `Quick test_argument_conversion;
+      Alcotest.test_case "argument value" `Quick test_argument_value;
       Alcotest.test_case "listed constant argument" `Quick
         test_listed_constant_argument;
     ] )

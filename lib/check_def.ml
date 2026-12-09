@@ -14,8 +14,12 @@ let check_constant_exprs ~scope tu_env (n : Ast.module_member Ast.node) =
   in
   match n.data with
   | Ast.Def_constant c ->
-      check_array_expr ~scope tu_env c.value
-      @ check_struct_expr_dupes ~scope c.value
+      let v, diags = eval_constant_value ~scope tu_env c.value in
+      let convert (t : Ast.type_name Ast.node) =
+        check_value_converts ~parameter:c.name.data ~scope tu_env c.value v
+          (`Type t.data)
+      in
+      diags @ check_struct_expr_dupes ~scope c.value @ opt convert c.type_
   | Ast.Def_array a -> opt (default a.name) a.default
   | Ast.Def_enum e ->
       each

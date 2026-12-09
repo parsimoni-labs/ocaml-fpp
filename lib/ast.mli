@@ -173,8 +173,16 @@ type def_struct = {
 }
 (** The type for struct definitions. *)
 
-type def_constant = { name : ident node; value : expr node; dictionary : bool }
-(** The type for constant definitions. *)
+type def_constant = {
+  name : ident node;
+  value : expr node;
+  type_ : type_name node option;
+  dictionary : bool;
+}
+(** The type for constant definitions. A constant definition of the source has
+    no [type_]. The definition that an expansion binds a constant template
+    parameter by has the type of the parameter, and its value is the argument
+    converted to that type. *)
 
 (** {1:ports Ports} *)
 
@@ -808,7 +816,8 @@ val operands : module_member -> operand list
     operands of its definitions are those of the definitions. A module and a
     template expansion have none, a template has those of its parameters, and
     the parameter overrides of the instances of a topology, whose names can
-    stand for OCaml values, are none. *)
+    stand for OCaml values, are none. The type of a constant, which binds a
+    template parameter, is not one: it is an operand of the template. *)
 
 (** {1:uses Uses} *)
 

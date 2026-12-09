@@ -7,9 +7,9 @@
    it already resolves to the same definition where the members land, and
    becomes an absolute name otherwise. A constant parameter is a constant
    definition, as the spec's bound parameter definition is: its value is the
-   argument, with the names of constants replaced by their values, converted to
-   the type of the parameter, and it is in a module that no name of the model
-   can qualify. A type or instance parameter becomes its argument. *)
+   argument, of the type of the parameter that it converts to, and it is in a
+   module that no name of the model can qualify. A type or instance parameter
+   becomes its argument. *)
 
 open Ast
 
@@ -64,22 +64,19 @@ let rec qi (r : renamer) inner g (q : qual_ident node) =
    [renamed] of a topology, those whose instance a renaming makes one that an
    earlier member names. *)
 let distinct_instances members renamed =
-  let seen = Hashtbl.create 8 in
-  let instance_name (m : topology_member node) =
+  let instance (m : topology_member node) =
     match m.data with
-    | Comp_instance c -> Some (string_of_qual_ident c.instance.data)
-    | _ -> None
+    | Comp_instance c -> [ string_of_qual_ident c.instance.data ]
+    | _ -> []
   in
   List.filter_map
-    (fun ((_, m, _), ((_, m', _) as renamed)) ->
-      match (instance_name m, instance_name m') with
-      | Some before, Some after ->
-          if before <> after && Hashtbl.mem seen after then None
-          else (
-            Hashtbl.replace seen after ();
-            Some renamed)
-      | _ -> Some renamed)
-    (List.combine members renamed)
+    (function
+      | Ok (_, renamed) -> Some renamed
+      | Error (((_, m, _), ((_, m', _) as renamed)), _, _) ->
+          if instance m = instance m' then Some renamed else None)
+    (Check_env.first_or_repeat
+       (fun (_, (_, m', _)) -> instance m')
+       (List.combine members renamed))
 
 (* The mapper that renames the uses of names with [r], at the path [inner]
    inside the members being renamed. Templates and expansions are renamed
@@ -183,131 +180,6 @@ let absolutely full path : renamer =
 
 let absolute full path e = expr (absolutely full path) [] e
 
-(* The definition that [t] names at [path], aliases followed, with its full
-   name, unless [seen], the full names of the definitions being converted,
-   holds it: a type that contains itself, which {!Check_sym} reports. *)
-let named_type full ~seen path (t : type_name node) =
-  match Check_tu_env.underlying_type ~visited:seen (at full path) t.data with
-  | Defined { name; def; _ } -> Some (name, def)
-  | Primitive _ | Unknown_type -> None
-
-let rec default_value full ~seen path (t : type_name node) =
-  let lit l = Some (node t.loc (Literal l)) in
-  match t.data with
-  | Int _ -> lit (Int "0")
-  | Float _ -> lit (Float "0.0")
-  | Bool -> lit (Bool false)
-  | String _ -> lit (String "")
-  | Qual _ -> (
-      match named_type full ~seen path t with
-      | Some (n, Struct_def s) -> (
-          let p = parent n in
-          match s.default with
-          | Some d -> Some (convert full ~seen p t (absolute full p d))
-          | None -> Some (convert full ~seen p t (node t.loc (Struct []))))
-      | Some (n, Array_def a) -> (
-          let p = parent n in
-          match a.default with
-          | Some d -> Some (convert full ~seen p t (absolute full p d))
-          | None ->
-              let seen = n :: seen in
-              Option.map
-                (fun v -> replicate full ~seen p a v)
-                (default_value full ~seen p a.elt_type))
-      | Some (n, Enum_def e) -> (
-          match (e.default, e.constants) with
-          | Some d, _ -> Some (absolute full n d)
-          | None, (_, c, _) :: _ ->
-              Some (node t.loc (abs_expr t.loc (n @ [ c.data.name.data ])))
-          | None, [] -> None)
-      | Some _ | None -> None)
-
-and replicate full ~seen path (a : def_array) (v : expr node) =
-  match Ast.int_literal a.size with
-  | Some n -> node v.loc (Array (List.init n (fun _ -> v)))
-  | None -> convert full ~seen path a.elt_type v
-
-(* [e] converted to [t]: a struct literal gets the members that it omits, with
-   the default value of their type, and a scalar stands for an array of
-   copies. *)
-and convert full ~seen path (t : type_name node) (e : expr node) =
-  match (named_type full ~seen path t, e.data) with
-  | Some (n, Struct_def s), Struct given ->
-      let p = parent n and seen = n :: seen in
-      let find name =
-        List.find_opt
-          (fun (m : struct_member node) -> m.data.name.data = name)
-          given
-      in
-      let member (_, (m : struct_type_member node), _) =
-        let m = m.data in
-        let sized ~default v =
-          match (Option.bind m.size Ast.int_literal, v.data) with
-          | Some n, Literal _ -> node v.loc (Array (List.init n (fun _ -> v)))
-          | Some n, _ when default ->
-              node v.loc (Array (List.init n (fun _ -> v)))
-          | _ -> v
-        in
-        match find m.name.data with
-        | Some g ->
-            Some
-              {
-                g with
-                data =
-                  {
-                    g.data with
-                    value =
-                      sized ~default:false
-                        (convert full ~seen p m.type_ g.data.value);
-                  };
-              }
-        | None ->
-            Option.map
-              (fun v ->
-                node e.loc
-                  ({ name = m.name; value = sized ~default:true v }
-                    : struct_member))
-              (default_value full ~seen p m.type_)
-      in
-      let known (g : struct_member node) =
-        List.exists
-          (fun (_, (m : struct_type_member node), _) ->
-            m.data.name.data = g.data.name.data)
-          s.members
-      in
-      let extra = List.filter (fun g -> not (known g)) given in
-      { e with data = Struct (List.filter_map member s.members @ extra) }
-  | Some (n, Array_def a), Array es ->
-      let p = parent n and seen = n :: seen in
-      { e with data = Array (List.map (convert full ~seen p a.elt_type) es) }
-  | Some (n, Array_def a), (Literal _ | Binop _ | Unop _) ->
-      let p = parent n and seen = n :: seen in
-      replicate full ~seen p a (convert full ~seen p a.elt_type e)
-  | _ -> e
-
-(* [e], at [path], with each name of a constant replaced by the value of the
-   constant, so that it converts as a literal does. The constants of an
-   expansion, copied from its template or in the member list [listed] holds
-   the names of, are left as they are, as their values are not yet renamed. *)
-let rec value full ~listed ~seen path (e : expr node) =
-  let expr m (e : expr node) =
-    match e.data with
-    | Array _ | Struct _ -> default_mapper.expr m e
-    | _ -> (
-        match
-          Option.bind (qual_ident_of_expr e) (resolve_qi full path `Value)
-        with
-        | Some (p, { def = Constant_def c; loc; _ })
-          when Option.is_none loc.expanded_at
-               && (not (Hashtbl.mem listed loc))
-               && not (List.mem p seen) ->
-            let at = parent p in
-            absolute full at (value full ~listed ~seen:(p :: seen) at c.value)
-        | _ -> e)
-  in
-  let m = { default_mapper with expr } in
-  m.expr m e
-
 (* The scope of the module [path], for diagnostics. *)
 let diagnostic_scope path = List.map (fun m -> (`Module, m)) path
 
@@ -329,21 +201,20 @@ let parameters_module loc = Fmt.str "expand@%a" pp_loc loc
 (* The action on a parameter of the expansion at [loc], in the module [site],
    and for a constant parameter the constant definition that it names, with
    its argument evaluated there. *)
-let binding full ~listed ~loc ~def_at ~site (p : template_param node)
+let binding full ~loc ~def_at ~site (p : template_param node)
     (a : template_arg node) =
   match (p.data, a.data) with
   | Constant_param p, Constant_arg e ->
-      let value = value full ~listed ~seen:[] site e in
-      let value =
-        absolute full site (convert full ~seen:[] def_at p.type_ value)
-      in
+      let value = absolute full site e in
+      let type_ = Some (type_name (absolutely full def_at) [] p.type_) in
       Some
         ( ( `Value,
             p.name.data,
             Path (site @ [ parameters_module loc; p.name.data ]) ),
           Some
             (node p.name.loc
-               (Def_constant { name = p.name; value; dictionary = false })) )
+               (Def_constant { name = p.name; value; type_; dictionary = false }))
+        )
   | Type_param n, Type_arg t -> Some ((`Type, n.data, Type_name t), None)
   | Instance_param p, Instance_arg q ->
       Some ((`Instance, p.name.data, Qual q), None)
@@ -533,12 +404,6 @@ type pending = {
 }
 
 type argument =
-  | Constant of {
-      scope : Check_env.scope;
-      name : string;
-      type_ : type_name node;
-      value : expr node;
-    }
   | Instance of {
       scope : Check_env.scope;
       name : string;
@@ -572,15 +437,6 @@ let check_expansion full p =
     List.filter_map
       (fun ((param : template_param node), (a : template_arg node)) ->
         match (param.data, a.data) with
-        | Constant_param { name; type_ }, Constant_arg e ->
-            Some
-              (Constant
-                 {
-                   scope;
-                   name = name.data;
-                   type_ = type_name (absolutely full p.template_at) [] type_;
-                   value = absolute full p.site e;
-                 })
         | Instance_param { name; interface }, Instance_arg q ->
             Some
               (Instance
@@ -609,26 +465,9 @@ let copy ~at ms =
   in
   map_members m (m.module_member m) ms
 
-(* The names of the constants that [ms] defines, in [listed]. *)
-let list_constants listed ms =
-  List.iter
-    (fun (_, (_, (m : module_member node), _)) ->
-      match m.data with
-      | Def_constant c -> Hashtbl.replace listed c.name.loc ()
-      | Def_component c ->
-          List.iter
-            (fun (_, (m : component_member node), _) ->
-              match m.data with
-              | Def_constant c -> Hashtbl.replace listed c.name.loc ()
-              | _ -> ())
-            c.members
-      | _ -> ())
-    (in_modules ms)
-
 (* The members that the expansion [e] at [path] stands for, before renaming;
-   [queue] records what to rename them with, [listed] the constants of its
-   member list, and [report] its errors. *)
-let splice source queue listed report path (m : module_member node)
+   [queue] records what to rename them with, and [report] its errors. *)
+let splice source queue report path (m : module_member node)
     (e : spec_template_expand) =
   let scope = diagnostic_scope path in
   Option.iter (fun ms -> report (forbidden ~scope `Expansion ms)) e.members;
@@ -638,9 +477,7 @@ let splice source queue listed report path (m : module_member node)
       | [] ->
           let members =
             match e.members with
-            | Some ms ->
-                list_constants listed ms;
-                ms
+            | Some ms -> ms
             | None -> copy ~at:m.loc t.members
           in
           Queue.add
@@ -671,8 +508,7 @@ let run (tu : translation_unit) =
   let source = Check_tu_env.build_tu_env tu.tu_members in
   let pending = Queue.create () and diags = ref [] in
   let report ds = diags := List.rev_append ds !diags in
-  let listed = Hashtbl.create 16 in
-  let spliced = walk (splice source pending listed report) [] tu.tu_members in
+  let spliced = walk (splice source pending report) [] tu.tu_members in
   let full = Check_tu_env.build_tu_env spliced in
   report (List.concat_map (check_template full) (templates tu.tu_members));
   let arguments = ref [] in
@@ -687,8 +523,8 @@ let run (tu : translation_unit) =
           List.split
             (List.filter_map
                (fun (param, a) ->
-                 binding full ~listed ~loc:p.loc ~def_at:p.template_at
-                   ~site:p.site param a)
+                 binding full ~loc:p.loc ~def_at:p.template_at ~site:p.site
+                   param a)
                (bound p.pairs))
         in
         let x =
