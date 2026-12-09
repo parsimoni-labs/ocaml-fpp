@@ -32,52 +32,46 @@ let redefinition id = function
       Fmt.str "duplicate state machine instance name '%s'" id
   | #Check_tu_env.group -> Fmt.str "redefinition of symbol '%s'" id
 
-(* Names that [definitions] puts twice in the same space, at the members that
-   define them. *)
-let duplicates ~scope definitions members =
+(* The definitions [defs] that put a name twice in the same space, each with
+   the location of the member that defines it. *)
+let duplicates ~scope defs =
   let seen = Hashtbl.create 16 in
+  List.filter_map
+    (fun (loc, ((id : Ast.ident Ast.node), spaces)) ->
+      let key space = (id.data, space) in
+      let previous =
+        List.find_map
+          (fun s ->
+            Option.map (fun l -> (s, l)) (Hashtbl.find_opt seen (key s)))
+          spaces
+      in
+      match previous with
+      | Some (space, (prev : Ast.loc)) ->
+          Some
+            (errorf ~scope loc "%s (previous definition at %a)"
+               (redefinition id.data space)
+               Ast.pp_loc prev)
+      | None ->
+          List.iter (fun s -> Hashtbl.replace seen (key s) loc) spaces;
+          None)
+    defs
+
+(* The definitions [definitions] of each of [members], at the member. *)
+let located definitions members =
   List.concat_map
     (fun ann ->
       let n = Ast.unannotate ann in
-      List.filter_map
-        (fun ((id : Ast.ident Ast.node), spaces) ->
-          let key space = (id.data, space) in
-          let previous =
-            List.find_map
-              (fun s ->
-                Option.map (fun l -> (s, l)) (Hashtbl.find_opt seen (key s)))
-              spaces
-          in
-          match previous with
-          | Some (space, (prev : Ast.loc)) ->
-              Some
-                (errorf ~scope n.Ast.loc "%s (previous definition at %a)"
-                   (redefinition id.data space)
-                   Ast.pp_loc prev)
-          | None ->
-              List.iter (fun s -> Hashtbl.replace seen (key s) n.loc) spaces;
-              None)
-        (definitions n.data))
+      List.map (fun d -> (n.Ast.loc, d)) (definitions n.Ast.data))
     members
 
 let check_enum_constant_redefs ~scope (e : Ast.def_enum) =
-  let seen = Hashtbl.create 8 in
-  let diags = ref [] in
-  List.iter
-    (fun ann ->
-      let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-      let name = c.name.data in
-      let loc = c.name.loc in
-      match Hashtbl.find_opt seen name with
-      | Some (prev_loc : Ast.loc) ->
-          diags :=
-            error ~scope loc
-              (Fmt.str "redefinition of symbol '%s' (previous definition at %a)"
-                 name Ast.pp_loc prev_loc)
-            :: !diags
-      | None -> Hashtbl.replace seen name loc)
-    e.constants;
-  List.rev !diags
+  duplicates ~scope
+    (List.map
+       (fun ann ->
+         let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
+         let groups = Check_tu_env.groups (Enum_constant_def (e, c)) in
+         (c.name.loc, (c.name, (groups :> space list))))
+       e.constants)
 
 let check_struct_member_redefs ~scope (s : Ast.def_struct) =
   let seen = Hashtbl.create 8 in
@@ -127,37 +121,63 @@ let component_definitions : Ast.component_member -> _ = function
            [ "_PRM_SET"; "_PRM_SAVE" ]
   | m -> Option.to_list (component_definition m)
 
-let check_component_member_redefs ~scope (comp : Ast.def_component) =
-  duplicates ~scope component_definitions comp.members
+(* The redefinitions in the definitions of the scope [m] at [loc]. *)
+let rec nested ~scope ~loc : Ast.module_member -> _ = function
+  | Ast.Def_module m ->
+      check_redefinitions ~scope:(scope @ [ (`Module, m.name.data) ]) m.members
+  | Ast.Def_component c ->
+      component ~scope:(scope @ [ (`Component, c.name.data) ]) c
+  | Ast.Def_state_machine sm ->
+      state_machine ~scope:(scope @ [ (`State_machine, sm.name.data) ]) ~loc sm
+  | Ast.Def_enum e -> check_enum_constant_redefs ~scope e
+  | Ast.Def_struct s -> check_struct_member_redefs ~scope s
+  | _ -> []
+
+(* The redefinitions of the definitions [to_module] of [members], and in
+   those definitions. *)
+and inner :
+    'a.
+    scope:scope ->
+    ('a -> Ast.module_member option) ->
+    'a Ast.node Ast.annotated list ->
+    diagnostic list =
+ fun ~scope to_module members ->
+  List.concat_map
+    (fun ann ->
+      let n = Ast.unannotate ann in
+      Check_tu_env.opt (nested ~scope ~loc:n.Ast.loc) (to_module n.Ast.data))
+    members
+
+and component ~scope (c : Ast.def_component) =
+  duplicates ~scope (located component_definitions c.members)
+  @ inner ~scope Check_tu_env.component_def c.members
+
+(* A state machine with a body defines the enum of its states first. *)
+and state_machine ~scope ~loc (sm : Ast.def_state_machine) =
+  match sm.members with
+  | None -> []
+  | Some members ->
+      let state = definition (Ast.Def_enum (Check_tu_env.state_enum sm)) in
+      let definitions m =
+        Option.to_list
+          (Option.bind (Check_tu_env.state_machine_def m) definition)
+      in
+      duplicates ~scope
+        (Option.to_list (Option.map (fun d -> (loc, d)) state)
+        @ located definitions members)
+      @ inner ~scope Check_tu_env.state_machine_def members
 
 (* As in fpp-check, the definitions of a scope come before those of its
    expansions, so a name that both define is redefined by the expansion. *)
-let rec check_redefinitions ~scope members =
+and check_redefinitions ~scope members =
   let from_expansion ann =
     match definition (Ast.unannotate ann).Ast.data with
     | Some (id, _) -> Option.is_some id.loc.expanded_at
     | None -> false
   in
   let expansion, own = List.partition from_expansion members in
-  let self =
-    duplicates ~scope (fun m -> Option.to_list (definition m)) (own @ expansion)
-  in
-  let nested =
-    List.concat_map
-      (fun ann ->
-        let n = Ast.unannotate ann in
-        match n.Ast.data with
-        | Ast.Def_module m ->
-            let scope = scope @ [ (`Module, m.name.data) ] in
-            check_redefinitions ~scope m.members
-        | Ast.Def_component c ->
-            let scope = scope @ [ (`Component, c.name.data) ] in
-            check_component_member_redefs ~scope c
-        | Ast.Def_enum e -> check_enum_constant_redefs ~scope e
-        | Ast.Def_struct s -> check_struct_member_redefs ~scope s
-        | _ -> [])
-      members
-  in
-  self @ nested
+  duplicates ~scope
+    (located (fun m -> Option.to_list (definition m)) (own @ expansion))
+  @ inner ~scope Option.some members
 
 let run ~scope members = check_redefinitions ~scope members
