@@ -582,7 +582,14 @@ let rec expr_of_qual_ident = function
   | Qualified (q, id) -> Dot ({ q with data = expr_of_qual_ident q.data }, id)
 
 let int_literal e =
-  match e.data with Literal (Int s) -> int_of_string_opt s | _ -> None
+  match e.data with
+  | Literal (Int s) -> (
+      (* [int_of_string] reads a hexadecimal literal past [max_int] as a
+         negative integer. *)
+      match int_of_string_opt s with
+      | Some n when n >= 0 -> Some n
+      | _ -> None)
+  | _ -> None
 
 let in_modules ms =
   let rec go path ms =

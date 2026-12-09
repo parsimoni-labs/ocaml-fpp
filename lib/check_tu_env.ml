@@ -548,16 +548,42 @@ let check_numeric ~scope loc what = function
 
 (* fpp-check reports an integer that a use does not allow as an invalid
    integer value, with the reason on a line of its own. *)
-let invalid_integer ~scope (e : Ast.expr Ast.node) n reason =
-  [ errorf ~scope e.loc "invalid integer value %d: %s" n reason ]
+let invalid_integer ~scope loc value reason =
+  [ errorf ~scope loc "invalid integer value %s: %s" value reason ]
 
-let check_int32 ~scope e n =
+let check_int32 ~scope loc n =
   if n < min_int32 || n > max_int32 then
-    invalid_integer ~scope e n "value out of range"
+    invalid_integer ~scope loc (Int.to_string n) "value out of range"
   else []
 
-let check_nonnegative ~scope e n =
-  if n < 0 then invalid_integer ~scope e n "value may not be negative" else []
+let check_nonnegative ~scope loc n =
+  if n < 0 then
+    invalid_integer ~scope loc (Int.to_string n) "value may not be negative"
+  else []
+
+(* The decimal digits of the value of the integer literal [s], however large
+   it is. *)
+let decimal s =
+  let base, digits =
+    if String.length s > 2 && (s.[1] = 'x' || s.[1] = 'X') then
+      (16, String.sub s 2 (String.length s - 2))
+    else (10, s)
+  in
+  (* [ds * base + d], with the decimal digits [ds] least significant first. *)
+  let rec times_plus d = function
+    | [] -> if d = 0 then [] else (d mod 10) :: times_plus (d / 10) []
+    | x :: rest ->
+        let v = (x * base) + d in
+        (v mod 10) :: times_plus (v / 10) rest
+  in
+  let value =
+    String.fold_left
+      (fun ds c -> times_plus (int_of_string ("0x" ^ String.make 1 c)) ds)
+      [] digits
+  in
+  match List.rev_map Int.to_string value with
+  | [] -> "0"
+  | ds -> String.concat "" ds
 
 let check_string_size ~scope (e : Ast.expr Ast.node) n =
   if n >= 0 && n <= max_int32 then []
@@ -705,18 +731,13 @@ let eval_subscript_access ~scope arr_val idx_val arr_loc idx_loc diags =
   | _, (Bool _ | String _ | Array _ | Struct _) ->
       (Unknown, diags @ check_numeric ~scope idx_loc "array index" idx_val)
   | Array elts, (Int n | Enum { value = n; _ }) ->
-      if n < 0 then
+      let last = List.length elts - 1 in
+      if n < 0 then (Unknown, diags @ check_nonnegative ~scope idx_loc n)
+      else if n > last then
         ( Unknown,
           diags
-          @ [ error ~scope idx_loc (Fmt.str "array index %d is negative" n) ] )
-      else if n >= List.length elts then
-        ( Unknown,
-          diags
-          @ [
-              error ~scope idx_loc
-                (Fmt.str "array index %d is out of bounds (length %d)" n
-                   (List.length elts));
-            ] )
+          @ invalid_integer ~scope idx_loc (Int.to_string n)
+              (Fmt.str "index value is not in the range [0, %d]" last) )
       else (List.nth elts n, diags)
   | _ -> (Unknown, diags)
 
@@ -872,9 +893,7 @@ let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
       | Some n -> (Int n, [])
       | None ->
           ( Unknown,
-            [
-              error ~scope e.loc (Fmt.str "integer literal '%s' out of range" s);
-            ] ))
+            invalid_integer ~scope e.loc (decimal s) "value out of range" ))
   | Ast.Literal (Ast.Float s) -> (
       match float_of_string_opt s with
       | Some f -> (Float f, [])
@@ -1014,8 +1033,8 @@ and eval_numeric ~scope tu_env (e : Ast.expr Ast.node) what =
   | [] -> (int_of_value v, [])
   | diags -> (None, diags)
 
-and eval_int32 ~scope tu_env e what =
-  checked (check_int32 ~scope e) (eval_numeric ~scope tu_env e what)
+and eval_int32 ~scope tu_env (e : Ast.expr Ast.node) what =
+  checked (check_int32 ~scope e.loc) (eval_numeric ~scope tu_env e what)
 
 and eval_array_size ~scope tu_env (e : Ast.expr Ast.node) what =
   checked
@@ -1163,10 +1182,10 @@ let port_size env (g : Ast.port_instance_general) =
   | Some e -> fst (eval_array_size ~scope:[] env e "port array size")
 
 let eval_id ~scope tu_env (e : Ast.expr Ast.node) what =
-  checked (check_nonnegative ~scope e) (eval_numeric ~scope tu_env e what)
+  checked (check_nonnegative ~scope e.loc) (eval_numeric ~scope tu_env e what)
 
 let eval_nonneg_int32 ~scope tu_env (e : Ast.expr Ast.node) what =
-  checked (check_nonnegative ~scope e) (eval_int32 ~scope tu_env e what)
+  checked (check_nonnegative ~scope e.loc) (eval_int32 ~scope tu_env e what)
 
 let eval_identifier ~scope tu_env next e what =
   let given, diags =

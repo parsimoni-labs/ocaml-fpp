@@ -284,12 +284,13 @@ val max_int32 : int
 
 val invalid_integer :
   scope:Check_env.scope ->
-  Ast.expr Ast.node ->
-  int ->
+  Ast.loc ->
+  string ->
   string ->
   Check_env.diagnostic list
-(** [invalid_integer ~scope e n reason] is fpp-check's error at [e] that its
-    value [n] is an invalid integer value, for [reason]. *)
+(** [invalid_integer ~scope loc value reason] is fpp-check's error at [loc] that
+    the value there, whose decimal digits are [value], is an invalid integer
+    value, for [reason]. *)
 
 val eval_array_size :
   scope:Check_env.scope ->
