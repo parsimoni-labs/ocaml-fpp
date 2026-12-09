@@ -87,6 +87,49 @@ Section 3.2 Float literals
   $ ofpp check t.fpp
   ✓ t.fpp
 
+Section 3.2 Float literals: C-style exponents, with or without a fraction
+
+  $ cat > t.fpp <<EOF
+  > constant a = 1e3
+  > constant b = 1.5E-2
+  > constant c = 6.02E23
+  > constant d = 1e-10
+  > constant e = 1.e5
+  > constant f = .5e1
+  > constant g = 1E+3
+  > constant h = 01e03
+  > EOF
+  $ ofpp check t.fpp
+  ✓ t.fpp
+
+An exponent marker needs digits, and a float literal cannot run into a
+letter or an underscore: fpp-check rejects each of these at its start
+
+  $ for lit in 1e 1e+ 1E- 1.5e 1.e 1.5x 1e3x 1.5e3_ 1e+3e; do
+  >   echo "constant a = $lit" > t.fpp
+  >   ofpp check t.fpp 2>&1 | head -1
+  > done
+  ✗ t.fpp:1:14: invalid literal number
+  ✗ t.fpp:1:14: invalid literal number
+  ✗ t.fpp:1:14: invalid literal number
+  ✗ t.fpp:1:14: invalid literal number
+  ✗ t.fpp:1:14: invalid literal number
+  ✗ t.fpp:1:14: invalid literal number
+  ✗ t.fpp:1:14: invalid literal number
+  ✗ t.fpp:1:14: invalid literal number
+  ✗ t.fpp:1:14: invalid literal number
+
+  $ cat > t.fpp <<EOF
+  > passive component C {
+  >   param P: F32 default 1.5id 3
+  > }
+  > EOF
+  $ ofpp check t.fpp
+  ✗ t.fpp:2:24: invalid literal number
+  
+  ✗ 1/1 file failed
+  [1]
+
 Section 3.2 String literals: single-line and multiline
 
   $ cat > t.fpp <<EOF

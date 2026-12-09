@@ -508,6 +508,29 @@ let test_types () =
     "pp" "string size 4"
     (Fmt.str "%a" Model.pp_ty (String (Some 4)))
 
+(* A C-style exponent scales a float literal, with or without a fraction. *)
+let test_float_exponents () =
+  let m =
+    model
+      {|
+constant K = 1e3
+constant P = 25E-1 * 2
+constant H = .5e1
+constant D = 1.e+1
+constant X = 1.5e-1
+topology T { }
+|}
+      "T"
+  in
+  let check name v =
+    Alcotest.(check (option int)) name v (Model.constant m name)
+  in
+  check "K" (Some 1000);
+  check "P" (Some 5);
+  check "H" (Some 5);
+  check "D" (Some 10);
+  check "X" None
+
 (* A type name is that of the innermost scope around its use that defines it:
    a state machine, a component, then each module out to the top. *)
 let test_type_scopes () =
@@ -755,6 +778,7 @@ let suite =
       Alcotest.test_case "matched_numbering" `Quick test_matched_numbering;
       Alcotest.test_case "import" `Quick test_import;
       Alcotest.test_case "types" `Quick test_types;
+      Alcotest.test_case "float_exponents" `Quick test_float_exponents;
       Alcotest.test_case "type_scopes" `Quick test_type_scopes;
       Alcotest.test_case "state_machines" `Quick test_state_machines;
       Alcotest.test_case "state_enum" `Quick test_state_enum;
