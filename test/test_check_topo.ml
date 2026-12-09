@@ -767,6 +767,34 @@ let test_numbering_import () =
       "B C3 a.p3[0] -> f.p[0]";
     ]
 
+(* A fact of an imported topology is reported there, once: fpp-check resolves a
+   topology after those that it imports, so it checks the port numbers of T
+   only once those of A pass. *)
+let test_imported_errors () =
+  Alcotest.(check (list string))
+    "errors"
+    [
+      "10:40: duplicate output connection on a.out[0] (previous occurrence at \
+       <string>:10:19)";
+    ]
+    (error_lines
+       {|port P
+passive component C {
+  output port out: [2] P
+  sync input port in: [2] P
+}
+instance a: C base id 0x100
+instance b: C base id 0x200
+topology A {
+  instance a; instance b
+  connections G { a.out[0] -> b.in[0], a.out[0] -> b.in[1] }
+}
+topology T {
+  import A
+  connections H { a.out[1] -> b.in[0], a.out[1] -> b.in[1] }
+}
+|})
+
 (* A topology imports the connections of each topology that it contains, at
    any depth, once: those of its direct graphs and those that its own patterns
    make among its own instances, as fpp-check resolves them. The instances of
@@ -1105,7 +1133,41 @@ topology T {
   }
 }
 |}
-       ))
+       ));
+  Alcotest.(check (list string))
+    "cycles of the parts"
+    [
+      "14:12: synchronous port cycle: a -> hub -> a";
+      "19:12: synchronous port cycle: b -> hub -> b";
+    ]
+    (sync_cycles
+       {|port P
+passive component C {
+  sync input port i: P
+  output port o: P
+}
+passive component Hub {
+  sync input port i: [2] P
+  output port o: [2] P
+}
+instance a: C base id 0x100
+instance b: C base id 0x200
+instance hub: Hub base id 0x300
+topology A {
+  instance a
+  instance hub
+  connections X { a.o -> hub.i[0], hub.o[0] -> a.i }
+}
+topology B {
+  instance b
+  instance hub
+  connections X { b.o -> hub.i[1], hub.o[1] -> b.i }
+}
+topology T {
+  import A
+  import B
+}
+|})
 
 (* As fpp-check, a value where an integer is expected stands for its integer
    part: a port size of 2.5 is 2, a queue size of 10.5 is 10. *)
@@ -1422,6 +1484,7 @@ let suite =
         test_flatten_topology_instance;
       Alcotest.test_case "numbering_general" `Quick test_numbering_general;
       Alcotest.test_case "numbering_import" `Quick test_numbering_import;
+      Alcotest.test_case "imported_errors" `Quick test_imported_errors;
       Alcotest.test_case "imported_connections" `Quick test_imported_connections;
       Alcotest.test_case "numbering_matched" `Quick test_numbering_matched;
       Alcotest.test_case "queues" `Quick test_queues;
