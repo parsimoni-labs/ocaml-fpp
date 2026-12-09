@@ -242,7 +242,7 @@ let ports env (comp : Ast.def_component) =
         port_type = Option.map port_type g.port;
         size;
       })
-    (Topology.ports comp)
+    (List.map (fun (p : Topology.port) -> p.spec) (Topology.ports env comp))
 
 (* The dictionary specifiers of [members], with their identifiers. *)
 let dictionary env members =

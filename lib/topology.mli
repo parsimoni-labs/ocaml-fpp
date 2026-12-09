@@ -41,15 +41,11 @@ val definition :
 (** [definition g root full] is {!Check_tu_env.named} of the full name [full] in
     the name group [g]. *)
 
-val ctx : Check_tu_env.tu_env -> ctx
-(** [ctx root] is a new, empty context for the translation unit of [root].
-    {!of_translation_unit} is the one that the consumers of a unit share. *)
-
 val of_translation_unit : Ast.translation_unit -> ctx
 (** [of_translation_unit tu] is the context of [tu]: the same for the same [tu],
     physically, while [tu] is alive, so that each topology of [tu] is expanded
-    once, whichever of {!expand_all}, {!of_definition}, {!queues}, the checks or
-    the generators asks for it first. *)
+    once, whichever of {!expand_all}, {!queues}, the checks or the generators
+    asks for it first. *)
 
 val root : ctx -> Check_tu_env.tu_env
 (** [root ctx] is the top-level scope of the translation unit of [ctx]. *)
@@ -101,8 +97,22 @@ val resolve_component :
 (** [resolve_component env comp] is [comp], defined in the scope [env], with its
     interface imports replaced by their ports, and full names for port types. *)
 
-val ports : Ast.def_component -> Ast.spec_port_instance list
-(** [ports comp] is the port instances of [comp], in its order. *)
+type port = {
+  pre : string list;  (** Its pre-annotations. *)
+  spec : Ast.spec_port_instance;  (** The port instance, as written. *)
+  env : Check_tu_env.tu_env;
+      (** The scope where the names of {!field-spec} resolve. *)
+  import : Ast.qual_ident Ast.node option;
+      (** The interface import that it comes from, [None] for a port of the
+          component itself. *)
+}
+(** The type for port instances of a component. *)
+
+val ports : Check_tu_env.tu_env -> Ast.def_component -> port list
+(** [ports env comp] is the port instances of [comp], defined in the scope
+    [env], in its order, with in place of each interface import the ports of the
+    interface and of those that it imports, as {!Check_tu_env.interface_ports}
+    gives them. *)
 
 val port : Ast.def_component -> string -> Ast.spec_port_instance Ast.node option
 (** [port comp name] is the port instance [name] of [comp], at its specifier. *)
@@ -129,8 +139,9 @@ val expand_all : Ast.translation_unit -> t list
 (** [expand_all tu] is the expansion of each topology of [tu] and of its
     modules, in the context {!of_translation_unit}. *)
 
-val of_definition : Ast.translation_unit -> Ast.def_topology -> t option
-(** [of_definition tu topo] is the expansion of [topo], a topology of [tu]. *)
+val find : t list -> Ast.def_topology -> t option
+(** [find ts topo] is the expansion of [topo] among [ts]: the one of [topo]
+    itself, or else the one of a definition at the location of [topo]. *)
 
 val instances : t -> (string * Ast.def_component) list
 (** [instances t] is the instances of {!field-members} whose component is found,
