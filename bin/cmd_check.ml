@@ -94,8 +94,8 @@ let pp_file_result ~verbose r =
 let check_merged config files =
   match Common.parse_files files with
   | None -> 1
-  | Some per_file ->
-      let errors, _ = report (Fpp.Check.run config (Common.merge per_file)) in
+  | Some tu ->
+      let errors, _ = report (Fpp.Check.run config tu) in
       if errors <> [] then (
         let file_set =
           List.fold_left
@@ -109,9 +109,7 @@ let check_merged config files =
           (if List.length files <> 1 then "s" else "");
         1)
       else (
-        List.iter
-          (fun (file, _) -> Fmt.pr "%a %s@." Common.pp_ok () file)
-          per_file;
+        List.iter (fun file -> Fmt.pr "%a %s@." Common.pp_ok () file) files;
         if List.length files > 1 then
           Fmt.pr "@.%a %d files ok@." Common.pp_ok () (List.length files);
         0)

@@ -81,6 +81,11 @@ val parse_file : ?includes:bool -> string -> Ast.translation_unit
       or that is part of an include cycle.
     @raise Sys_error if [file] cannot be opened. *)
 
+val merge : Ast.translation_unit list -> Ast.translation_unit
+(** [merge tus] is the translation unit holding the members of [tus], in order:
+    the files of [tus] read as one translation unit, as [fpp-check] reads the
+    files on its command line. *)
+
 (** {1:templates Templates} *)
 
 val expand : Ast.translation_unit -> Ast.translation_unit

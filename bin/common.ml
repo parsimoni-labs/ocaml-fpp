@@ -68,24 +68,10 @@ let parse_file file =
       None
 
 let parse_files files =
-  let parsed =
-    List.map
-      (fun file -> Option.map (fun tu -> (file, tu)) (parse_file file))
-      files
-  in
+  let parsed = List.map parse_file files in
   if List.for_all Option.is_some parsed then
-    Some (List.filter_map Fun.id parsed)
+    Some (Fpp.merge (List.filter_map Fun.id parsed))
   else None
-
-let merge per_file =
-  let members =
-    List.concat_map
-      (fun (_, (tu : Fpp.Ast.translation_unit)) -> tu.tu_members)
-      per_file
-  in
-  { Fpp.Ast.tu_members = members }
-
-let model per_file = Fpp.expand (merge per_file)
 
 (* The members of [xs] whose [name_of] is in [names], or all with no names. *)
 let named name_of names xs =

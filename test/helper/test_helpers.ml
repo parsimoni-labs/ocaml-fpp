@@ -6,12 +6,6 @@ let parse ?filename s =
   | exception Fpp.Parse_error e ->
       Alcotest.failf "parse error: %a" Fpp.pp_error e
 
-let merge tus =
-  {
-    Fpp.Ast.tu_members =
-      List.concat_map (fun (tu : Fpp.Ast.translation_unit) -> tu.tu_members) tus;
-  }
-
 let render pp items s =
   let tu = parse s in
   Fmt.str "%a" (fun ppf -> List.iter (pp tu ppf)) (items tu)

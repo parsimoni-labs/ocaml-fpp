@@ -125,8 +125,8 @@ let sm_errors tu ~sm_name ~topologies =
 let run ~output ~sm_name ~target ~topologies files =
   match Common.parse_files files with
   | None -> 1
-  | Some per_file -> (
-      let tu = Common.model per_file in
+  | Some tu -> (
+      let tu = Fpp.expand tu in
       match sm_errors tu ~sm_name ~topologies with
       | _ :: _ as errors ->
           List.iter

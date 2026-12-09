@@ -44,8 +44,7 @@ let config =
 type error = { file : string; line : int; col : int; text : string }
 
 (* [files] checked together, as [ofpp check] does. *)
-let parse files =
-  Test_helpers.merge (List.map (Fpp.parse_file ~includes:true) files)
+let parse files = Fpp.merge (List.map (Fpp.parse_file ~includes:true) files)
 
 (* The errors of ofpp on [files], or the parse error that stops it. *)
 let errors files =
