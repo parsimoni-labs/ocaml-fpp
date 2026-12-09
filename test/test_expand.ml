@@ -263,6 +263,33 @@ let test_provenance () =
         constant c = 1\n\
         expand T { constant d = 0; constant c = 0 }\n")
 
+(* The interface of an instance parameter is a use of an interface, which
+   fpp-check reports as any such use: at the first name that is not defined,
+   which the error names. *)
+let test_interface_param () =
+  let check name expected src =
+    Alcotest.(check (list (triple int int string)))
+      name expected
+      (List.map
+         (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col, d.msg))
+         (errors src))
+  in
+  check "undefined"
+    [ (1, 31, "undefined interface 'I'") ]
+    "module template T(instance i: I) { }";
+  check "undefined qualifier"
+    [ (1, 31, "undefined interface 'M'") ]
+    "module template T(instance i: M.I) { }";
+  check "undefined member"
+    [ (2, 33, "undefined interface 'I'") ]
+    "module M { }\nmodule template T(instance i: M.I) { }";
+  check "constant qualifier"
+    [ (2, 31, "undefined interface 'c'") ]
+    "constant c = 1\nmodule template T(instance i: c.I) { }";
+  check "port"
+    [ (2, 31, "undefined interface 'P'") ]
+    "port P\nmodule template T(instance i: P) { }"
+
 let suite =
   ( "expand",
     [
@@ -276,6 +303,7 @@ let suite =
       Alcotest.test_case "expanded members" `Quick test_expanded_members;
       Alcotest.test_case "type parameter" `Quick test_type_param;
       Alcotest.test_case "instance parameter" `Quick test_instance_param;
+      Alcotest.test_case "interface parameter" `Quick test_interface_param;
       Alcotest.test_case "unconnected" `Quick test_unconnected;
       Alcotest.test_case "unconnected_report" `Quick test_unconnected_report;
       Alcotest.test_case "arguments" `Quick test_arguments;
