@@ -1,16 +1,16 @@
 open Cmdliner
 
-let image_extensions = [ ".svg"; ".png"; ".pdf" ]
+(* The format that [dot] renders a file named [path] in, if it is an image. *)
+let image_format path =
+  match String.lowercase_ascii (Filename.extension path) with
+  | ".svg" -> Some "svg"
+  | ".png" -> Some "png"
+  | ".pdf" -> Some "pdf"
+  | _ -> None
 
-let is_image_output path =
-  let ext = Filename.extension path in
-  List.mem (String.lowercase_ascii ext) image_extensions
-
-let run_dot dot_text output_path =
-  let ext = String.lowercase_ascii (Filename.extension output_path) in
-  let fmt = match ext with ".png" -> "png" | ".pdf" -> "pdf" | _ -> "svg" in
+let run_dot ~format dot_text output_path =
   let cmd =
-    Fmt.str "dot -T%s -o %s 2>/dev/null" fmt (Filename.quote output_path)
+    Fmt.str "dot -T%s -o %s 2>/dev/null" format (Filename.quote output_path)
   in
   let oc = Unix.open_process_out cmd in
   output_string oc dot_text;
@@ -21,10 +21,10 @@ let run_dot dot_text output_path =
       false
 
 let emit_dot_text output ok dot_text =
-  match output with
-  | Some path when is_image_output path ->
-      if not (run_dot dot_text path) then ok := false
-  | _ -> Common.write_output output dot_text
+  match Option.map (fun path -> (path, image_format path)) output with
+  | Some (path, Some format) ->
+      if not (run_dot ~format dot_text path) then ok := false
+  | Some (_, None) | None -> Common.write_output output dot_text
 
 let run ~output ~sm_name ~topo_name files =
   if sm_name <> None && topo_name <> None then begin
