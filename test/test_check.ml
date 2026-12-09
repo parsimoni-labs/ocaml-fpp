@@ -45,27 +45,21 @@ type error = { file : string; line : int; col : int; text : string }
 
 (* [files] checked together, as [ofpp check] does. *)
 let parse files =
-  let tus = List.map (Fpp.parse_file ~includes:true) files in
-  {
-    Fpp.Ast.tu_members =
-      List.concat_map (fun (tu : Fpp.Ast.translation_unit) -> tu.tu_members) tus;
-  }
+  Test_helpers.merge (List.map (Fpp.parse_file ~includes:true) files)
 
 (* The errors of ofpp on [files], or the parse error that stops it. *)
 let errors files =
   match parse files with
   | tu ->
       Fpp.Check.run config tu
-      |> List.filter_map (fun (d : Fpp.Check.diagnostic) ->
-          if d.severity = `Error then
-            Some
-              {
-                file = d.loc.file;
-                line = d.loc.line;
-                col = d.loc.col;
-                text = Fmt.str "%a" Fpp.Check.pp_diagnostic d;
-              }
-          else None)
+      |> Test_helpers.with_severity `Error
+      |> List.map (fun (d : Fpp.Check.diagnostic) ->
+          {
+            file = d.loc.file;
+            line = d.loc.line;
+            col = d.loc.col;
+            text = Fmt.str "%a" Fpp.Check.pp_diagnostic d;
+          })
       |> Result.ok
   | exception Fpp.Parse_error e -> Error e
 
@@ -78,13 +72,10 @@ type test = {
   unconnected : string option;  (** The report of [fpp-check -u], if any. *)
 }
 
-let rec dirs rel =
-  Sys.readdir (Filename.concat root rel)
-  |> Array.to_list |> List.sort String.compare
-  |> List.concat_map (fun name ->
-      let rel = if rel = "" then name else rel ^ "/" ^ name in
-      if Sys.is_directory (Filename.concat root rel) then rel :: dirs rel
-      else [])
+let dirs () =
+  List.filter
+    (fun rel -> Sys.is_directory (Filename.concat root rel))
+    (Test_helpers.walk root)
 
 let tests () =
   List.concat_map
@@ -112,7 +103,7 @@ let tests () =
                  else None);
             })
           (Test_helpers.Upstream.tests (file "tests.sh")))
-    (dirs "")
+    (dirs ())
 
 (* {1 Verdict} *)
 
@@ -158,11 +149,11 @@ let unconnected_ports files =
   in
   let tbl = Hashtbl.create 8 in
   Fpp.Check.run unconnected_config (parse files)
+  |> Test_helpers.with_severity `Warning
   |> List.iter (fun (d : Fpp.Check.diagnostic) ->
-      if d.severity = `Warning then
-        let t = topology d in
-        let ps = Option.value ~default:[] (Hashtbl.find_opt tbl t) in
-        Hashtbl.replace tbl t (port d.msg :: ps));
+      let t = topology d in
+      let ps = Option.value ~default:[] (Hashtbl.find_opt tbl t) in
+      Hashtbl.replace tbl t (port d.msg :: ps));
   Hashtbl.fold (fun t ps acc -> (t, List.sort_uniq compare ps) :: acc) tbl []
 
 (* [None] when ofpp warns about the unconnected ports that [fpp-check -u]

@@ -5,23 +5,16 @@ let run ~output ~topo_name files =
   | None -> 1
   | Some per_file ->
       let merged = Common.model per_file in
-      let topos = Common.topologies ~name:topo_name merged in
+      let topos = Common.topologies ~names:(Option.to_list topo_name) merged in
       if not (Common.one_output ~select:"--topology" output (List.length topos))
       then 1
-      else
-        let buf = Buffer.create 4096 in
-        let ppf = Fmt.with_buffer buf in
+      else (
         List.iter
           (fun topo ->
-            Buffer.clear buf;
-            Fpp.Fpv.pp_topology merged ppf topo;
-            Fmt.flush ppf ();
-            let text = Buffer.contents buf in
-            match output with
-            | Some path -> Common.write_file path text
-            | None -> Fmt.pr "%s" text)
+            Common.write_output output
+              (Fmt.str "%a" (Fpp.Fpv.pp_topology merged) topo))
           topos;
-        0
+        0)
 
 let term =
   let main () output topo_name files = run ~output ~topo_name files in

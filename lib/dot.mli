@@ -14,3 +14,7 @@ val pp_topology : Ast.translation_unit -> Ast.def_topology Fmt.t
     digraph. It has one edge per connection of the topology, those that its
     pattern graphs make included, and one node per instance that these
     connections reach. Each topology that it contains is a cluster. *)
+
+val escape_html : string -> string
+(** [escape_html s] is [s] with each [&], [<] and [>] replaced by its HTML
+    entity, as {!pp} writes text in the HTML-like labels of a diagram. *)

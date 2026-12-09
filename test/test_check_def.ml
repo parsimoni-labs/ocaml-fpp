@@ -47,15 +47,8 @@ let test_locate_once () =
    of the definition, or of the expansion that the definition is in. *)
 let test_locate_file () =
   let errors files =
-    let tus =
-      List.map (fun (filename, s) -> Fpp.parse_string ~filename s) files
-    in
-    let tu_members =
-      List.concat_map (fun (tu : Fpp.Ast.translation_unit) -> tu.tu_members) tus
-    in
-    List.filter
-      (fun (d : Fpp.Check.diagnostic) -> d.severity = `Error)
-      (Fpp.Check.run Fpp.Check.default { tu_members })
+    let tu = merge (List.map (fun (filename, s) -> parse ~filename s) files) in
+    with_severity `Error (Fpp.Check.run Fpp.Check.default tu)
   in
   let check name n files =
     Alcotest.(check int) name n (List.length (errors files))
@@ -79,39 +72,27 @@ let test_locate_file () =
 (* A definition in an included file is in the file that includes it, and so
    is a location specifier, whose path is relative to its own file. *)
 let test_locate_included () =
-  let dir = Filename.temp_dir "fpp" "" in
-  let path name = Filename.concat dir name in
-  let write name content =
-    Out_channel.with_open_bin (path name) (fun oc -> output_string oc content)
+  let check name want locate =
+    with_files
+      [ ("m.fpp", "include \"l.fppi\"\nconstant c = 0\n"); ("l.fppi", locate) ]
+      (fun path ->
+        let tu = Fpp.parse_file ~includes:true (path "m.fpp") in
+        Alcotest.(check (list string))
+          name (want path)
+          (List.map
+             (Fmt.str "%a" Fpp.Check.pp_diagnostic)
+             (with_severity `Error (Fpp.Check.run Fpp.Check.default tu))))
   in
-  let errors locate =
-    write "m.fpp" "include \"l.fppi\"\nconstant c = 0\n";
-    write "l.fppi" locate;
-    let tu = Fpp.parse_file ~includes:true (path "m.fpp") in
-    List.filter_map
-      (fun (d : Fpp.Check.diagnostic) ->
-        if d.severity = `Error then
-          Fmt.kstr Option.some "%a" Fpp.Check.pp_diagnostic d
-        else None)
-      (Fpp.Check.run Fpp.Check.default tu)
-  in
-  Fun.protect
-    ~finally:(fun () ->
-      List.iter (fun n -> Sys.remove (path n)) [ "m.fpp"; "l.fppi" ];
-      Sys.rmdir dir)
-    (fun () ->
-      Alcotest.(check (list string))
-        "file of the include" []
-        (errors {|locate constant c at "m.fpp"|});
-      Alcotest.(check (list string))
-        "included file"
-        [
-          Fmt.str
-            "%s:1:22, included at %s:1:9: error: location path 'l.fppi' does \
-             not name the file of the definition at %s:2:10"
-            (path "l.fppi") (path "m.fpp") (path "m.fpp");
-        ]
-        (errors {|locate constant c at "l.fppi"|}))
+  check "file of the include" (fun _ -> []) {|locate constant c at "m.fpp"|};
+  check "included file"
+    (fun path ->
+      [
+        Fmt.str
+          "%s:1:22, included at %s:1:9: error: location path 'l.fppi' does not \
+           name the file of the definition at %s:2:10"
+          (path "l.fppi") (path "m.fpp") (path "m.fpp");
+      ])
+    {|locate constant c at "l.fppi"|}
 
 (* A location specifier names the definition of its kind with its name in its
    module: it is not resolved in the enclosing modules. *)

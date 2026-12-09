@@ -1,10 +1,6 @@
 (** Tests for {!Fpp.Fpv}: topology to F Prime Visual JSON rendering. *)
 
-let parse s =
-  match Fpp.parse_string s with
-  | tu -> tu
-  | exception Fpp.Parse_error e ->
-      Alcotest.failf "parse error: %a" Fpp.pp_error e
+open Test_helpers
 
 let component =
   {|
@@ -110,13 +106,6 @@ let test_port_numbers () =
   (* FPP section 5.16.2: an output takes the lowest free number, an input 0. *)
   Alcotest.(check string) "ports are numbered as FPP numbers them" want got
 
-let contains ~sub s =
-  let n = String.length sub in
-  let rec go i =
-    i + n <= String.length s && (String.sub s i n = sub || go (i + 1))
-  in
-  go 0
-
 (* The instances that only a [Dataflow] graph or a pattern graph connects are
    rendered: those graphs are connections like the others. *)
 let test_all_connections () =
@@ -156,13 +145,13 @@ let test_all_connections () =
   in
   Alcotest.(check bool)
     "w2, reached by Dataflow" true
-    (contains ~sub:{|"instanceName":"w2"|} got);
+    (msg_contains ~substr:{|"instanceName":"w2"|} got);
   Alcotest.(check bool)
     "disp, reached by the command pattern" true
-    (contains ~sub:{|"instanceName":"disp"|} got);
+    (msg_contains ~substr:{|"instanceName":"disp"|} got);
   Alcotest.(check bool)
     "w1's command input" true
-    (contains ~sub:{|{"name":"cmdIn","portNumbers":[0]}|} got)
+    (msg_contains ~substr:{|{"name":"cmdIn","portNumbers":[0]}|} got)
 
 let suite =
   ( "fpv",

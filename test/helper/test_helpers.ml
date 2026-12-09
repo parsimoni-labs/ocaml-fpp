@@ -1,10 +1,34 @@
 (** Shared test utilities. *)
 
-let parse s =
-  match Fpp.parse_string s with
+let parse ?filename s =
+  match Fpp.parse_string ?filename s with
   | tu -> tu
   | exception Fpp.Parse_error e ->
       Alcotest.failf "parse error: %a" Fpp.pp_error e
+
+let merge tus =
+  {
+    Fpp.Ast.tu_members =
+      List.concat_map (fun (tu : Fpp.Ast.translation_unit) -> tu.tu_members) tus;
+  }
+
+let render pp items s =
+  let tu = parse s in
+  Fmt.str "%a" (fun ppf -> List.iter (pp tu ppf)) (items tu)
+
+let with_files files f =
+  let dir = Filename.temp_dir "fpp" "" in
+  let path name = Filename.concat dir name in
+  let write (name, content) =
+    Out_channel.with_open_bin (path name) (fun oc -> output_string oc content)
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      List.iter (fun (name, _) -> Sys.remove (path name)) files;
+      Sys.rmdir dir)
+    (fun () ->
+      List.iter write files;
+      f path)
 
 let strip_trailing_ws s =
   String.split_on_char '\n' s
@@ -29,23 +53,18 @@ let diags_with_config ~warning_spec ~error_spec s =
   let config = Fpp.Check.config ~warning_spec ~error_spec in
   Fpp.Check.run config (parse s)
 
-let errors s =
-  diags s |> List.filter (fun (d : Fpp.Check.diagnostic) -> d.severity = `Error)
+let with_severity severity ds =
+  List.filter (fun (d : Fpp.Check.diagnostic) -> d.severity = severity) ds
 
-let warnings s =
-  diags s
-  |> List.filter (fun (d : Fpp.Check.diagnostic) -> d.severity = `Warning)
+let errors s = with_severity `Error (diags s)
+let warnings s = with_severity `Warning (diags s)
 
 let msg_contains ~substr msg =
-  let len = String.length substr in
-  let mlen = String.length msg in
-  if len > mlen then false
-  else
-    let found = ref false in
-    for i = 0 to mlen - len do
-      if String.sub msg i len = substr then found := true
-    done;
-    !found
+  let n = String.length substr in
+  let rec go i =
+    i + n <= String.length msg && (String.sub msg i n = substr || go (i + 1))
+  in
+  go 0
 
 let format_diags ds =
   String.concat "; " (List.map (fun (d : Fpp.Check.diagnostic) -> d.msg) ds)
@@ -82,6 +101,17 @@ let expect_no_warnings s =
   if ws <> [] then
     Alcotest.failf "expected no warnings, got: [%s]" (format_diags ws)
 
+let walk root =
+  let rec entries rel =
+    Sys.readdir (Filename.concat root rel)
+    |> Array.to_list |> List.sort String.compare
+    |> List.concat_map (fun name ->
+        let rel = Filename.concat rel name in
+        if Sys.is_directory (Filename.concat root rel) then rel :: entries rel
+        else [ rel ])
+  in
+  entries ""
+
 module Upstream = struct
   let dir =
     let exe_dir = Filename.dirname Sys.executable_name in
@@ -92,6 +122,16 @@ module Upstream = struct
     |> Option.value ~default:"upstream"
 
   let read path = In_channel.with_open_bin path In_channel.input_all
+
+  let fpp_files sub =
+    let root = Filename.concat dir sub in
+    if not (Sys.file_exists root && Sys.is_directory root) then []
+    else
+      walk root
+      |> List.filter (fun rel ->
+          Filename.check_suffix rel ".fpp"
+          && not (Sys.is_directory (Filename.concat root rel)))
+      |> List.map (Filename.concat sub)
 
   let tests script =
     let lines = String.split_on_char '\n' (read script) in

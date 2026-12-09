@@ -2,18 +2,30 @@ let pf = Fmt.pf
 
 type target = Unix | MacOS | Xen | Qubes | Hvt | Spt | Virtio | Muen | Genode
 
+(* Each target with its names, the first one canonical. *)
+let target_names =
+  [
+    (Unix, [ "unix" ]);
+    (MacOS, [ "macosx"; "macos" ]);
+    (Xen, [ "xen" ]);
+    (Qubes, [ "qubes" ]);
+    (Hvt, [ "hvt" ]);
+    (Spt, [ "spt" ]);
+    (Virtio, [ "virtio" ]);
+    (Muen, [ "muen" ]);
+    (Genode, [ "genode" ]);
+  ]
+
+let targets = List.map fst target_names
+
 let target_of_string s =
-  match String.lowercase_ascii s with
-  | "unix" -> Some Unix
-  | "macosx" | "macos" -> Some MacOS
-  | "xen" -> Some Xen
-  | "qubes" -> Some Qubes
-  | "hvt" -> Some Hvt
-  | "spt" -> Some Spt
-  | "virtio" -> Some Virtio
-  | "muen" -> Some Muen
-  | "genode" -> Some Genode
-  | _ -> None
+  let s = String.lowercase_ascii s in
+  List.find_map
+    (fun (t, names) -> if List.mem s names then Some t else None)
+    target_names
+
+let string_of_target t = List.hd (List.assoc t target_names)
+let module_name = Gen_ml_names.constructor_name
 
 let os_module_of_target = function
   | Unix | MacOS -> "Unix_os"

@@ -405,15 +405,16 @@ let parse_spec_or_fail s =
   | Ok ds -> ds
   | Error msg -> Alcotest.failf "parse_spec failed: %s" msg
 
-let warnings_with ~warning_spec ~error_spec s =
-  let ws = parse_spec_or_fail warning_spec in
-  let es = parse_spec_or_fail error_spec in
-  diags_with_config ~warning_spec:ws ~error_spec:es s
-  |> List.filter (fun (d : Fpp.Check.diagnostic) -> d.severity = `Warning)
+(* The diagnostics on [s] with the specs [warning_spec] and [error_spec]. *)
+let diags_with ~warning_spec ~error_spec s =
+  diags_with_config
+    ~warning_spec:(parse_spec_or_fail warning_spec)
+    ~error_spec:(parse_spec_or_fail error_spec)
+    s
 
 let test_config_disable_coverage () =
-  let ws =
-    warnings_with ~warning_spec:"-cov" ~error_spec:""
+  let ds =
+    diags_with ~warning_spec:"-cov" ~error_spec:""
       {|
     state machine M {
       signal s1
@@ -427,15 +428,13 @@ let test_config_disable_coverage () =
     List.exists
       (fun (d : Fpp.Check.diagnostic) ->
         msg_contains ~substr:"not handled" d.msg)
-      ws
+      (with_severity `Warning ds)
   in
   if has_coverage then Alcotest.fail "coverage should be disabled"
 
 let test_error_promotion () =
   let ds =
-    let ws = parse_spec_or_fail "" in
-    let es = parse_spec_or_fail "all" in
-    diags_with_config ~warning_spec:ws ~error_spec:es
+    diags_with ~warning_spec:"" ~error_spec:"all"
       {|
       state machine M {
         signal s1
@@ -448,8 +447,8 @@ let test_error_promotion () =
   let promoted =
     List.filter
       (fun (d : Fpp.Check.diagnostic) ->
-        d.severity = `Error && msg_contains ~substr:"not handled" d.msg)
-      ds
+        msg_contains ~substr:"not handled" d.msg)
+      (with_severity `Error ds)
   in
   if promoted = [] then Alcotest.fail "expected promoted errors for coverage"
 

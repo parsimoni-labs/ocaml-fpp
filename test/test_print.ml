@@ -448,24 +448,6 @@ let test_empty () =
 
 (* {1 Upstream corpus} *)
 
-let upstream_dir =
-  let dir = Filename.dirname Sys.executable_name in
-  let candidates =
-    [ Filename.concat dir "upstream"; "test/upstream"; "upstream" ]
-  in
-  List.find_opt (fun d -> Sys.file_exists d && Sys.is_directory d) candidates
-  |> Option.value ~default:"upstream"
-
-let rec fpp_files dir =
-  if not (Sys.file_exists dir && Sys.is_directory dir) then []
-  else
-    Sys.readdir dir |> Array.to_list |> List.sort String.compare
-    |> List.concat_map (fun name ->
-        let path = Filename.concat dir name in
-        if Sys.is_directory path then fpp_files path
-        else if Filename.check_suffix name ".fpp" then [ path ]
-        else [])
-
 (* The upstream files the parser accepts, with their trees. *)
 let corpus =
   lazy
@@ -474,11 +456,14 @@ let corpus =
          match parse_file path with
          | tu -> Some (path, tu)
          | exception (Parse_error _ | Lexer_error _) -> None)
-       (fpp_files upstream_dir))
+       (List.map
+          (Filename.concat Test_helpers.Upstream.dir)
+          (Test_helpers.Upstream.fpp_files "")))
 
 let check_corpus name ok =
   let files = Lazy.force corpus in
-  if files = [] then Alcotest.failf "no upstream file parses in %s" upstream_dir;
+  if files = [] then
+    Alcotest.failf "no upstream file parses in %s" Test_helpers.Upstream.dir;
   match List.filter (fun (_, tu) -> not (ok tu)) files with
   | [] -> ()
   | bad ->

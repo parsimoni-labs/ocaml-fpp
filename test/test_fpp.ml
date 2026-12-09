@@ -1,9 +1,7 @@
 (** Tests for {!Fpp}. *)
 
 let test_string ?filename content () =
-  match Fpp.parse_string ?filename content with
-  | _tu -> ()
-  | exception Fpp.Parse_error e -> Alcotest.failf "%a" Fpp.pp_error e
+  ignore (Test_helpers.parse ?filename content)
 
 let test_empty () = test_string "" ()
 let test_constant () = test_string {|constant x = 42|} ()
@@ -531,22 +529,8 @@ let test_templates () =
       "topology T { expand U }";
     ]
 
-let with_files files f =
-  let dir = Filename.temp_dir "fpp" "" in
-  let path name = Filename.concat dir name in
-  let write (name, content) =
-    Out_channel.with_open_bin (path name) (fun oc -> output_string oc content)
-  in
-  Fun.protect
-    ~finally:(fun () ->
-      List.iter (fun (name, _) -> Sys.remove (path name)) files;
-      Sys.rmdir dir)
-    (fun () ->
-      List.iter write files;
-      f path)
-
 let test_includes () =
-  with_files
+  Test_helpers.with_files
     [
       ("m.fpp", "module M {\n  include \"a.fppi\"\n}\nconstant z = 1\n");
       ("a.fppi", "include \"b.fppi\"\nconstant x = 1\n");
@@ -568,7 +552,7 @@ let test_includes () =
         names)
 
 let test_include_errors () =
-  with_files
+  Test_helpers.with_files
     [ ("loop.fpp", "include \"loop.fpp\""); ("none.fpp", "include \"x\"") ]
     (fun path ->
       List.iter
@@ -678,24 +662,12 @@ let syntax_disagreement t =
 
 (* The other upstream files, of the code generators, only have to parse. The
    fpp-check tests are run by Test_check. *)
-let rec fpp_files dir prefix =
-  if not (Sys.file_exists dir && Sys.is_directory dir) then []
-  else
-    Sys.readdir dir |> Array.to_list |> List.sort String.compare
-    |> List.concat_map (fun name ->
-        let path = Filename.concat dir name in
-        let rel = if prefix = "" then name else Filename.concat prefix name in
-        if Sys.is_directory path then fpp_files path rel
-        else if Filename.check_suffix name ".fpp" then [ (rel, path) ]
-        else [])
-
 let test_upstream_file abs_path () =
   match Fpp.parse_file abs_path with
   | _tu -> ()
   | exception Fpp.Parse_error e -> Alcotest.failf "%a" Fpp.pp_error e
 
-let codegen_files =
-  fpp_files (Filename.concat Test_helpers.Upstream.dir "codegen") "codegen"
+let codegen_files = Test_helpers.Upstream.fpp_files "codegen"
 
 let suite =
   ( "fpp",
@@ -752,8 +724,9 @@ let suite =
       Alcotest.test_case "include_errors" `Quick test_include_errors;
     ]
     @ List.map
-        (fun (rel, path) ->
-          Alcotest.test_case rel `Quick (test_upstream_file path))
+        (fun rel ->
+          Alcotest.test_case rel `Quick
+            (test_upstream_file (Filename.concat Test_helpers.Upstream.dir rel)))
         codegen_files
     @ Test_helpers.Upstream.cases ~expected_failures
         (List.map

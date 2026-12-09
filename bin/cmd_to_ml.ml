@@ -1,13 +1,18 @@
 open Cmdliner
 
-let pp_wrapped_topo ppf tu ~wrap t =
-  if Fpp.Gen_ml.topology_has_output tu t then begin
-    if wrap then
-      Fmt.pf ppf "@[<v>module %s = struct@,"
-        (String.capitalize_ascii (t : Fpp.Ast.def_topology).name.data);
-    Fpp.Gen_ml.pp_topology tu ppf t;
-    if wrap then Fmt.pf ppf "end@]@."
-  end
+let topology_name (t : Fpp.Ast.def_topology) = t.name.data
+
+(* [pp ppf x], inside the module [name] that [opening] opens when [wrap]. *)
+let pp_module ~wrap ~opening name pp ppf x =
+  if wrap then
+    Fmt.pf ppf "@[<v>module %s %s@," (Fpp.Gen_ml.module_name name) opening;
+  pp ppf x;
+  if wrap then Fmt.pf ppf "end@]@."
+
+let pp_topology tu ~wrap ppf t =
+  pp_module ~wrap ~opening:"= struct" (topology_name t)
+    (Fpp.Gen_ml.pp_topology tu)
+    ppf t
 
 let mli_path_of ml_path =
   if Filename.check_suffix ml_path ".ml" then
@@ -22,73 +27,49 @@ let trim_trailing_newlines s =
   done;
   String.sub s 0 (!i + 1) ^ "\n"
 
-let selected_topologies tu names =
-  List.filter
-    (fun (t : Fpp.Ast.def_topology) -> List.mem t.name.data names)
-    (Fpp.topologies tu)
+(* The topologies of [tu] called one of [names], whether each is in a module
+   named after it, and those that generate code. *)
+let selected tu names =
+  let topos = Common.topologies ~names tu in
+  (List.length topos > 1, List.filter (Fpp.Gen_ml.topology_has_output tu) topos)
 
-let gen_ml_topologies ppf tu ~target topologies =
-  let topos = selected_topologies tu topologies in
-  let wrap = List.length topos > 1 in
-  List.iter
-    (fun t ->
-      if Fpp.Gen_ml.topology_has_output tu t then
-        Fpp.Gen_ml.pp_topology_module_types tu ppf t)
-    topos;
-  List.iter (pp_wrapped_topo ppf tu ~wrap) topos;
+let gen_ml_topologies ppf tu ~target names =
+  let wrap, topos = selected tu names in
+  List.iter (Fpp.Gen_ml.pp_topology_module_types tu ppf) topos;
+  List.iter (pp_topology tu ~wrap ppf) topos;
   let entry_names =
     List.concat_map
-      (fun (t : Fpp.Ast.def_topology) ->
-        if Fpp.Gen_ml.topology_has_output tu t then
-          let prefix =
-            if wrap then String.capitalize_ascii t.name.data ^ "." else ""
-          in
-          List.map
-            (fun (var, mod_name) -> (prefix ^ var, prefix ^ mod_name))
-            (Fpp.Gen_ml.topology_active_instance_names tu t)
-        else [])
+      (fun t ->
+        let prefix =
+          if wrap then Fpp.Gen_ml.module_name (topology_name t) ^ "." else ""
+        in
+        List.map
+          (fun (var, mod_name) -> (prefix ^ var, prefix ^ mod_name))
+          (Fpp.Gen_ml.topology_active_instance_names tu t))
       topos
   in
-  if entry_names <> [] then begin
-    let entry_topos =
-      List.filter
-        (fun (t : Fpp.Ast.def_topology) -> Fpp.Gen_ml.topology_has_output tu t)
-        topos
-    in
-    let topo_name =
-      String.concat "+"
-        (List.map (fun (t : Fpp.Ast.def_topology) -> t.name.data) entry_topos)
-    in
-    Fpp.Gen_ml.pp_entry_point ppf ~target ~topo_name entry_names
-  end
+  let topo_name = String.concat "+" (List.map topology_name topos) in
+  Fpp.Gen_ml.pp_entry_point ppf ~target ~topo_name entry_names
 
-let gen_mli_topologies ppf tu topologies =
-  let topos = selected_topologies tu topologies in
-  let wrap = List.length topos > 1 in
+let gen_mli_topologies ppf tu names =
+  let wrap, topos = selected tu names in
   List.iter
     (fun t ->
-      if Fpp.Gen_ml.topology_has_output tu t then begin
-        if wrap then
-          Fmt.pf ppf "@[<v>module %s : sig@,"
-            (String.capitalize_ascii (t : Fpp.Ast.def_topology).name.data);
-        Fpp.Gen_ml.pp_topology_mli tu ppf t;
-        if wrap then Fmt.pf ppf "end@]@."
-      end)
+      pp_module ~wrap ~opening:": sig" (topology_name t)
+        (Fpp.Gen_ml.pp_topology_mli tu)
+        ppf t)
     topos
 
 let gen_ml_all ppf tu ~sm_name =
-  let sms = Common.state_machines ~name:sm_name tu in
+  let sms = Common.state_machines ~names:(Option.to_list sm_name) tu in
   let topos = Fpp.topologies tu in
   let wrap = List.length sms + List.length topos > 1 in
   List.iter
     (fun (sm : Fpp.Ast.def_state_machine) ->
-      if wrap then
-        Fmt.pf ppf "@[<v>module %s = struct@,"
-          (String.capitalize_ascii sm.name.data);
-      Fpp.Gen_ml.pp ppf sm;
-      if wrap then Fmt.pf ppf "end@]@.")
+      pp_module ~wrap ~opening:"= struct" sm.name.data Fpp.Gen_ml.pp ppf sm)
     sms;
-  List.iter (pp_wrapped_topo ppf tu ~wrap) topos
+  List.iter (pp_topology tu ~wrap ppf)
+    (List.filter (Fpp.Gen_ml.topology_has_output tu) topos)
 
 let gen_ml_for_tu ppf tu ~sm_name ~target ~topologies =
   if topologies <> [] then gen_ml_topologies ppf tu ~target topologies
@@ -120,18 +101,9 @@ let ocamlformat_disabled_after_doc text =
   | _ -> off ^ text
 
 let mli_text tu topologies =
-  let buf = Buffer.create 4096 in
-  let ppf = Fmt.with_buffer buf in
-  gen_mli_topologies ppf tu topologies;
-  Fmt.flush ppf ();
-  let text = Buffer.contents buf in
+  let text = Fmt.str "%t" (fun ppf -> gen_mli_topologies ppf tu topologies) in
   let text = if text = "" then empty_mli_doc topologies else text in
   trim_trailing_newlines (ocamlformat_disabled_after_doc text)
-
-let write_output output text =
-  match output with
-  | Some path -> Common.write_file path text
-  | None -> print_string text
 
 (* The errors that ofpp check reports in the state machines that [run]
    generates, which the generator requires to have none, then those that keep
@@ -142,7 +114,7 @@ let sm_errors tu ~sm_name ~topologies =
     let config =
       Fpp.Check.config ~warning_spec:[ Fpp.Check.Disable_all ] ~error_spec:[]
     in
-    let sms = Common.state_machines ~name:sm_name tu in
+    let sms = Common.state_machines ~names:(Option.to_list sm_name) tu in
     match
       Fpp.Check.state_machines config tu
         (List.map (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data) sms)
@@ -166,13 +138,11 @@ let run ~output ~sm_name ~target ~topologies files =
           let output =
             if topologies <> [] && output = None then Some "main.ml" else output
           in
-          let buf = Buffer.create 4096 in
-          let ppf = Fmt.with_buffer buf in
-          Fmt.pf ppf "[@@@@@@ocamlformat \"disable\"]@.";
-          gen_ml_for_tu ppf tu ~sm_name ~target ~topologies;
-          Fmt.flush ppf ();
-          let text = Buffer.contents buf in
-          if text <> "" then write_output output text;
+          let text =
+            Fmt.str "[@@@@@@ocamlformat \"disable\"]@.%t" (fun ppf ->
+                gen_ml_for_tu ppf tu ~sm_name ~target ~topologies)
+          in
+          Common.write_output output text;
           (match output with
           | Some path when topologies <> [] ->
               Common.write_file (mli_path_of path) (mli_text tu topologies)
@@ -193,35 +163,31 @@ let topologies_t =
            and one $(b,Mirage_runtime) entry point for them. With several \
            names, each topology is in a module named after it.")
 
+(* The names of the targets, as the documentation lists them. *)
+let targets_doc =
+  match
+    List.rev_map
+      (fun t -> Fmt.str "$(b,%s)" (Fpp.Gen_ml.string_of_target t))
+      Fpp.Gen_ml.targets
+  with
+  | [] -> ""
+  | last :: rev -> String.concat ", " (List.rev rev) ^ " or " ^ last
+
 let target_t =
   let parse s =
     match Fpp.Gen_ml.target_of_string s with
     | Some t -> Ok t
     | None -> Fmt.error_msg "unknown target %S" s
   in
-  let pp ppf t =
-    Fmt.string ppf
-      (match t with
-      | Fpp.Gen_ml.Unix -> "unix"
-      | MacOS -> "macosx"
-      | Xen -> "xen"
-      | Qubes -> "qubes"
-      | Hvt -> "hvt"
-      | Spt -> "spt"
-      | Virtio -> "virtio"
-      | Muen -> "muen"
-      | Genode -> "genode")
-  in
+  let pp ppf t = Fmt.string ppf (Fpp.Gen_ml.string_of_target t) in
   let target_conv = Arg.conv (parse, pp) in
   Arg.(
     value
     & opt target_conv Fpp.Gen_ml.Unix
     & info [ "target"; "t" ] ~docv:"TARGET"
         ~doc:
-          "Generate the entry point of $(b,--topologies) for $(docv), which \
-           selects its main loop module. $(docv) is $(b,unix), $(b,macosx), \
-           $(b,xen), $(b,qubes), $(b,hvt), $(b,spt), $(b,virtio), $(b,muen) or \
-           $(b,genode).")
+          ("Generate the entry point of $(b,--topologies) for $(docv), which \
+            selects its main loop module. $(docv) is " ^ targets_doc ^ "."))
 
 let term =
   let main () output sm_name target topologies_lists files =
