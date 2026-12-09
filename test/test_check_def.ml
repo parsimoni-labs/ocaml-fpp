@@ -264,7 +264,7 @@ let test_enum_mixed_values () =
   check {| enum E { A, B = 1, C } |}
 
 let test_enum_string_constant () =
-  expect_error ~substr:"must be numeric" {| enum E { X = "abc" } |}
+  expect_error ~substr:"must be a numeric expression" {| enum E { X = "abc" } |}
 
 let test_enum_duplicate_value () =
   expect_error ~substr:"same value"

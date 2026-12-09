@@ -263,6 +263,48 @@ let test_binop_not_numeric () =
   expect_error ~substr:"cannot convert bool to a numeric or string type"
     {| constant a = true + false |}
 
+(* As fpp-check, an expression where a number is expected is not a Boolean, a
+   string, an array or a struct, whatever it numbers. *)
+let test_not_numeric () =
+  let component = Fmt.str "passive component C { %s }" in
+  let topology =
+    Fmt.str
+      {|port P
+passive component C {
+  output port o: P
+  sync input port i: P
+}
+instance c: C base id %s
+topology T {
+  instance c
+  connections G { c.o[%s] -> c.i }
+}|}
+  in
+  let sites =
+    [
+      ("array size", Fmt.str "array A = [%s] U32");
+      ("struct member array size", Fmt.str "struct S { a: [%s] U32 }");
+      ("string size", Fmt.str "type T = string size %s");
+      ("array index", Fmt.str "constant a = [1, 2]\nconstant b = a[%s]");
+      ("enum constant 'X' value", Fmt.str "enum E { X = %s }");
+      ("command opcode", Fmt.kstr component "sync command K opcode %s");
+      ( "event ID",
+        Fmt.kstr component "event E severity activity low id %s format \"x\"" );
+      ( "port priority",
+        Fmt.str
+          "port P\nactive component C { async input port p: P priority %s }" );
+      ("base ID", fun v -> topology v "0");
+      ("port number", topology "0");
+    ]
+  in
+  List.iter
+    (fun (what, src) ->
+      List.iter
+        (fun v ->
+          expect_error ~substr:(what ^ " must be a numeric expression") (src v))
+        [ "true"; "\"s\""; "[1]"; "{ a = 1 }" ])
+    sites
+
 (* {1 Sizeof expressions} *)
 
 let test_sizeof_displayable () =
@@ -463,6 +505,7 @@ let suite =
       Alcotest.test_case "array_common_type" `Quick test_array_common_type;
       Alcotest.test_case "string_concat" `Quick test_string_concat;
       Alcotest.test_case "binop_not_numeric" `Quick test_binop_not_numeric;
+      Alcotest.test_case "not_numeric" `Quick test_not_numeric;
       Alcotest.test_case "sizeof_displayable" `Quick test_sizeof_displayable;
       Alcotest.test_case "sizeof_values" `Quick test_sizeof_values;
       Alcotest.test_case "array_promotion" `Quick test_array_promotion;

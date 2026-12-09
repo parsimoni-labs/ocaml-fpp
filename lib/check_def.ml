@@ -163,14 +163,12 @@ let check_type_string_size ~scope tu_env (type_node : Ast.type_name Ast.node) =
       let v, d = eval_expr ~scope tu_env sz in
       d
       @
-      match (v, int_of_value v) with
-      | _, Some n when n < 0 ->
+      match int_of_value v with
+      | Some n when n < 0 ->
           [ error ~scope sz.loc "string size must be non-negative" ]
-      | _, Some n when n > max_int32 ->
+      | Some n when n > max_int32 ->
           [ error ~scope sz.loc "string size too large" ]
-      | String _, _ ->
-          [ error ~scope sz.loc "string size must be a numeric expression" ]
-      | _ -> [])
+      | _ -> check_numeric ~scope sz.loc "string size" v)
   | _ -> []
 
 let check_format_against_type ~scope tu_env fmt_opt type_node =
@@ -231,7 +229,7 @@ let check_array_def ~scope tu_env (a : Ast.def_array) =
         ]
   | Some n when n > max_int32 ->
       add [ error ~scope a.size.loc "array size too large" ]
-  | _ -> ());
+  | _ -> add (check_numeric ~scope a.size.loc "array size" v));
   add (check_type_string_size ~scope tu_env a.elt_type);
   add (check_format_against_type ~scope tu_env a.format a.elt_type);
   add (check_array_default ~scope tu_env a v);
@@ -242,16 +240,11 @@ let check_enum_constant_types ~scope tu_env (e : Ast.def_enum) =
     (fun ann ->
       let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
       match c.value with
-      | Some expr -> (
+      | Some expr ->
           let v, _ = eval_expr ~scope tu_env (in_enum e expr) in
-          match v with
-          | String _ | Bool _ ->
-              [
-                error ~scope expr.loc
-                  (Fmt.str "enum constant '%s' value must be numeric"
-                     c.name.data);
-              ]
-          | _ -> [])
+          check_numeric ~scope expr.loc
+            (Fmt.str "enum constant '%s' value" c.name.data)
+            v
       | None -> [])
     e.constants
 
@@ -320,18 +313,13 @@ let check_struct_mem_size ~scope tu_env (m : Ast.struct_type_member) =
       let v, d = eval_expr ~scope tu_env sz in
       d
       @
-      match (v, int_of_value v) with
-      | _, Some n when n <= 0 ->
+      match int_of_value v with
+      | Some n when n <= 0 ->
           [
             error ~scope sz.loc
               (Fmt.str "struct member array size must be positive (got %d)" n);
           ]
-      | String _, _ ->
-          [
-            error ~scope sz.loc
-              "struct member array size must be a numeric expression";
-          ]
-      | _ -> [])
+      | _ -> check_numeric ~scope sz.loc "struct member array size" v)
 
 let check_struct_member ~scope tu_env (m : Ast.struct_type_member) =
   check_type_string_size ~scope tu_env m.type_

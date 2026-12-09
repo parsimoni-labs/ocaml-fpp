@@ -48,7 +48,7 @@ let check_base_id ~scope tu_env (i : Ast.def_component_instance) =
             (Fmt.str "component instance '%s' has negative base ID %d"
                i.name.data n);
         ]
-  | _ -> base_diags
+  | _ -> base_diags @ check_numeric ~scope i.base_id.loc "base ID" base_val
 
 let check_duplicate_init_phases ~scope tu_env init_specs =
   let seen = Hashtbl.create 4 in
@@ -411,7 +411,7 @@ let check_port_index ~scope tu_env (idx : Ast.expr Ast.node) ~inst ~port_name
   let v, diags = eval_expr ~scope tu_env idx in
   let index_diags =
     match int_of_value v with
-    | None -> []
+    | None -> check_numeric ~scope idx.loc "port number" v
     | Some n -> (
         match (check_int32 ~scope idx "port number" n, size_opt) with
         | (_ :: _ as range), _ -> range
