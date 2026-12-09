@@ -105,7 +105,7 @@ let test_neighbour_module () =
   |}
 
 let test_enum_constant_value () =
-  expect_error ~substr:"array size must be positive"
+  expect_error ~substr:"invalid array size"
     {|
     enum E { A, B, C }
     constant c = E.C

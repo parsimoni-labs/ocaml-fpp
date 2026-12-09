@@ -49,18 +49,6 @@ let check_attributes ~scope tu_env (i : Ast.def_component_instance) =
   @ check check_numeric_expr i.priority "priority"
   @ check check_numeric_expr i.cpu "cpu"
 
-let check_base_id ~scope tu_env (i : Ast.def_component_instance) =
-  let base_val, base_diags = eval_expr ~scope tu_env i.base_id in
-  match int_of_value base_val with
-  | Some n when n < 0 ->
-      base_diags
-      @ [
-          error ~scope i.base_id.loc
-            (Fmt.str "component instance '%s' has negative base ID %d"
-               i.name.data n);
-        ]
-  | _ -> base_diags @ check_numeric ~scope i.base_id.loc "base ID" base_val
-
 (* Each init phase is a 32-bit integer, and a different one. *)
 let check_init_phases ~scope tu_env init_specs =
   let phases =
@@ -69,7 +57,7 @@ let check_init_phases ~scope tu_env init_specs =
         let n = Ast.unannotate ann in
         let si : Ast.spec_init = n.Ast.data in
         let phase, d = eval_numeric ~scope tu_env si.phase "init phase" in
-        match Option.map (check_int32 ~scope si.phase "init phase") phase with
+        match Option.map (check_int32 ~scope si.phase) phase with
         | Some (_ :: _ as range) -> (n.loc, d @ range, None)
         | Some [] | None -> (n.loc, d, phase))
       init_specs
@@ -84,8 +72,9 @@ let check_init_phases ~scope tu_env init_specs =
              phase)
          phases)
 
-let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)
-    =
+(* The errors of [i], whose base ID has the errors [base]. *)
+let check_component_instance ~scope ~loc ~base tu_env
+    (i : Ast.def_component_instance) =
   let comp_diags =
     match component tu_env i.component with
     | None -> []
@@ -93,16 +82,14 @@ let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)
   in
   comp_diags
   @ check_attributes ~scope tu_env i
-  @ check_base_id ~scope tu_env i
+  @ base
   @ check_init_phases ~scope tu_env i.init
 
 (* The largest identifier of the component of [i], relative to its base. *)
 let instance_max_id tu_env (i : Ast.def_component_instance) =
   match find `Component tu_env i.component.data with
   | Some (cenv, { def = Component_def comp; _ }) ->
-      Check_comp.max_id
-        (eval_int (enter_module cenv comp.name.data))
-        comp.members
+      Check_comp.max_id (enter_module cenv comp.name.data) comp.members
   | Some _ | None -> None
 
 (* [id_range_conflicts ~scope prev (i, bi, max_i)] is an error for each
@@ -144,17 +131,9 @@ let id_range_conflicts ~scope prev ((i : Ast.def_component_instance), bi, max_i)
   in
   base_in_range @ range_has_base
 
-let check_instance_id_conflicts ~scope tu_env members =
-  let instances =
-    List.filter_map
-      (fun ann ->
-        match (Ast.unannotate ann).Ast.data with
-        | Ast.Def_component_instance i ->
-            let base_id = eval_int tu_env i.base_id in
-            Some (i, base_id, instance_max_id tu_env i)
-        | _ -> None)
-      members
-  in
+(* The conflicts of the ID ranges of [instances], each with its base ID, if it
+   has one, and its largest identifier, in order. *)
+let check_instance_id_conflicts ~scope instances =
   let prev = ref [] in
   List.concat_map
     (fun (i, base_opt, max_i) ->
@@ -396,10 +375,10 @@ let check_direct_connection ~scope (x : Topology.t) (conn : Ast.connection) =
           direction_diags @ type_diags @ unmatched_diag
   | _ -> []
 
-(* The port number [idx] at the [label] end of a connection, the port
-   [inst.port], with the errors of its evaluation and of its range. *)
+(* The port number [idx] at an end of a connection, the port [inst.port],
+   with the errors of its evaluation and of its range. *)
 let port_number ~scope (x : Topology.t) (idx : Ast.expr Ast.node)
-    (pid : Ast.port_instance_id Ast.node) label =
+    (pid : Ast.port_instance_id Ast.node) =
   let inst = Ast.string_of_qual_ident pid.data.component.data in
   let port = pid.data.port.data in
   let size = Topology.instance_port_size x (inst, port) in
@@ -408,10 +387,9 @@ let port_number ~scope (x : Topology.t) (idx : Ast.expr Ast.node)
     match n with
     | None -> []
     | Some n -> (
-        match (check_int32 ~scope idx "port number" n, size) with
+        match (check_int32 ~scope idx n, size) with
         | (_ :: _ as range), _ -> range
-        | [], _ when n < 0 ->
-            [ errorf ~scope idx.loc "negative port number %d in %s" n label ]
+        | [], _ when n < 0 -> check_nonnegative ~scope idx n
         | [], Some sz when n >= sz ->
             [
               errorf ~scope idx.loc
@@ -467,11 +445,11 @@ let check_output_numbers ~scope (x : Topology.t) members =
     List.map
       (fun conn_ann ->
         let conn : Ast.connection = (Ast.unannotate conn_ann).Ast.data in
-        let number idx pid label =
-          Option.map (fun idx -> port_number ~scope x idx pid label) idx
+        let number idx pid =
+          Option.map (fun idx -> port_number ~scope x idx pid) idx
         in
-        ( number conn.from_index conn.from_port "source",
-          number conn.to_index conn.to_port "target" ))
+        ( number conn.from_index conn.from_port,
+          number conn.to_index conn.to_port ))
       connections
   in
   let diags = Option.fold ~none:[] ~some:snd in
@@ -657,7 +635,7 @@ let check_packet_groups ~scope tu_env members =
     (fun (_, (pkt : Ast.tlm_packet)) ->
       let g = pkt.group in
       match eval_id ~scope tu_env g "packet group level" with
-      | Some n, d when n >= 0 -> d @ check_int32 ~scope g "packet group level" n
+      | Some n, d when n >= 0 -> d @ check_int32 ~scope g n
       | _, d -> d)
     (packets members)
 
@@ -996,9 +974,15 @@ let run ~scope ~unconnected ~sync_cycle ctx members =
   let instance ~scope env (n : Ast.module_member Ast.node) =
     match n.data with
     | Ast.Def_component_instance i ->
-        check_component_instance ~scope ~loc:n.loc env i
+        let base, errors = eval_id ~scope env i.base_id "base ID" in
+        let base = if errors = [] then base else None in
+        [
+          ( (i, base, instance_max_id env i),
+            check_component_instance ~scope ~loc:n.loc ~base:errors env i );
+        ]
     | _ -> []
   in
+  let instances = in_scopes instance ~scope tu_env members in
   let topology ~scope env (n : Ast.module_member Ast.node) =
     match n.data with
     | Ast.Def_topology t ->
@@ -1014,7 +998,7 @@ let run ~scope ~unconnected ~sync_cycle ctx members =
         | _ -> check_symbol_as Topology ~scope env qi)
     | _ -> []
   in
-  in_scopes instance ~scope tu_env members
-  @ check_instance_id_conflicts ~scope tu_env members
+  List.concat_map snd instances
+  @ check_instance_id_conflicts ~scope (List.map fst instances)
   @ in_scopes topology ~scope tu_env members
   @ check_one_system ~scope tu_env members

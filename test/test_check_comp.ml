@@ -90,8 +90,10 @@ let test_command_negative_opcode () =
   |}
       opcode
   in
-  expect_error ~substr:"non-negative" (component "-1");
-  expect_error ~substr:"non-negative" (component "-1.5")
+  expect_error ~substr:"invalid integer value -1: value may not be negative"
+    (component "-1");
+  expect_error ~substr:"invalid integer value -1: value may not be negative"
+    (component "-1.5")
 
 (* {1 Event spec checks} *)
 
@@ -136,10 +138,12 @@ let test_event_throttle_ranges () =
       {| passive component C { event E severity activity low format "" %s } |}
       throttle
   in
-  expect_error ~substr:"throttle count" (event "throttle 0x80000000");
-  expect_error ~substr:"throttle count must be positive" (event "throttle 0.5");
-  expect_error ~substr:"throttle count must be positive" (event "throttle -0.5");
-  expect_error ~substr:"throttle count must be non-negative"
+  expect_error ~substr:"invalid integer value 2147483648: value out of range"
+    (event "throttle 0x80000000");
+  let zero = "event throttle count must be greater than zero" in
+  expect_error ~substr:zero (event "throttle 0.5");
+  expect_error ~substr:zero (event "throttle -0.5");
+  expect_error ~substr:"invalid integer value -1: value may not be negative"
     (event "throttle -1.5");
   expect_error ~substr:"cannot convert"
     (event "throttle 10 every { seconds = 1, minutes = 10 }");
@@ -222,7 +226,7 @@ let test_param_default () =
        (errors {| passive component C { param P: string size 10 default 1 } |}))
 
 let test_container_priority () =
-  expect_error ~substr:"container priority must be non-negative"
+  expect_error ~substr:"invalid integer value -1: value may not be negative"
     {| passive component C { product container K default priority -1 } |}
 
 (* {1 Undefined type in component} *)

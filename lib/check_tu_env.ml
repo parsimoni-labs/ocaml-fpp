@@ -537,6 +537,31 @@ let check_numeric ~scope loc what = function
   | Bool _ | String _ | Array _ | Struct _ ->
       [ errorf ~scope loc "%s must be a numeric expression" what ]
 
+(* fpp-check reports an integer that a use does not allow as an invalid
+   integer value, with the reason on a line of its own. *)
+let invalid_integer ~scope (e : Ast.expr Ast.node) n reason =
+  [ errorf ~scope e.loc "invalid integer value %d: %s" n reason ]
+
+let check_int32 ~scope e n =
+  if n < min_int32 || n > max_int32 then
+    invalid_integer ~scope e n "value out of range"
+  else []
+
+let check_nonnegative ~scope e n =
+  if n < 0 then invalid_integer ~scope e n "value may not be negative" else []
+
+(* Spec: the size [e] of an array type, of a struct member or of a port array,
+   the [what] whose value is [v], is a positive 32-bit integer. *)
+let array_size ~scope (e : Ast.expr Ast.node) what v =
+  match int_of_value v with
+  | None -> (None, check_numeric ~scope e.loc what v)
+  | Some n -> (
+      match check_int32 ~scope e n with
+      | _ :: _ as range -> (None, range)
+      | [] when n <= 0 ->
+          (None, [ errorf ~scope e.loc "invalid array size %d" n ])
+      | [] -> (Some n, []))
+
 let rec untyped = function
   | Enum { value; _ } -> Int value
   | Array vs -> Array (List.map untyped vs)
@@ -947,21 +972,27 @@ and type_def_size env = function
   | Abstract_def -> None
   | Alias_def t -> serialized_size env t.data
   | Array_def a ->
-      Option.bind (size_value env a.size) (fun n ->
+      Option.bind (array_size_value env a.size) (fun n ->
           Option.map (( * ) n) (serialized_size env a.elt_type.data))
   | Enum_def e -> serialized_size env (enum_rep e)
   | Struct_def s ->
       List.fold_left
         (fun acc ann ->
           let m : Ast.struct_type_member = (Ast.unannotate ann).Ast.data in
-          let n = Option.fold ~none:(Some 1) ~some:(size_value env) m.size in
+          let n =
+            Option.fold ~none:(Some 1) ~some:(array_size_value env) m.size
+          in
           match (acc, n, serialized_size env m.type_.data) with
           | Some acc, Some n, Some size -> Some (acc + (n * size))
           | _ -> None)
         (Some 0) s.members
 
-(* The value of the size [e], in [env]. *)
+(* The value of the size [e] of a string type, in [env]. *)
 and size_value env e = int_of_value (fst (eval_typed ~scope:[] env e))
+
+(* The value of the size [e] of an array, in [env], if it is one. *)
+and array_size_value env e =
+  fst (array_size ~scope:[] e "array size" (fst (eval_typed ~scope:[] env e)))
 
 (* The value of the constant [c]. Its errors are those of its definition,
    reported there, not at each use. *)
@@ -1027,17 +1058,16 @@ let eval_expr ~scope tu_env e =
 let eval_int env e =
   match eval_expr ~scope:[] env e with v, [] -> int_of_value v | _ -> None
 
-let check_int32 ~scope (e : Ast.expr Ast.node) what n =
-  if n < min_int32 || n > max_int32 then
-    [ error ~scope e.loc (Fmt.str "%s %d out of range" what n) ]
-  else []
+let eval_array_size ~scope env e what =
+  let v, diags = eval_typed ~scope env e in
+  match (array_size ~scope e what v, diags) with
+  | (size, errors), [] -> (size, errors)
+  | (_, errors), diags -> (None, diags @ errors)
 
 let port_size env (g : Ast.port_instance_general) =
-  match g.size with None -> Some 1 | Some e -> eval_int env e
-
-let check_expr ~scope tu_env (e : Ast.expr Ast.node) =
-  let _, diags = eval_expr ~scope tu_env e in
-  diags
+  match g.size with
+  | None -> Some 1
+  | Some e -> fst (eval_array_size ~scope:[] env e "port array size")
 
 let eval_numeric ~scope tu_env (e : Ast.expr Ast.node) what =
   let v, diags = eval_expr ~scope tu_env e in
@@ -1045,8 +1075,7 @@ let eval_numeric ~scope tu_env (e : Ast.expr Ast.node) what =
 
 let eval_id ~scope tu_env (e : Ast.expr Ast.node) what =
   match eval_numeric ~scope tu_env e what with
-  | Some n, diags when n < 0 ->
-      (Some n, diags @ [ errorf ~scope e.loc "%s must be non-negative" what ])
+  | Some n, diags -> (Some n, diags @ check_nonnegative ~scope e n)
   | r -> r
 
 let check_numeric_expr ~scope tu_env e what =
@@ -1073,7 +1102,7 @@ let rec converts ~visited env t (tn : Ast.type_name) =
 and converts_def ~visited env t = function
   | Alias_def target -> converts ~visited env t target.data
   | Array_def a -> (
-      let size = eval_int env a.size in
+      let size = fst (eval_array_size ~scope:[] env a.size "array size") in
       match t with
       | Array_type (n, t) ->
           Option.fold ~none:true ~some:(( = ) n) size

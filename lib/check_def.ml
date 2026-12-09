@@ -1,22 +1,36 @@
 open Check_env
 open Check_tu_env
 
+(* Each expression of a constant, an enum or a default, evaluated once. The
+   value of an enum constant is a number, and the default [e] of the type
+   [name] converts to it. *)
 let check_constant_exprs ~scope tu_env (n : Ast.module_member Ast.node) =
-  let default e =
-    check_expr ~scope tu_env e @ check_struct_expr_dupes ~scope e
+  let default (name : Ast.ident Ast.node) e =
+    let v, diags = eval_typed ~scope tu_env e in
+    let type_ = Ast.Qual { name with data = Unqualified name } in
+    diags
+    @ check_struct_expr_dupes ~scope e
+    @ check_value_converts ~scope tu_env e v (`Type type_)
   in
   match n.data with
   | Ast.Def_constant c ->
       check_array_expr ~scope tu_env c.value
       @ check_struct_expr_dupes ~scope c.value
-  | Ast.Def_array a -> opt default a.default
+  | Ast.Def_array a -> opt (default a.name) a.default
   | Ast.Def_enum e ->
       each
         (fun (c : Ast.def_enum_constant) ->
-          opt (fun x -> check_expr ~scope tu_env (in_enum e x)) c.value)
+          opt
+            (fun x ->
+              let v, diags = eval_expr ~scope tu_env (in_enum e x) in
+              diags
+              @ check_numeric ~scope x.loc
+                  (Fmt.str "enum constant '%s' value" c.name.data)
+                  v)
+            c.value)
         e.constants
-      @ opt (check_expr ~scope tu_env) e.default
-  | Ast.Def_struct s -> opt default s.default
+      @ opt (fun d -> default e.name (in_enum e d)) e.default
+  | Ast.Def_struct s -> opt (default s.name) s.default
   | _ -> []
 
 (* Whether each type and constant definition of a module, by the location of
@@ -184,43 +198,13 @@ let check_format_against_type ~scope tu_env fmt_opt type_node =
   | None -> []
   | Some fmt -> check_format ~scope tu_env fmt [ type_node ]
 
-(* The default [e] of the type [name] converts to it. *)
-let check_own_default ~scope tu_env (name : Ast.ident Ast.node) e =
-  check_converts ~scope tu_env e
-    (Ast.Qual { name with data = Unqualified name })
-
 let check_array_def ~scope tu_env (a : Ast.def_array) =
   let diags = ref [] in
   let add ds = diags := List.rev_append ds !diags in
-  let v, d = eval_expr ~scope tu_env a.size in
-  add d;
-  (match int_of_value v with
-  | Some n when n <= 0 ->
-      add
-        [
-          error ~scope a.size.loc
-            (Fmt.str "array size must be positive (got %d)" n);
-        ]
-  | Some n when n > max_int32 ->
-      add [ error ~scope a.size.loc "array size too large" ]
-  | _ -> add (check_numeric ~scope a.size.loc "array size" v));
+  add (snd (eval_array_size ~scope tu_env a.size "array size"));
   add (check_type_string_size ~scope tu_env a.elt_type);
   add (check_format_against_type ~scope tu_env a.format a.elt_type);
-  add (opt (check_own_default ~scope tu_env a.name) a.default);
   List.rev !diags
-
-let check_enum_constant_types ~scope tu_env (e : Ast.def_enum) =
-  List.concat_map
-    (fun ann ->
-      let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-      match c.value with
-      | Some expr ->
-          let v, _ = eval_expr ~scope tu_env (in_enum e expr) in
-          check_numeric ~scope expr.loc
-            (Fmt.str "enum constant '%s' value" c.name.data)
-            v
-      | None -> [])
-    e.constants
 
 let check_enum_duplicate_values ~scope tu_env (e : Ast.def_enum) =
   List.map
@@ -247,18 +231,6 @@ let check_enum_mixed_values ~scope ~loc (e : Ast.def_enum) =
   then [ error ~scope loc "enum constants must be all explicit or all implied" ]
   else []
 
-(* The default of [e] is one of its constants, named in the scope of [e], or
-   else a value that converts to [e]. *)
-(* The default of [e], once its names are defined. *)
-let check_enum_default ~scope tu_env (e : Ast.def_enum) =
-  match e.default with
-  | None -> []
-  | Some d -> (
-      let d = in_enum e d in
-      match check_names ~scope tu_env d with
-      | [] -> check_own_default ~scope tu_env e.name d
-      | _ -> [])
-
 let check_enum_def ~scope ~loc tu_env (e : Ast.def_enum) =
   let empty =
     if e.constants = [] then
@@ -273,26 +245,14 @@ let check_enum_def ~scope ~loc tu_env (e : Ast.def_enum) =
         else []
     | None -> []
   in
-  let const_types = check_enum_constant_types ~scope tu_env e in
   let dup_diags = check_enum_duplicate_values ~scope tu_env e in
   let mixed = check_enum_mixed_values ~scope ~loc e in
-  let default = check_enum_default ~scope tu_env e in
-  empty @ rep_type @ const_types @ dup_diags @ mixed @ default
+  empty @ rep_type @ dup_diags @ mixed
 
 let check_struct_mem_size ~scope tu_env (m : Ast.struct_type_member) =
   match m.size with
   | None -> []
-  | Some sz -> (
-      let v, d = eval_expr ~scope tu_env sz in
-      d
-      @
-      match int_of_value v with
-      | Some n when n <= 0 ->
-          [
-            error ~scope sz.loc
-              (Fmt.str "struct member array size must be positive (got %d)" n);
-          ]
-      | _ -> check_numeric ~scope sz.loc "struct member array size" v)
+  | Some sz -> snd (eval_array_size ~scope tu_env sz "struct member array size")
 
 let check_struct_member ~scope tu_env (m : Ast.struct_type_member) =
   check_type_string_size ~scope tu_env m.type_
@@ -306,7 +266,7 @@ let check_struct_def ~scope tu_env (s : Ast.def_struct) =
         check_struct_member ~scope tu_env (Ast.unannotate ann).Ast.data)
       s.members
   in
-  member_diags @ opt (check_own_default ~scope tu_env s.name) s.default
+  member_diags
 
 let check_definitions ~scope tu_env (n : Ast.module_member Ast.node) =
   match n.data with
