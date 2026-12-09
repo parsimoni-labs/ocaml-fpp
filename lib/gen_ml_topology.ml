@@ -131,28 +131,29 @@ let is_optional_runtime_port (comp : Ast.def_component) port_name =
       | _ -> false)
     comp.members
 
-(* The first sync or async input port of [comp], with whether it is sync. *)
+(* The constructor port of [comp]: its first sync or async input port. *)
 let constructor_port (comp : Ast.def_component) =
   List.find_map
     (fun ((_pre, node, _post) : Ast.component_member Ast.node Ast.annotated) ->
       match node.Ast.data with
-      | Ast.Spec_port_instance (Ast.General p) when p.kind = Sync_input ->
-          Some (snake_of_camel p.name.data, true)
-      | Ast.Spec_port_instance (Ast.General p) when p.kind = Async_input ->
-          Some (snake_of_camel p.name.data, false)
+      | Ast.Spec_port_instance (Ast.General p)
+        when p.kind = Sync_input || p.kind = Async_input ->
+          Some p
       | _ -> None)
     comp.members
 
-(* The name of the constructor of [comp]: its first sync or async input port,
-   or [connect]. *)
+(* The name of the constructor of [comp]: its constructor port, or
+   [connect]. *)
 let method_name (comp : Ast.def_component) =
-  constructor_port comp |> Option.fold ~none:"connect" ~some:fst
+  match constructor_port comp with
+  | Some p -> snake_of_camel p.name.data
+  | None -> "connect"
 
 (* Whether the constructor of [comp] returns a value that is not a promise: a
    sync input port is bound with [let], an async one, or none, with [let*]. *)
 let is_sync_return_method (comp : Ast.def_component) =
   match constructor_port comp with
-  | Some (_, is_sync) -> is_sync
+  | Some p -> p.kind = Sync_input
   | None -> false
 
 (* The [param] specifiers of [comp], each with whether it is annotated
@@ -552,19 +553,12 @@ let expand_port_params (env, (params : Ast.formal_param_list)) =
    formal parameters, those params become labeled arguments on the constructor
    call. They come with the scope of their port. *)
 let connect_port_params (d : Topology.instance_def) =
-  let method_name = method_name d.comp in
-  List.find_map
-    (fun ((_pre, node, _post) : Ast.component_member Ast.node Ast.annotated) ->
-      match node.Ast.data with
-      | Ast.Spec_port_instance (Ast.General p)
-        when (p.kind = Sync_input || p.kind = Async_input)
-             && snake_of_camel p.name.data = method_name -> (
-          match Option.bind p.port (port_def d.comp_env) with
-          | Some (env, pd) when pd.params <> [] -> Some (env, pd.params)
-          | _ -> None)
-      | _ -> None)
-    d.comp.members
-  |> Option.value ~default:(d.comp_env, [])
+  let port (p : Ast.port_instance_general) =
+    Option.bind p.port (port_def d.comp_env)
+  in
+  match Option.bind (constructor_port d.comp) port with
+  | Some (env, pd) when pd.params <> [] -> (env, pd.params)
+  | _ -> (d.comp_env, [])
 
 (* Resolve the value for a port param on an instance from the native FPP
    [instance name(param = expr)] overrides. *)
