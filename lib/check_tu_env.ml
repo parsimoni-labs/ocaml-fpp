@@ -1250,3 +1250,18 @@ let interface env qi =
   match symbol `Interface env qi with
   | Some { def = Interface_def i; _ } -> Some i
   | _ -> None
+
+let interface_ports env qi =
+  let rec go visited env qi =
+    match find `Interface env qi with
+    | Some (_, { def = Interface_def i; _ }) when List.memq i visited -> []
+    | Some (env, { def = Interface_def i; _ }) ->
+        List.concat_map
+          (fun (pre, (n : Ast.interface_member Ast.node), post) ->
+            match n.data with
+            | Ast.Port_instance p -> [ (env, (pre, { n with data = p }, post)) ]
+            | Ast.Import q -> go (i :: visited) env q.data)
+          i.members
+    | Some _ | None -> []
+  in
+  go [] env qi

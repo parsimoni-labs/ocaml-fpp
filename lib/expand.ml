@@ -413,20 +413,6 @@ let check_template full (at, (t : def_module_template)) =
   let scope = diagnostic_scope at in
   forbidden ~scope `Template t.members @ check_params full ~scope ~at t
 
-(* The names of the ports of the interface [i], defined at [path]. *)
-let rec interface_ports full ~seen path (i : def_interface) =
-  List.concat_map
-    (fun (_, (m : interface_member node), _) ->
-      match m.data with
-      | Port_instance (General { name; _ } | Special { name; _ }) ->
-          [ name.data ]
-      | Import q -> (
-          match resolve_qi full path `Interface q.data with
-          | Some (p, { def = Interface_def j; _ }) when not (List.mem p seen) ->
-              interface_ports full ~seen:(p :: seen) (parent p) j
-          | _ -> []))
-    i.members
-
 (* The errors of the ports that the members [ms] of an expansion use through
    an instance parameter, which must be ports of its interface. *)
 let check_param_ports ~scope local params ms =
@@ -553,10 +539,11 @@ let check_expansion full p =
         match (param.data, a.data) with
         | Instance_param { name; interface }, Instance_arg _ ->
             let ports =
-              match resolve_qi full p.template_at `Interface interface.data with
-              | Some (ip, { def = Interface_def i; _ }) ->
-                  interface_ports full ~seen:[ ip ] (parent ip) i
-              | _ -> []
+              List.map
+                (fun (_, (_, (n : spec_port_instance node), _)) ->
+                  (port_instance_name n.data).data)
+                (Check_tu_env.interface_ports (at full p.template_at)
+                   interface.data)
             in
             Some (name.data, (interface, ports))
         | _ -> None)
