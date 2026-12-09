@@ -410,6 +410,34 @@ let test_instance_clashes () =
        (fun (d : Fpp.Check.diagnostic) -> d.msg)
        (match generated tu with Ok _ -> [] | Error ds -> ds))
 
+(* The module of an instance hides, in the code after it, the module of its
+   name in which the component of a later instance is: an error. *)
+let test_hidden_modules () =
+  let tu =
+    parse
+      {|
+    port P
+    module Http {
+      passive component Main { async input port connect: P }
+      passive component Client { async input port connect: P }
+    }
+    instance http: Http.Main base id 0x100
+    instance client: Http.Client base id 0x200
+    topology T {
+      instance http
+      instance client
+    } |}
+  in
+  Alcotest.(check (list string))
+    "hidden"
+    [
+      "instance 'client' has the component Http.Client, in the module Http \
+       that the module of instance 'http' hides";
+    ]
+    (List.map
+       (fun (d : Fpp.Check.diagnostic) -> d.msg)
+       (match generated tu with Ok _ -> [] | Error ds -> ds))
+
 (* A pattern connects special ports, which are ports like the others: the
    instance that a time get port reaches is an argument of its functor and its
    constructor. *)
@@ -1397,6 +1425,7 @@ let suite =
       Alcotest.test_case "module_instances" `Quick test_module_instances;
       Alcotest.test_case "qualified_instances" `Quick test_qualified_instances;
       Alcotest.test_case "instance_clashes" `Quick test_instance_clashes;
+      Alcotest.test_case "hidden_modules" `Quick test_hidden_modules;
       Alcotest.test_case "pattern_connections" `Quick test_pattern_connections;
       Alcotest.test_case "passive_in_annotated" `Quick test_passive_in_annotated;
       (* Topology: bound leaf instances *)
