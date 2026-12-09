@@ -872,8 +872,7 @@ let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
       eval_binop ~scope e.loc op (l, lv) (r, rv) diags
   | Ast.Ident _ | Ast.Absolute_ident _ -> (
       match Option.bind (Ast.qual_ident_of_expr e) (find `Value tu_env) with
-      | Some (env, { def = Constant_def c; _ }) ->
-          (fst (eval_constant ~scope env c), [])
+      | Some (env, { def = Constant_def c; _ }) -> (eval_constant env c, [])
       | _ -> (Unknown, []))
   | Ast.Array es -> (
       let vals, diags = List.split (List.map (eval_typed ~scope tu_env) es) in
@@ -930,7 +929,7 @@ and serialized_size tu_env (tn : Ast.type_name) =
         | None -> (
             match find `Value tu_env (framework string_size_default) with
             | Some (env, { def = Constant_def c; _ }) ->
-                int_of_value (fst (eval_constant ~scope:[] env c))
+                int_of_value (eval_constant env c)
             | _ -> None)
       in
       Option.bind length (fun l -> Option.map (( + ) l) chars)
@@ -964,14 +963,16 @@ and type_def_size env = function
 (* The value of the size [e], in [env]. *)
 and size_value env e = int_of_value (fst (eval_typed ~scope:[] env e))
 
-and eval_constant ~scope tu_env (c : Ast.def_constant) =
+(* The value of the constant [c]. Its errors are those of its definition,
+   reported there, not at each use. *)
+and eval_constant tu_env (c : Ast.def_constant) =
   let key = c.name.loc in
-  if Hashtbl.mem eval_visiting key then (Unknown, [])
+  if Hashtbl.mem eval_visiting key then Unknown
   else (
     Hashtbl.replace eval_visiting key ();
-    let r = eval_typed ~scope tu_env c.value in
+    let v, _ = eval_typed ~scope:[] tu_env c.value in
     Hashtbl.remove eval_visiting key;
-    r)
+    v)
 
 (* [x.a] names the constant [a] of the definition [x], or else the member [a]
    of the value of [x]. *)
@@ -981,7 +982,7 @@ and eval_qual_or_dot ~scope tu_env inner field =
         find `Value tu_env (Ast.Qualified ({ inner with data = q }, field)))
   in
   match named with
-  | Some (env, { def = Constant_def c; _ }) -> eval_constant ~scope env c
+  | Some (env, { def = Constant_def c; _ }) -> (eval_constant env c, [])
   | Some (env, { def = Enum_constant_def (e, c); _ }) -> (
       let value =
         Seq.find_map
@@ -1054,8 +1055,9 @@ let check_numeric_expr ~scope tu_env e what =
 let check_nonneg_id ~scope tu_env e what = snd (eval_id ~scope tu_env e what)
 
 (* Whether a value of type [t] converts to the type [tn] in [env]. A value
-   or a type that does not tell, such as an abstract type, converts. An enum
-   value converts to a numeric type, and only its own enum accepts it. *)
+   or a type that does not tell converts; no other value converts to an
+   abstract type. An enum value converts to a numeric type, and only its own
+   enum accepts it. *)
 let rec converts ~visited env t (tn : Ast.type_name) =
   match (t, underlying_type ~visited env tn) with
   | Any, _ | _, Unknown_type -> true
@@ -1092,7 +1094,7 @@ and converts_def ~visited env t = function
         ->
           false
       | Any -> true)
-  | Abstract_def -> true
+  | Abstract_def -> false
 
 (* Whether a value of type [t] converts to a struct type whose members are
    [members], each with its type in [env]: a struct value has some of them,

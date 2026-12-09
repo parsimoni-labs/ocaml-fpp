@@ -38,6 +38,17 @@ let check_kind_props ~scope ~loc (i : Ast.def_component_instance)
       @ check_inst_forbids ~scope i k i.priority "priority"
       @ check_inst_forbids ~scope i k i.cpu "cpu"
 
+(* The queue size, stack size, priority and CPU of [i] are numbers, and a size
+   is non-negative. *)
+let check_attributes ~scope tu_env (i : Ast.def_component_instance) =
+  let check f e what =
+    Option.fold ~none:[] ~some:(fun e -> f ~scope tu_env e what) e
+  in
+  check check_nonneg_id i.queue_size "queue size"
+  @ check check_nonneg_id i.stack_size "stack size"
+  @ check check_numeric_expr i.priority "priority"
+  @ check check_numeric_expr i.cpu "cpu"
+
 let check_base_id ~scope tu_env (i : Ast.def_component_instance) =
   let base_val, base_diags = eval_expr ~scope tu_env i.base_id in
   match int_of_value base_val with
@@ -81,6 +92,7 @@ let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)
     | Some comp -> check_kind_props ~scope ~loc i comp.kind
   in
   comp_diags
+  @ check_attributes ~scope tu_env i
   @ check_base_id ~scope tu_env i
   @ check_init_phases ~scope tu_env i.init
 

@@ -385,7 +385,9 @@ val check_converts :
   Check_env.diagnostic list
 (** [check_converts ~scope env e tn] is the error that the value of [e] does not
     convert to the type [tn] of [env], if it does not, with the type named as
-    fpp-check names it. The errors of the evaluation of [e] are not in it. *)
+    fpp-check names it: a value whose type is not known converts, and no other
+    value converts to an abstract type. The errors of the evaluation of [e] are
+    not in it. *)
 
 val check_value_converts :
   scope:Check_env.scope ->

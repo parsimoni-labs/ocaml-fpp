@@ -5,10 +5,11 @@
    inside the expansion: in the members of the expansion, then in the bound
    parameters, then where the template is defined. A name stays as written when
    it already resolves to the same definition where the members land, and
-   becomes an absolute name otherwise. A constant parameter becomes its
+   becomes an absolute name otherwise. A constant parameter is a constant
+   definition, as the spec's bound parameter definition is: its value is the
    argument, with the names of constants replaced by their values, converted to
-   the type of the parameter; a type or instance parameter becomes its
-   argument. *)
+   the type of the parameter, and it is in a module that no name of the model
+   can qualify. A type or instance parameter becomes its argument. *)
 
 open Ast
 
@@ -30,12 +31,12 @@ let resolve root path g name =
     (fun (n, s) -> (parent n, s))
     (resolve_qi root path g (Unqualified (node dummy_loc name)))
 
-(* What the first identifier of a use becomes. A bound parameter becomes its
-   argument: an expression, a type name or a qualified identifier. *)
+(* What the first identifier of a use becomes. A bound type or instance
+   parameter becomes its argument, a type name or a qualified identifier; a
+   bound constant parameter becomes the path of its definition. *)
 type action =
   | Keep
   | Path of string list
-  | Expr of expr node
   | Type_name of type_name node
   | Qual of qual_ident node
 
@@ -53,7 +54,7 @@ let rec qi (r : renamer) inner g (q : qual_ident node) =
         match r inner g id with
         | Path p -> qual_ident_of_path id.loc p
         | Qual q -> q.data
-        | Keep | Expr _ | Type_name _ -> q.data)
+        | Keep | Type_name _ -> q.data)
     | Absolute _ -> q.data
     | Qualified (q', id) -> Qualified (qi r inner g q', id)
   in
@@ -92,7 +93,6 @@ let rec mapper (r : renamer) inner =
         | Ident id -> (
             match r inner `Value id with
             | Path p -> { e with data = abs_expr id.loc p }
-            | Expr a -> { e with data = a.data }
             | Keep | Type_name _ | Qual _ -> e)
         | _ -> default_mapper.expr m e);
     type_name =
@@ -106,7 +106,7 @@ let rec mapper (r : renamer) inner =
                   t with
                   data = Qual { q with data = qual_ident_of_path id.loc p };
                 }
-            | Keep | Expr _ | Qual _ -> t)
+            | Keep | Qual _ -> t)
         | _ -> default_mapper.type_name m t);
     qual_ident = (fun _ g q -> qi r inner g q);
     enter = (fun _ s -> mapper r (inner @ [ scope_name s ]));
@@ -167,7 +167,6 @@ let body full x : renamer =
         match
           List.find_opt (fun (g', n, _) -> g = g' && n = id.data) x.params
         with
-        | Some (_, _, Expr e) -> Expr (expr arg inner e)
         | Some (_, _, Type_name t) -> Type_name (type_name arg inner t)
         | Some (_, _, Qual q) -> Qual (qi arg inner `Instance q)
         | Some (_, _, ((Keep | Path _) as a)) -> a
@@ -322,14 +321,32 @@ let arg_kind : template_arg -> _ = function
   | Instance_arg _ -> "instance"
   | Type_arg _ -> "type"
 
-let binding full ~listed ~def_at ~site (p : template_param node)
+(* The name of the module of the constant parameter definitions of the
+   expansion at [loc]: it is no identifier, so no name of the model is
+   qualified by it, and it differs from that of any other expansion. *)
+let parameters_module loc = Fmt.str "expand@%a" pp_loc loc
+
+(* The action on a parameter of the expansion at [loc], in the module [site],
+   and for a constant parameter the constant definition that it names, with
+   its argument evaluated there. *)
+let binding full ~listed ~loc ~def_at ~site (p : template_param node)
     (a : template_arg node) =
   match (p.data, a.data) with
   | Constant_param p, Constant_arg e ->
-      let e = value full ~listed ~seen:[] site e in
-      Some (`Value, p.name.data, Expr (convert full ~seen:[] def_at p.type_ e))
-  | Type_param n, Type_arg t -> Some (`Type, n.data, Type_name t)
-  | Instance_param p, Instance_arg q -> Some (`Instance, p.name.data, Qual q)
+      let value = value full ~listed ~seen:[] site e in
+      let value =
+        absolute full site (convert full ~seen:[] def_at p.type_ value)
+      in
+      Some
+        ( ( `Value,
+            p.name.data,
+            Path (site @ [ parameters_module loc; p.name.data ]) ),
+          Some
+            (node p.name.loc
+               (Def_constant { name = p.name; value; dictionary = false })) )
+  | Type_param n, Type_arg t -> Some ((`Type, n.data, Type_name t), None)
+  | Instance_param p, Instance_arg q ->
+      Some ((`Instance, p.name.data, Qual q), None)
   | _ -> None
 
 (* The errors of the arguments [args] of an expansion at [loc] of [t]. *)
@@ -460,17 +477,26 @@ let arg_loc : template_arg -> loc = function
   | Instance_arg qi -> qi.loc
   | Type_arg t -> t.loc
 
+(* The name of the parameter of [pair] in its name group. *)
+let param_key ((p : template_param node), _) =
+  [ (param_group p.data, (snd (param_kind p.data)).data) ]
+
+(* The parameters of [pairs] that are bound: the first of those that share a
+   name in a name group. *)
+let bound pairs =
+  let repeated =
+    List.map (fun (x, _, _) -> x) (Check_env.repeats param_key pairs)
+  in
+  List.filter (fun x -> not (List.memq x repeated)) pairs
+
 (* The errors of parameters that share a name in a name group, at the value of
    the argument, or with a definition of the members of the expansion. *)
 let check_param_names ~scope local pairs =
-  let key ((p : template_param node), _) =
-    [ (param_group p.data, (snd (param_kind p.data)).data) ]
-  in
   List.map
     (fun ((p, (a : template_arg node)), _, (_, (first : template_arg node))) ->
       Check_env.redefinition ~scope (arg_loc a.data)
         (snd (param_kind p.data)).data (arg_loc first.data))
-    (Check_env.repeats key pairs)
+    (Check_env.repeats param_key pairs)
   @ List.concat_map
       (fun ((p : template_param node), _) ->
         let g = param_group p.data and _, name = param_kind p.data in
@@ -499,6 +525,7 @@ let rec walk f path ms =
     ms
 
 type pending = {
+  loc : loc; (* The location of the expansion. *)
   site : string list;
   template_at : string list;
   pairs : (template_param node * template_arg node) list;
@@ -619,6 +646,7 @@ let splice source queue listed report path (m : module_member node)
           Queue.add
             (Some
                {
+                 loc = m.loc;
                  site = path;
                  template_at = parent p;
                  pairs = List.map2 (fun (_, p, _) a -> (p, a)) t.params e.args;
@@ -655,16 +683,26 @@ let run (tu : translation_unit) =
         let ds, args = check_expansion full p in
         report ds;
         arguments := List.rev_append args !arguments;
-        let params =
-          List.filter_map
-            (fun (param, a) ->
-              binding full ~listed ~def_at:p.template_at ~site:p.site param a)
-            p.pairs
+        let params, constants =
+          List.split
+            (List.filter_map
+               (fun (param, a) ->
+                 binding full ~listed ~loc:p.loc ~def_at:p.template_at
+                   ~site:p.site param a)
+               (bound p.pairs))
         in
         let x =
           { at = p.site; def_at = p.template_at; params; body = p.members }
         in
-        members (body full x) [] p.members
+        let parameters =
+          match List.filter_map Fun.id constants with
+          | [] -> []
+          | cs ->
+              let name = node p.loc (parameters_module p.loc) in
+              let members = List.map (fun c -> ([], c, [])) cs in
+              [ ([], node p.loc (Def_module { name; members }), []) ]
+        in
+        parameters @ members (body full x) [] p.members
   in
   let tu_members = Check_tu_env.merge_modules (walk second [] tu.tu_members) in
   ({ tu_members }, List.rev !diags, List.rev !arguments)

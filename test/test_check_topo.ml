@@ -1280,9 +1280,31 @@ instance c: C base id 0 {
 }
 |})
 
+(* As fpp-check, the queue size, stack size, priority and CPU of an instance
+   are numbers, and a size is non-negative. *)
+let test_instance_attributes () =
+  let check attrs want =
+    Alcotest.(check (list string))
+      attrs want
+      (error_lines
+         ("port P\n\
+           active component C { async input port p: P }\n\
+           instance c: C base id 0x100 " ^ attrs))
+  in
+  check "queue size 10 stack size 0 priority -1 cpu -1" [];
+  check "queue size 1/0" [ "3:42: division by zero in constant" ];
+  check "queue size 1 stack size 1/0" [ "3:55: division by zero in constant" ];
+  check "queue size 1 priority 1/0" [ "3:53: division by zero in constant" ];
+  check "queue size 1 cpu 1/0" [ "3:48: division by zero in constant" ];
+  check "queue size -1" [ "3:40: queue size must be non-negative" ];
+  check "queue size 1 stack size -1" [ "3:53: stack size must be non-negative" ];
+  check "queue size true" [ "3:40: queue size must be a numeric expression" ];
+  check "queue size 1 cpu \"a\"" [ "3:46: cpu must be a numeric expression" ]
+
 let suite =
   ( "check_topo",
     [
+      Alcotest.test_case "instance_attributes" `Quick test_instance_attributes;
       Alcotest.test_case "init_phase_once" `Quick test_init_phase_once;
       Alcotest.test_case "duplicates" `Quick test_duplicates;
       Alcotest.test_case "passive_instance" `Quick test_passive_instance;

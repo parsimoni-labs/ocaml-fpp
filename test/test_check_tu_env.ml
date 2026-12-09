@@ -469,9 +469,22 @@ let test_member_selection () =
   check "{ x = [1, 2] }" ".x.y" 18 "no member y in value of type [2] Integer";
   check "{ x = 1 }" ".y" 16 "no member y in anonymous struct value"
 
+(* As fpp-check, the errors of a constant are those of its definition: a use
+   of it, qualified or not, does not report them again. *)
+let test_qualified_constant () =
+  Alcotest.(check (list string))
+    "errors"
+    [ "1:27: division by zero in constant" ]
+    (error_lines
+       "module M { constant k = 1/0 }\n\
+        constant d = M.k\n\
+        constant e = .M.k\n\
+        module M { constant f = k }")
+
 let suite =
   ( "check_tu_env",
     [
+      Alcotest.test_case "qualified_constant" `Quick test_qualified_constant;
       Alcotest.test_case "constant_chain" `Quick test_constant_chain;
       Alcotest.test_case "negative_constant" `Quick test_negative_constant;
       Alcotest.test_case "hex_constant" `Quick test_hex_constant;

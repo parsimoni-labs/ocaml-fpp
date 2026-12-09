@@ -610,9 +610,20 @@ let test_string_size () =
     (size "0x80000000");
   Alcotest.(check (list string)) "largest" [] (size "0x7FFFFFFF")
 
+(* As fpp-check, no value converts to an abstract type: a value that its type
+   does not tell, such as the default of a struct member, is the only one. *)
+let test_abstract_value () =
+  expect_error ~substr:"cannot convert bool to array A"
+    "type T\narray A = [2] T default true";
+  expect_error ~substr:"cannot convert { x: Integer } to struct S"
+    "type T\nstruct S { x: T } default { x = 1 }";
+  expect_no_errors "type T\nstruct S { x: T } default { }";
+  expect_no_errors "type T\narray A = [2] T"
+
 let suite =
   ( "check_def",
     [
+      Alcotest.test_case "abstract_value" `Quick test_abstract_value;
       Alcotest.test_case "string_size" `Quick test_string_size;
       Alcotest.test_case "duplicates" `Quick test_duplicates;
       Alcotest.test_case "locate_once" `Quick test_locate_once;
