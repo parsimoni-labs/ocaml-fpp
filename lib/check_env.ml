@@ -32,12 +32,9 @@ type env = {
   signals : Ast.loc SMap.t;
   states : Ast.loc SMap.t;
   choices : Ast.loc SMap.t;
-  types : Ast.loc SMap.t;
-  constants : Ast.loc SMap.t;
   action_types : Ast.type_name Ast.node option SMap.t;
   guard_types : Ast.type_name Ast.node option SMap.t;
   signal_types : Ast.type_name Ast.node option SMap.t;
-  type_aliases : Ast.type_name Ast.node SMap.t;
 }
 
 let empty_env =
@@ -47,29 +44,10 @@ let empty_env =
     signals = SMap.empty;
     states = SMap.empty;
     choices = SMap.empty;
-    types = SMap.empty;
-    constants = SMap.empty;
     action_types = SMap.empty;
     guard_types = SMap.empty;
     signal_types = SMap.empty;
-    type_aliases = SMap.empty;
   }
-
-let add_enum_constants env (e : Ast.def_enum) =
-  List.fold_left
-    (fun m ann ->
-      let (c : Ast.def_enum_constant) = (Ast.unannotate ann).Ast.data in
-      SMap.add c.name.data c.name.loc m)
-    env.constants e.constants
-
-let add_type ?alias (name : Ast.ident Ast.node) env =
-  let env = { env with types = SMap.add name.data name.loc env.types } in
-  let type_aliases =
-    match alias with
-    | None -> SMap.remove name.data env.type_aliases
-    | Some t -> SMap.add name.data t env.type_aliases
-  in
-  { env with type_aliases }
 
 let env_add_sm_member env = function
   | Ast.Def_action a ->
@@ -94,20 +72,12 @@ let env_add_sm_member env = function
       { env with states = SMap.add s.name.data s.name.loc env.states }
   | Ast.Def_choice c ->
       { env with choices = SMap.add c.name.data c.name.loc env.choices }
-  | Ast.Def_constant c ->
-      { env with constants = SMap.add c.name.data c.name.loc env.constants }
-  | Ast.Def_abs_type t -> add_type t.name env
-  | Ast.Def_alias_type t -> add_type ~alias:t.type_ t.name env
-  | Ast.Def_array a -> add_type a.name env
-  | Ast.Def_enum e ->
-      { (add_type e.name env) with constants = add_enum_constants env e }
-  | Ast.Def_struct s -> add_type s.name env
   | _ -> env
 
-let build_sm_env ~scope members =
+let build_sm_env members =
   List.fold_left
     (fun env ann -> env_add_sm_member env (Ast.unannotate ann).Ast.data)
-    scope members
+    empty_env members
 
 let build_state_env (st : Ast.def_state) parent_env =
   List.fold_left

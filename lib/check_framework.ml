@@ -121,71 +121,44 @@ let check_constant ~scope ~loc env name (c : Ast.def_constant) rule =
           "framework constant '%s' must have an integer type" name;
       ]
 
-(* The error that the framework definition [name] at [loc] is inside [outer],
-   the innermost scope around it that is not a module, if there is one. *)
-let check_qualifiers ~scope ~loc ~outer name =
+(* The error that the framework definition [name] at [loc] is inside a scope
+   of [path] that is not a module: the innermost one. *)
+let check_qualifiers ~scope ~loc ~path name =
+  let outer, _ =
+    List.fold_left
+      (fun (outer, prefix) (kind, id) ->
+        let prefix = prefix @ [ id ] in
+        ((if kind = Module then outer else Some (kind, prefix)), prefix))
+      (None, []) path
+  in
   match outer with
   | None -> []
-  | Some (kind, qualifier) ->
+  | Some (kind, prefix) ->
       [
         errorf ~sm_name:scope loc
           "framework definition '%s' must have module qualifiers, but '%s' is \
            a %s"
-          name qualifier kind;
+          name (String.concat "." prefix)
+          (string_of_symbol_kind kind);
       ]
 
-let type_def : Ast.module_member -> _ = function
-  | Ast.Def_abs_type t -> Some (t.name, Abstract_def)
-  | Ast.Def_alias_type t -> Some (t.name, Alias_def t.type_)
-  | Ast.Def_array a -> Some (a.name, Array_def a)
-  | Ast.Def_enum e -> Some (e.name, Enum_def e)
-  | Ast.Def_struct s -> Some (s.name, Struct_def s)
-  | _ -> None
-
-let check_member ~scope ~path ~outer env (n : Ast.module_member Ast.node) =
+let check_member ~scope ~path env (n : Ast.module_member Ast.node) =
   let loc = n.loc in
-  let qualified (id : Ast.ident Ast.node) =
-    String.concat "." (path @ [ id.data ])
-  in
   match (n.data, type_def n.data) with
   | _, Some (id, def) -> (
-      let name = qualified id in
+      let name = qualified path id.data in
       match List.assoc_opt name type_rules with
       | Some rule ->
           check_type ~scope ~loc env name def rule
-          @ check_qualifiers ~scope ~loc ~outer name
+          @ check_qualifiers ~scope ~loc ~path name
       | None -> [])
   | Ast.Def_constant c, None -> (
-      let name = qualified c.name in
+      let name = qualified path c.name.data in
       match List.assoc_opt name constant_rules with
       | Some rule ->
           check_constant ~scope ~loc env name c rule
-          @ check_qualifiers ~scope ~loc ~outer name
+          @ check_qualifiers ~scope ~loc ~path name
       | None -> [])
   | _ -> []
 
-let rec walk ~scope ~path ~outer env members =
-  List.concat_map
-    (fun ann ->
-      let inside kind (id : Ast.ident Ast.node) members =
-        let path = path @ [ id.data ] in
-        let outer =
-          match kind with
-          | None -> outer
-          | Some kind -> Some (kind, String.concat "." path)
-        in
-        walk
-          ~scope:(scope ^ "." ^ id.data)
-          ~path ~outer (enter_module env id.data) members
-      in
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Def_module m -> inside None m.name m.members
-      | Ast.Def_component c ->
-          inside (Some "component") c.name (defs component_def c.members)
-      | Ast.Def_state_machine { name; members = Some ms } ->
-          inside (Some "state machine") name (defs state_machine_def ms)
-      | _ -> check_member ~scope ~path ~outer env n)
-    members
-
-let run ~scope env members = walk ~scope ~path:[] ~outer:None env members
+let run ~scope env members = in_scopes check_member ~scope env members

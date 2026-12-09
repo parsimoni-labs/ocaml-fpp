@@ -473,6 +473,66 @@ let test_scoped_definitions () =
         ])
     [ sm; component ]
 
+(* The names of the definitions of a module, a state machine or a component
+   resolve in the enclosing scopes, and fpp-check reports an undefined one at
+   the name, wherever the definition uses it. *)
+let test_scoped_names () =
+  let at src =
+    List.map
+      (fun (d : Fpp.Check.diagnostic) -> (d.loc.line, d.loc.col))
+      (errors src)
+  in
+  let scopes =
+    [
+      ("module", Fmt.str "module M {\n%s\n}");
+      ( "state machine",
+        Fmt.str "state machine S {\n%s\ninitial enter A\nstate A\n}" );
+      ("component", Fmt.str "passive component C {\n%s\n}");
+    ]
+  in
+  List.iter
+    (fun (scope, inside) ->
+      let check ?(before = "") def expected =
+        Alcotest.(check (list (pair int int)))
+          (scope ^ ": " ^ def)
+          expected
+          (at (before ^ inside def))
+      in
+      check ~before:"constant N = 3\n" "constant K = N + 1" [];
+      check ~before:"enum E { A, B }\n" "constant c = E.A" [];
+      check "constant k = X" [ (2, 14) ];
+      check "enum E { A = X }" [ (2, 14) ];
+      check "array T = [3] U32 default X" [ (2, 27) ];
+      check "struct T { a: U32 } default { a = X }" [ (2, 35) ];
+      check "array T = [X] U32" [ (2, 12) ];
+      check "struct T { a: [X] U32 }" [ (2, 16) ];
+      check "constant k = sizeof(X)" [ (2, 21) ];
+      check "type T = X" [ (2, 10) ];
+      check ~before:"type FwSizeStoreType = U16\n" "type T = string size X"
+        [ (3, 22) ];
+      check ~before:"type FwSizeStoreType = U16\n" "type T = string size -1"
+        [ (3, 22) ])
+    scopes;
+  Alcotest.(check (list (pair int int)))
+    "init phase"
+    [ (4, 11) ]
+    (at
+       "passive component C { }\n\
+        module M { }\n\
+        instance c: C base id 0x100 {\n\
+       \  phase M.x \"\"\"code\"\"\"\n\
+        }");
+  (* [A.x] names a member of the innermost [A]. *)
+  Alcotest.(check (list (pair int int)))
+    "shadowed module"
+    [ (4, 18) ]
+    (at
+       "module A { constant x = 1 }\n\
+        module M {\n\
+       \  module A { constant y = 2 }\n\
+       \  constant z = A.x\n\
+        }")
+
 (* The default of an array or a struct converts to its type, as fpp-check
    converts values. *)
 let test_default_conversions () =
@@ -529,6 +589,7 @@ let suite =
       Alcotest.test_case "enum_default_constant" `Quick
         test_enum_default_constant;
       Alcotest.test_case "scoped_definitions" `Quick test_scoped_definitions;
+      Alcotest.test_case "scoped_names" `Quick test_scoped_names;
       Alcotest.test_case "default_conversions" `Quick test_default_conversions;
       Alcotest.test_case "enum_no_constants" `Quick test_enum_no_constants;
       Alcotest.test_case "struct_valid" `Quick test_struct_valid;

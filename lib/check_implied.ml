@@ -57,9 +57,6 @@ and type_name (t : Ast.type_name Ast.node) =
   List.map (fun u -> (t.loc, u)) (of_type_name t.data)
   @ match t.data with Ast.String (Some e) -> expr e | _ -> []
 
-let opt f = function Some x -> f x | None -> []
-let each f l = List.concat_map (fun ann -> f (Ast.unannotate ann).Ast.data) l
-
 (* [each] with the location of each member. *)
 let each_at f l =
   List.concat_map
