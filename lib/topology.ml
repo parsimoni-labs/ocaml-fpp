@@ -490,22 +490,6 @@ let special_port comp kind =
       | Ast.Special s when s.kind = kind -> Some s.name.data | _ -> None)
     (ports comp)
 
-(* The general port of a type, in a direction: what a pattern connects to. *)
-let typed_port comp ~input ty =
-  let names =
-    List.filter_map
-      (function
-        | Ast.General
-            ({ port = Some qi; kind = gen_kind; name = gen_name; _ } :
-              Ast.port_instance_general)
-          when Ast.string_of_qual_ident qi.data = ty
-               && gen_kind <> Output = input ->
-            Some gen_name.data
-        | _ -> None)
-      (ports comp)
-  in
-  match names with [ name ] -> Some name | _ -> None
-
 type item = {
   graph : string;
   from_ : string * string;
@@ -555,79 +539,188 @@ let direct_items members =
       | _ -> [])
     members
 
-let pattern_items env members loc kind source targets =
+(* What a pattern needs of an instance: the one port of a type in a
+   direction, [what] it is for, or a special port. *)
+type need =
+  | Typed of { what : string; input : bool; ty : string }
+  | Special_port of Ast.special_port_kind
+
+(* FPP spec "Pattern graph specifiers", as fpp-check resolves them: the ports
+   that a pattern of kind [kind] needs at its source and at each target, in
+   the order that fpp-check looks for them, and the connections it makes, each
+   with its graph, its ports at the source and at the target, and whether it
+   goes into the source. *)
+let pattern (kind : Ast.graph_pattern_kind) =
+  let typed what ~input ty = Typed { what; input; ty } in
+  let into graph (kind : Ast.special_port_kind) ty =
+    let input = typed (Ast.string_of_special_port_kind kind) ~input:true ty in
+    ( [ input ],
+      [ Special_port kind ],
+      [ (graph, input, Special_port kind, true) ] )
+  in
+  match kind with
+  | Command ->
+      let reg = typed "command reg" ~input:true "Fw.CmdReg"
+      and send = typed "command send" ~input:false "Fw.Cmd"
+      and resp = typed "command resp" ~input:true "Fw.CmdResponse" in
+      let reg_out = Special_port Command_reg
+      and recv = Special_port Command_recv
+      and resp_out = Special_port Command_resp in
+      ( [ reg; send; resp ],
+        [ reg_out; recv; resp_out ],
+        [
+          ("Command", send, recv, false);
+          ("CommandRegistration", reg, reg_out, true);
+          ("CommandResponse", resp, resp_out, true);
+        ] )
+  | Event -> into "Events" Event "Fw.Log"
+  | Health ->
+      let ping_in = typed "ping" ~input:true "Svc.Ping"
+      and ping_out = typed "ping" ~input:false "Svc.Ping" in
+      ( [ ping_in; ping_out ],
+        [ ping_in; ping_out ],
+        [
+          ("Health", ping_in, ping_out, true);
+          ("Health", ping_out, ping_in, false);
+        ] )
+  | Param ->
+      let get, get_out, _ = into "Parameters" Param_get "Fw.PrmGet"
+      and set, set_out, _ = into "Parameters" Param_set "Fw.PrmSet" in
+      let link (s, t) = ("Parameters", s, t, true) in
+      ( get @ set,
+        get_out @ set_out,
+        List.map link (List.combine (get @ set) (get_out @ set_out)) )
+  | Telemetry -> into "Telemetry" Telemetry "Fw.Tlm"
+  | Text_event -> into "TextEvents" Text_event "Fw.LogText"
+  | Time -> into "Time" Time_get "Fw.Time"
+
+(* The port that [need] names on the instance [inst] of [comp], or why there
+   is none, as fpp-check words it. *)
+let needed_port inst comp need =
+  let inst = snd (split_name inst) in
+  let missing what = Fmt.error "instance %s has no %s port" inst what in
+  match need with
+  | Special_port kind -> (
+      match special_port comp kind with
+      | Some name -> Ok name
+      | None -> missing (Ast.string_of_special_port_kind kind))
+  | Typed { what; input; ty } -> (
+      let what = what ^ if input then " input" else " output" in
+      let typed = function
+        | Ast.General g -> g
+        | Ast.Special s -> general_of_special s
+      in
+      let names =
+        List.filter_map
+          (fun p ->
+            match typed p with
+            | { port = Some qi; kind; name; _ }
+              when Ast.string_of_qual_ident qi.data = ty
+                   && kind <> Output = input ->
+                Some name.data
+            | _ -> None)
+          (ports comp)
+      in
+      match names with
+      | [ name ] -> Ok name
+      | [] -> missing what
+      | names ->
+          Fmt.error "ambiguous pattern: instance %s has %s ports %s" inst what
+            (String.concat ", " names))
+
+(* The ports [needs] of the instance [inst] of [comp], or the error of the
+   first that it lacks, at [loc]. *)
+let needed_ports loc inst comp needs =
+  List.fold_left
+    (fun acc need ->
+      Result.bind acc (fun found ->
+          match needed_port inst comp need with
+          | Ok port -> Ok ((need, port) :: found)
+          | Error msg -> Error (loc, msg)))
+    (Ok []) needs
+
+(* A connection that a pattern at [loc] makes. *)
+let pattern_item loc graph from_ to_ =
+  {
+    graph;
+    from_;
+    to_;
+    src = (None, None);
+    num_from = None;
+    num_to = None;
+    loc;
+    ends = (loc, loc);
+    unmatched = false;
+  }
+
+(* The targets [targets] of a pattern at [loc], each with the ports [needs],
+   or the error of the first that lacks one; without [targets], the instances
+   of [members] that have them. [comp] is the component of an instance. *)
+let pattern_targets comp loc needs members targets =
+  let target loc t =
+    Option.map
+      (fun tc ->
+        Result.map (fun ports -> (t, ports)) (needed_ports loc t tc needs))
+      (comp t)
+  in
+  match targets with
+  | [] ->
+      Ok
+        (List.filter_map
+           (fun (t, _) -> Option.bind (target loc t) Result.to_option)
+           (instance_names members))
+  | ts ->
+      List.fold_left
+        (fun acc (qi : Ast.qual_ident Ast.node) ->
+          Result.bind acc (fun found ->
+              match target qi.loc (Ast.string_of_qual_ident qi.data) with
+              | None -> acc
+              | Some r -> Result.map (fun t -> t :: found) r))
+        (Ok []) ts
+      |> Result.map List.rev
+
+(* The connections that the pattern [kind] at [loc] makes from [source] to
+   [targets], between the instances of [members], or the error that fpp-check
+   reports on it. A source or a target that is not an instance takes no part:
+   {!Check_topo} reports it. *)
+let pattern_items env members loc kind (source : Ast.qual_ident Ast.node)
+    targets =
   let comp name = SMap.find_opt name env.components in
-  let targets =
-    if targets <> [] then targets else List.map fst (instance_names members)
+  let at_source, at_target, links = pattern kind in
+  let source_loc = source.loc
+  and source = Ast.string_of_qual_ident source.data in
+  let item = pattern_item loc in
+  let targets = pattern_targets comp loc at_target members targets in
+  (* As fpp-check, the connections of each graph go to each target in turn,
+     and a health component does not ping itself. *)
+  let to_target sports graph (t, tports) =
+    if kind = Ast.Health && t = source then []
+    else
+      List.filter_map
+        (fun (g, s, t', into) ->
+          if g <> graph then None
+          else
+            let s = (source, List.assoc s sports)
+            and t = (t, List.assoc t' tports) in
+            Some (if into then item graph t s else item graph s t))
+        links
   in
-  let item graph from_ to_ =
-    {
-      graph;
-      from_;
-      to_;
-      src = (None, None);
-      num_from = None;
-      num_to = None;
-      loc;
-      ends = (loc, loc);
-      unmatched = false;
-    }
-  in
-  let each f =
-    List.filter_map (fun t -> Option.bind (comp t) (fun tc -> f t tc)) targets
+  let graphs =
+    List.fold_left
+      (fun acc (g, _, _, _) -> if List.mem g acc then acc else acc @ [ g ])
+      [] links
   in
   match comp source with
-  | None -> []
-  | Some scomp -> (
-      let input = typed_port scomp ~input:true in
-      let output = typed_port scomp ~input:false in
-      (* [special -> source input], for each target with the special port *)
-      let into graph kind ty =
-        match input ty with
-        | None -> []
-        | Some sport ->
-            each (fun t tc ->
-                Option.map
-                  (fun tport -> item graph (t, tport) (source, sport))
-                  (special_port tc kind))
-      in
-      let open Ast in
-      match kind with
-      | Command ->
-          (match output "Fw.Cmd" with
-            | None -> []
-            | Some sport ->
-                each (fun t tc ->
-                    Option.map
-                      (fun tport -> item "Command" (source, sport) (t, tport))
-                      (special_port tc Command_recv)))
-          @ into "CommandRegistration" Command_reg "Fw.CmdReg"
-          @ into "CommandResponse" Command_resp "Fw.CmdResponse"
-      | Event -> into "Events" Event "Fw.Log"
-      | Param ->
-          into "Parameters" Param_get "Fw.PrmGet"
-          @ into "Parameters" Param_set "Fw.PrmSet"
-      | Telemetry -> into "Telemetry" Telemetry "Fw.Tlm"
-      | Text_event -> into "TextEvents" Text_event "Fw.LogText"
-      | Time -> into "Time" Time_get "Fw.Time"
-      | Health -> (
-          match (input "Svc.Ping", output "Svc.Ping") with
-          | Some sin, Some sout ->
-              List.concat
-                (each (fun t tc ->
-                     match
-                       ( t <> source,
-                         typed_port tc ~input:true "Svc.Ping",
-                         typed_port tc ~input:false "Svc.Ping" )
-                     with
-                     | true, Some tin, Some tout ->
-                         Some
-                           [
-                             item "Health" (t, tout) (source, sin);
-                             item "Health" (source, sout) (t, tin);
-                           ]
-                     | _ -> None))
-          | _ -> []))
+  | None -> Ok []
+  | Some scomp ->
+      Result.bind (needed_ports source_loc source scomp at_source)
+        (fun sports ->
+          Result.map
+            (fun targets ->
+              List.concat_map
+                (fun graph -> List.concat_map (to_target sports graph) targets)
+                graphs)
+            targets)
 
 (* FPP spec 5.16.2, step 9: a pattern adds only the connections not already
    there. *)
@@ -635,20 +728,20 @@ let items env members =
   let direct = direct_items members in
   let same a b = a.from_ = b.from_ && a.to_ = b.to_ in
   List.fold_left
-    (fun acc ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Connection_graph (Pattern p) ->
-          let name (qi : Ast.qual_ident Ast.node) =
-            Ast.string_of_qual_ident qi.data
-          in
-          let loc = (Ast.unannotate ann).Ast.loc in
-          let made =
-            pattern_items env members loc p.pattern_kind (name p.pattern_source)
-              (List.map name p.pattern_targets)
-          in
-          acc @ List.filter (fun i -> not (List.exists (same i) acc)) made
-      | _ -> acc)
-    direct members
+    (fun (acc, errors) ann ->
+      let n = Ast.unannotate ann in
+      match n.Ast.data with
+      | Ast.Connection_graph (Pattern p) -> (
+          match
+            pattern_items env members n.loc p.pattern_kind p.pattern_source
+              p.pattern_targets
+          with
+          | Ok made ->
+              ( acc @ List.filter (fun i -> not (List.exists (same i) acc)) made,
+                errors )
+          | Error e -> (acc, e :: errors))
+      | _ -> (acc, errors))
+    (direct, []) members
 
 (* Automatic port numbering, FPP spec 5.16.2. *)
 
@@ -834,9 +927,9 @@ let general_numbering env items =
     (List.stable_sort compare_items items)
 
 let numbered env members =
-  let errors = ref [] in
+  let items, pattern_errors = items env members in
+  let errors = ref pattern_errors in
   let error loc msg = errors := (loc, msg) :: !errors in
-  let items = items env members in
   matched_numbering env members items error;
   general_numbering env items;
   let endpoint (instance, port) index = { instance; port; index } in
@@ -854,7 +947,7 @@ let numbered env members =
   (conns, List.rev !errors)
 
 let connections env members = fst (numbered env members)
-let numbering_errors env members = snd (numbered env members)
+let connection_errors env members = snd (numbered env members)
 
 type async_kind = Port | Command | Internal | State_machine
 

@@ -118,15 +118,20 @@ val connections :
     numbers are assigned as in the FPP specification (section 5.16.2): those
     written in the source, then matched numbering for each [match p1 with p2],
     then the lowest free number of each output and [0] for each input, the
-    connections taken in the order of section 5.16.4. *)
+    connections taken in the order of section 5.16.4. A pattern takes the ports
+    that fpp-check takes: at its source, the one port of each type and direction
+    that it needs; at each target, the special ports that it needs, or the ping
+    ports of a health pattern. *)
 
-val numbering_errors :
+val connection_errors :
   Check_tu_env.tu_env ->
   Ast.topology_member Ast.node Ast.annotated list ->
   (Ast.loc * string) list
-(** [numbering_errors env members] is what prevents matched numbering in
-    [connections env members]: a connection with no match or several, numbers
-    that differ or are taken, no number left. *)
+(** [connection_errors env members] is what [connections env members] leaves
+    out: a pattern whose source or explicit target lacks a port it needs, or has
+    several, as fpp-check words it; and what prevents matched numbering: a
+    connection with no match or several, numbers that differ or are taken, no
+    number left. *)
 
 (** {1:queues Message queues} *)
 

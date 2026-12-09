@@ -274,137 +274,6 @@ let resolve_instance_comp tu_env name =
   | Some i -> component tu_env i.component
   | None -> None
 
-(* [count_ports_of_type ?dir comp t] is the number of general ports of [comp]
-   of type [t], in direction [dir] if given. *)
-let count_ports_of_type ?dir (comp : Ast.def_component) port_type_name =
-  let dir_ok (g : Ast.port_instance_general) =
-    match (dir, g.kind) with
-    | None, _ -> true
-    | Some `Out, Output | Some `In, (Sync_input | Async_input | Guarded_input)
-      ->
-        true
-    | Some _, _ -> false
-  in
-  List.fold_left
-    (fun n ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_port_instance (General ({ port = Some qi; _ } as g))
-        when dir_ok g && Ast.string_of_qual_ident qi.data = port_type_name ->
-          n + 1
-      | _ -> n)
-    0 comp.members
-
-let has_special_port_kind (comp : Ast.def_component) kind =
-  List.exists
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_port_instance (Special s) -> s.kind = kind
-      | _ -> false)
-    comp.members
-
-(* As fpp-check, a pattern source port is found by type and direction: an
-   input, except the output of commands. *)
-let check_source_port ?(dir = `In) ~scope loc comp port_type_name pattern_name =
-  let n = count_ports_of_type ~dir comp port_type_name in
-  let d = match dir with `In -> "input" | `Out -> "output" in
-  if n = 0 then
-    [
-      errorf ~scope loc "%s pattern source has no %s %s port" pattern_name
-        port_type_name d;
-    ]
-  else if n > 1 then
-    [
-      errorf ~scope loc
-        "%s pattern source has multiple %s %s ports (expected one)" pattern_name
-        port_type_name d;
-    ]
-  else []
-
-let check_target_special ~scope loc comp kind pattern_name =
-  if not (has_special_port_kind comp kind) then
-    [
-      errorf ~scope loc "%s pattern target has no %s port" pattern_name
-        (Ast.string_of_special_port_kind kind);
-    ]
-  else []
-
-let check_pattern_source ~scope (p : Ast.graph_pattern_kind)
-    (source : Ast.qual_ident Ast.node) comp =
-  match p with
-  | Command ->
-      check_source_port ~scope source.loc comp "Fw.CmdReg" "command"
-      @ check_source_port ~dir:`Out ~scope source.loc comp "Fw.Cmd" "command"
-      @ check_source_port ~scope source.loc comp "Fw.CmdResponse" "command"
-  | Event -> check_source_port ~scope source.loc comp "Fw.Log" "event"
-  | Health ->
-      let n_in = count_ports_of_type ~dir:`In comp "Svc.Ping" in
-      if n_in = 0 then
-        [
-          errorf ~scope source.loc
-            "health pattern source has no Svc.Ping input port";
-        ]
-      else if n_in > 1 then
-        [
-          errorf ~scope source.loc
-            "health pattern source has multiple Svc.Ping input ports";
-        ]
-      else []
-  | Param ->
-      check_source_port ~scope source.loc comp "Fw.PrmGet" "param"
-      @ check_source_port ~scope source.loc comp "Fw.PrmSet" "param"
-  | Telemetry -> check_source_port ~scope source.loc comp "Fw.Tlm" "telemetry"
-  | Text_event ->
-      check_source_port ~scope source.loc comp "Fw.LogText" "text event"
-  | Time -> check_source_port ~scope source.loc comp "Fw.Time" "time"
-
-let check_pattern_target ~scope tu_env (p : Ast.graph_pattern_kind)
-    (qi : Ast.qual_ident Ast.node) =
-  let tname = Ast.string_of_qual_ident qi.data in
-  match resolve_instance_comp tu_env tname with
-  | None -> []
-  | Some tcomp -> (
-      match p with
-      | Command ->
-          check_target_special ~scope qi.loc tcomp Ast.Command_recv "command"
-          @ check_target_special ~scope qi.loc tcomp Ast.Command_reg "command"
-          @ check_target_special ~scope qi.loc tcomp Ast.Command_resp "command"
-      | Event -> check_target_special ~scope qi.loc tcomp Ast.Event "event"
-      | Health ->
-          let n = count_ports_of_type tcomp "Svc.Ping" in
-          if n < 2 then
-            [
-              errorf ~scope qi.loc
-                "health pattern target needs ping input and output ports";
-            ]
-          else []
-      | Param ->
-          check_target_special ~scope qi.loc tcomp Ast.Param_get "param"
-          @ check_target_special ~scope qi.loc tcomp Ast.Param_set "param"
-      | Telemetry ->
-          check_target_special ~scope qi.loc tcomp Ast.Telemetry "telemetry"
-      | Text_event ->
-          check_target_special ~scope qi.loc tcomp Ast.Text_event "text event"
-      | Time -> check_target_special ~scope qi.loc tcomp Ast.Time_get "time")
-
-let check_pattern_ports ~scope tu_env (p : Ast.graph_pattern_kind)
-    (source : Ast.qual_ident Ast.node) targets =
-  let src_name = Ast.string_of_qual_ident source.data in
-  match resolve_instance_comp tu_env src_name with
-  | None -> []
-  | Some comp ->
-      check_pattern_source ~scope p source comp
-      @ List.concat_map (check_pattern_target ~scope tu_env p) targets
-
-let check_connection_patterns ~scope tu_env members =
-  List.concat_map
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Connection_graph (Pattern p) ->
-          check_pattern_ports ~scope tu_env p.pattern_kind p.pattern_source
-            p.pattern_targets
-      | _ -> [])
-    members
-
 let component_port (comp : Ast.def_component) port_name =
   List.find_map
     (fun ann ->
@@ -1351,7 +1220,6 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
     @ List.map (fun (loc, msg) -> error ~scope loc msg) x.errors
     @ check_connection_instance_refs ~scope topo_instances x.own
     @ check_topology_port_kinds ~scope x.env x.own
-    @ check_connection_patterns ~scope x.env x.own
     @ check_direct_connections ~scope x.env x.own
     @ whole (fun env _ -> check_output_numbers ~scope env)
     @ check_tlm_packet_sets ~scope ~deployment:topo.deployment x.env
@@ -1359,7 +1227,7 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
     @ whole (fun env _ members ->
         List.map
           (fun (loc, msg) -> error ~scope loc msg)
-          (Topology.numbering_errors env members))
+          (Topology.connection_errors env members))
   in
   let unc =
     Check_env.run_analysis unconnected (fun () ->
