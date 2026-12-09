@@ -199,7 +199,8 @@ let check_throttle_period ~scope tu_env (e : Ast.expr Ast.node) =
   let members = [ ("seconds", 0xFFFF_FFFF); ("useconds", 999_999) ] in
   let range (name, max) = function
     | (Int n | Enum { value = n; _ }) when n < 0 || n > max ->
-        [ errorf ~scope e.loc "%s %d is out of range [0, %d]" name n max ]
+        invalid_integer ~scope e.loc (Int.to_string n)
+          (Fmt.str "%s must be in the range [0, %d]" name max)
     | _ -> []
   in
   let v, diags = eval_typed ~scope tu_env e in

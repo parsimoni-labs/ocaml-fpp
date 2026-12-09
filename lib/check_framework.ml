@@ -101,7 +101,8 @@ let constant_rule = function
 let check_constant ~scope ~loc env name (c : Ast.def_constant) rule =
   let reason = Fmt.str "framework definition '%s' must be %s" name in
   let integer n =
-    invalid_integer ~scope c.value n (reason (constant_rule rule))
+    invalid_integer ~scope c.value.loc (Int.to_string n)
+      (reason (constant_rule rule))
   in
   let annotate =
     List.map (fun (d : diagnostic) ->
