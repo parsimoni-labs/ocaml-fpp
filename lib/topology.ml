@@ -358,20 +358,20 @@ let unique_members env error members =
       let n = Ast.unannotate ann in
       match n.Ast.data with
       | Ast.Comp_instance { instance = qi; _ } | Ast.Top_import qi -> (
-          match
-            Option.map Check_tu_env.full_name (interface_instance env qi)
-          with
-          | Some full_name -> (
+          match interface_instance env qi with
+          | Some s -> (
+              let full_name = Check_tu_env.full_name s in
               match Hashtbl.find_opt seen full_name with
               | Some (first : Ast.loc) ->
                   errorf error n.loc
                     "duplicate instance '%s' in topology (first at %a)"
-                    full_name Ast.pp_loc first;
+                    (Check_tu_env.unqualified_name s)
+                    Ast.pp_loc first;
                   false
               | None ->
                   Hashtbl.replace seen full_name n.loc;
                   true)
-          | _ -> true)
+          | None -> true)
       | _ -> true)
     members
 
