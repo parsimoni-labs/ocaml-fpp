@@ -123,6 +123,11 @@ val component_def : Ast.component_member -> Ast.module_member option
 (** [component_def m] is the definition [m] of a component scope, as a module
     member, if [m] is one. *)
 
+val state_enum : Ast.def_state_machine -> Ast.def_enum
+(** [state_enum sm] is the enum [State] that the state machine [sm] defines when
+    it has a body: [__FPRIME_UNINITIALIZED], then its leaf states in the order
+    of their names, each named by its path with [_]. *)
+
 val state_machine_def : Ast.state_machine_member -> Ast.module_member option
 (** [state_machine_def m] is the definition [m] of a state machine scope, as a
     module member, if [m] is one. *)

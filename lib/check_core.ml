@@ -1,6 +1,6 @@
 open Check_env
 
-type name_kind = Action | Guard | Signal | State | Choice | Constant | Type
+type name_kind = Action | Guard | Signal | State | Choice
 
 (* Spec: states and choices reside in the state name group, and each other
    kind of definition in its own. *)
@@ -30,13 +30,11 @@ let state_def (n : Ast.state_member Ast.node) =
   | Ast.Def_choice c -> Some (n.loc, Choice, c.name)
   | _ -> None
 
-(* A state machine defines the enum [State] of its states, as a type and as a
-   value. *)
-let duplicate_names ~sm ~sm_loc members =
-  let seen = Hashtbl.create 16 in
-  Hashtbl.replace seen (Type, "State") sm_loc;
-  Hashtbl.replace seen (Constant, "State") sm_loc;
-  redefinitions ~sm seen
+(* The redefinitions of the names of [members] in the groups of a state
+   machine. Its types and constants are in the name groups of
+   {!Check_redef}. *)
+let duplicate_names ~sm members =
+  redefinitions ~sm (Hashtbl.create 16)
     (List.filter_map
        (fun (n : Ast.state_machine_member Ast.node) ->
          let def kind name = Some (n.loc, kind, name) in
@@ -46,12 +44,6 @@ let duplicate_names ~sm ~sm_loc members =
          | Ast.Def_signal s -> def Signal s.name
          | Ast.Def_state s -> def State s.name
          | Ast.Def_choice c -> def Choice c.name
-         | Ast.Def_constant c -> def Constant c.name
-         | Ast.Def_abs_type t -> def Type t.name
-         | Ast.Def_alias_type t -> def Type t.name
-         | Ast.Def_array a -> def Type a.name
-         | Ast.Def_enum e -> def Type e.name
-         | Ast.Def_struct s -> def Type s.name
          | _ -> None)
        (unannotated members))
 
@@ -515,7 +507,7 @@ let typed_element_checks ~sm ~tu_env env =
 
 let run ~sm ~sm_loc ~tu_env env members =
   let names = env.names in
-  duplicate_names ~sm ~sm_loc members
+  duplicate_names ~sm members
   @ state_duplicate_names ~sm names
   @ validate_initials ~sm ~sm_loc names
   @ undef_refs ~sm env
