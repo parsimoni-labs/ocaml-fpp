@@ -421,8 +421,7 @@ let v (tu : Ast.translation_unit) name =
   match Topology.definition `Instance root name with
   | Some (env, { def = Topology_def topo; _ }) -> (
       let scope =
-        let ms, t = Ast.split_name name in
-        List.map (fun m -> (`Module, m)) ms @ [ (`Topology, t) ]
+        List.map (fun m -> (`Module, m)) (fst (Ast.split_name name))
       in
       let errors =
         Check_topo.check_topology ~scope ~unconnected:Off ~sync_cycle:Off ctx
