@@ -463,7 +463,7 @@ and expand_parts ctx env members =
     members
 
 (** The topologies of a translation unit, with their full name and scope. *)
-let topologies root (tu : Ast.translation_unit) =
+let scoped_topologies root (tu : Ast.translation_unit) =
   let topology ~scope env (n : Ast.module_member Ast.node) =
     match n.data with
     | Ast.Def_topology t -> [ (qualified scope t.name.data, env, t) ]
@@ -475,7 +475,12 @@ let expand_all (tu : Ast.translation_unit) =
   let ctx = of_translation_unit tu in
   List.map
     (fun (full, env, t) -> expand ctx full env t)
-    (topologies ctx.root tu)
+    (scoped_topologies ctx.root tu)
+
+let topologies tu =
+  List.map
+    (fun (full, _, t) -> (full, t))
+    (scoped_topologies (of_translation_unit tu).root tu)
 
 let find all (topo : Ast.def_topology) =
   match List.find_opt (fun t -> t.topo == topo) all with

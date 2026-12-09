@@ -135,6 +135,10 @@ val instance_port_size : t -> string * string -> int option
     instance [i] of [t], by full name, with the component of
     {!field-components}. *)
 
+val topologies : Ast.translation_unit -> (string * Ast.def_topology) list
+(** [topologies tu] is the topologies of [tu] and of its modules, each with its
+    full name, in the order of {!expand_all}, without expanding them. *)
+
 val expand_all : Ast.translation_unit -> t list
 (** [expand_all tu] is the expansion of each topology of [tu] and of its
     modules, in the context {!of_translation_unit}. *)
