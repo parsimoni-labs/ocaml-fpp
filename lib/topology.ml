@@ -566,17 +566,23 @@ type need =
    goes into the source. *)
 let pattern (kind : Ast.graph_pattern_kind) =
   let typed what ~input ty = Typed { what; input; ty } in
-  let into graph (kind : Ast.special_port_kind) ty =
-    let input = typed (Ast.string_of_special_port_kind kind) ~input:true ty in
+  (* The port of the type of the special port [k], for [what], by default the
+     keywords of [k]. *)
+  let typed_as ?what (k : Ast.special_port_kind) ~input =
+    let what = Option.value what ~default:(Ast.string_of_special_port_kind k) in
+    typed what ~input (special_port_type k)
+  in
+  let into graph (kind : Ast.special_port_kind) =
+    let input = typed_as kind ~input:true in
     ( [ input ],
       [ Special_port kind ],
       [ (graph, input, Special_port kind, true) ] )
   in
   match kind with
   | Command ->
-      let reg = typed "command reg" ~input:true "Fw.CmdReg"
-      and send = typed "command send" ~input:false "Fw.Cmd"
-      and resp = typed "command resp" ~input:true "Fw.CmdResponse" in
+      let reg = typed_as Command_reg ~input:true
+      and send = typed_as ~what:"command send" Command_recv ~input:false
+      and resp = typed_as Command_resp ~input:true in
       let reg_out = Special_port Command_reg
       and recv = Special_port Command_recv
       and resp_out = Special_port Command_resp in
@@ -587,7 +593,7 @@ let pattern (kind : Ast.graph_pattern_kind) =
           ("CommandRegistration", reg, reg_out, true);
           ("CommandResponse", resp, resp_out, true);
         ] )
-  | Event -> into "Events" Event "Fw.Log"
+  | Event -> into "Events" Event
   | Health ->
       let ping_in = typed "ping" ~input:true "Svc.Ping"
       and ping_out = typed "ping" ~input:false "Svc.Ping" in
@@ -598,15 +604,15 @@ let pattern (kind : Ast.graph_pattern_kind) =
           ("Health", ping_out, ping_in, false);
         ] )
   | Param ->
-      let get, get_out, _ = into "Parameters" Param_get "Fw.PrmGet"
-      and set, set_out, _ = into "Parameters" Param_set "Fw.PrmSet" in
+      let get, get_out, _ = into "Parameters" Param_get
+      and set, set_out, _ = into "Parameters" Param_set in
       let link (s, t) = ("Parameters", s, t, true) in
       ( get @ set,
         get_out @ set_out,
         List.map link (List.combine (get @ set) (get_out @ set_out)) )
-  | Telemetry -> into "Telemetry" Telemetry "Fw.Tlm"
-  | Text_event -> into "TextEvents" Text_event "Fw.LogText"
-  | Time -> into "Time" Time_get "Fw.Time"
+  | Telemetry -> into "Telemetry" Telemetry
+  | Text_event -> into "TextEvents" Text_event
+  | Time -> into "Time" Time_get
 
 (* The port that [need] names on the instance [inst] of [comp], or why there
    is none, as fpp-check words it. *)
