@@ -740,6 +740,75 @@ let test_numbering_import () =
       "B C3 a.p3[0] -> f.p[0]";
     ]
 
+(* A topology imports the connections of each topology that it contains, at
+   any depth, once: those of its direct graphs and those that its own patterns
+   make among its own instances, as fpp-check resolves them. The instances of
+   the importing topology are no targets of the imported patterns: fpp-check
+   -u reports b.eventOut unconnected in T. *)
+let test_imported_connections () =
+  let events =
+    {|
+    module Fw {
+      port Time
+      port Log
+    }
+    passive component Events {
+      sync input port eventIn: Fw.Log
+    }
+    passive component C {
+      time get port timeGetOut
+      event port eventOut
+    }
+    instance events: Events base id 0x100
+    instance a: C base id 0x200
+    instance b: C base id 0x300
+    topology A {
+      instance events
+      instance a
+      event connections instance events
+    }
+    topology T {
+      import A
+      instance b
+    }
+  |}
+  in
+  check_numbered events
+    [
+      "A Events a.eventOut[0] -> events.eventIn[0]";
+      "T Events a.eventOut[0] -> events.eventIn[0]";
+    ];
+  Alcotest.(check (list (pair string (list string))))
+    "unconnected"
+    [
+      ("A", [ "a.timeGetOut" ]);
+      ("T", [ "a.timeGetOut"; "b.eventOut"; "b.timeGetOut" ]);
+    ]
+    (Fpp.Check.unconnected (parse events));
+  let diamond =
+    {|
+    port P
+    passive component C {
+      output port out: P
+      sync input port in: P
+    }
+    instance c1: C base id 0x100
+    instance c2: C base id 0x200
+    topology C { instance c1; instance c2; connections G { c1.out -> c2.in } }
+    topology A { import C }
+    topology B { import C }
+    topology T { import A; import B }
+  |}
+  in
+  expect_no_errors diamond;
+  check_numbered diamond
+    [
+      "A G c1.out[0] -> c2.in[0]";
+      "B G c1.out[0] -> c2.in[0]";
+      "C G c1.out[0] -> c2.in[0]";
+      "T G c1.out[0] -> c2.in[0]";
+    ]
+
 let test_numbering_matched () =
   check_numbered
     {|
@@ -1111,6 +1180,7 @@ let suite =
         test_flatten_topology_instance;
       Alcotest.test_case "numbering_general" `Quick test_numbering_general;
       Alcotest.test_case "numbering_import" `Quick test_numbering_import;
+      Alcotest.test_case "imported_connections" `Quick test_imported_connections;
       Alcotest.test_case "numbering_matched" `Quick test_numbering_matched;
       Alcotest.test_case "queues" `Quick test_queues;
       Alcotest.test_case "implements" `Quick test_implements;
