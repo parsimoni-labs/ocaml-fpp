@@ -199,13 +199,12 @@ type role =
    constructor port, or [connect], and whether the constructor returns a
    value that is not a promise: a sync input port is bound with [let], an
    async one, or none, with [let*]. *)
-let roles ~type_env (d : Topology.instance_def) =
+let roles ~type_env ~runtime (d : Topology.instance_def) =
   let ports =
     List.map
       (fun (p : Topology.port) -> (p, Topology.general p.spec))
       (Topology.ports d.comp_env d.comp)
   in
-  let runtime = is_runtime_component d.comp in
   let constructor =
     if runtime then None
     else
@@ -247,6 +246,72 @@ let roles ~type_env (d : Topology.instance_def) =
   in
   (List.map (fun ((p, g) as port) -> (p, g, role port)) ports, method_, sync)
 
+(* The [param] specifiers of [comp], each with whether it is annotated
+   [@ ocaml.positional] and whether it is annotated [@ ocaml.optional]. *)
+let component_params (comp : Ast.def_component) =
+  List.filter_map
+    (fun ((pre, node, _post) : Ast.component_member Ast.node Ast.annotated) ->
+      match node.Ast.data with
+      | Ast.Spec_param p ->
+          Some
+            (p, has_annotation "positional" pre, has_annotation "optional" pre)
+      | _ -> None)
+    comp.members
+
+(* The init specifiers of the instance [d] by the value of their phase: phase
+   [n] is the OCaml code of the parameter at index [n], from 0. *)
+let init_spec_overrides (d : Topology.instance_def) =
+  let tbl = Hashtbl.create 4 in
+  List.iter
+    (fun ann ->
+      let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
+      match Check_tu_env.eval_int d.inst_env si.phase with
+      | Some n -> Hashtbl.replace tbl n si.code.data
+      | None -> ())
+    d.inst.init;
+  tbl
+
+(* The override of the parameter or formal named [name] among [overrides]: the
+   last one. *)
+let override overrides name =
+  List.find_map
+    (fun ((id : Ast.ident Ast.node), e) ->
+      if id.data = name then Some e else None)
+    (List.rev overrides)
+
+(* The setting of a parameter of an instance: its override
+   [instance i(p = v)], or the code of an init phase. *)
+type setting = Override of Ast.expr Ast.node | Code of string
+
+(* The setting of the parameter [p], at index [idx], of an instance with the
+   overrides [overrides] and the init phases [phases]: its override, or else
+   the code of the init phase [idx], or else [None], for a Cmdliner term with
+   the default of [p]. *)
+let param_setting ~overrides ~phases idx (p : Ast.spec_param) =
+  match override overrides p.name.data with
+  | Some v -> Some (Override v)
+  | None -> Option.map (fun c -> Code c) (Hashtbl.find_opt phases idx)
+
+(* The argument that a parameter of an instance gives its constructor: the
+   code of its setting, none for an optional parameter with no setting, or else
+   the value of the term that the generated code binds to it. *)
+type given = Set of setting | Omitted | Term
+
+(* The parameters of the instance [d] with the overrides [overrides], each
+   with whether it is positional, whether it is optional and its argument. *)
+let param_args (d : Topology.instance_def) overrides =
+  let phases = init_spec_overrides d in
+  List.mapi
+    (fun i ((p : Ast.spec_param), positional, optional) ->
+      let arg =
+        match param_setting ~overrides ~phases i p with
+        | Some s -> Set s
+        | None when optional -> Omitted
+        | None -> Term
+      in
+      (p, positional, optional, arg))
+    (component_params d.comp)
+
 (* The module type of an instance whose component imports the interface
    [P]: its own, [X = P], when it has operations, or else [P]. *)
 type import = Own of string | Interface of string
@@ -277,6 +342,9 @@ type inst = {
           they are optional. *)
   overrides : (Ast.ident Ast.node * Ast.expr Ast.node) list;
       (** Its overrides [instance i(p = v)], by the FPP name of [p]. *)
+  params : (Ast.spec_param * bool * bool * given) list;
+      (** Its parameters, each with whether it is positional, whether it is
+          optional and its argument. *)
   deps : dep list;
       (** The instances that it depends on, none of them [Runtime]: the targets
           of the connections of its dependency ports, in the order of its ports
@@ -291,8 +359,9 @@ type inst = {
 (* The instance of full name [full], defined by [def], with the OCaml name
    [parts] of [full] and the overrides [overrides], before its dependencies and
    arguments are known: {!connect} gives them. *)
-let instance ~type_env ~parts ~overrides full def =
-  let roles, constructor, sync = roles ~type_env def in
+let instance ~type_env ~parts ~overrides full (def : Topology.instance_def) =
+  let runtime = is_runtime_component def.comp in
+  let roles, constructor, sync = roles ~type_env ~runtime def in
   let parts = parts full in
   let operations which =
     List.filter_map
@@ -312,7 +381,7 @@ let instance ~type_env ~parts ~overrides full def =
     module_ = module_ parts;
     var = value parts;
     def;
-    runtime = is_runtime_component def.comp;
+    runtime;
     constructor;
     sync;
     formals =
@@ -336,6 +405,7 @@ let instance ~type_env ~parts ~overrides full def =
           | _ -> None)
         roles;
     overrides;
+    params = param_args def overrides;
     dependency_ports =
       List.filter_map
         (fun (_, (g : Ast.port_instance_general), role) ->
@@ -571,71 +641,6 @@ let cross_group_exports partitioned =
           all_up_to.(i))
     partitioned
 
-(* The [param] specifiers of [comp], each with whether it is annotated
-   [@ ocaml.positional] and whether it is annotated [@ ocaml.optional]. *)
-let component_params (comp : Ast.def_component) =
-  List.filter_map
-    (fun ((pre, node, _post) : Ast.component_member Ast.node Ast.annotated) ->
-      match node.Ast.data with
-      | Ast.Spec_param p ->
-          Some
-            (p, has_annotation "positional" pre, has_annotation "optional" pre)
-      | _ -> None)
-    comp.members
-
-(* The init specifiers of the instance [d] by the value of their phase: phase
-   [n] is the OCaml code of the parameter at index [n], from 0. *)
-let init_spec_overrides (d : Topology.instance_def) =
-  let tbl = Hashtbl.create 4 in
-  List.iter
-    (fun ann ->
-      let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
-      match Check_tu_env.eval_int d.inst_env si.phase with
-      | Some n -> Hashtbl.replace tbl n si.code.data
-      | None -> ())
-    d.inst.init;
-  tbl
-
-(* The override of the parameter or formal named [name] of [i]. *)
-let override i name =
-  List.find_map
-    (fun ((id : Ast.ident Ast.node), e) ->
-      if id.data = name then Some e else None)
-    (List.rev i.overrides)
-
-(* The setting of a parameter of an instance: its override
-   [instance i(p = v)], or the code of an init phase. *)
-type setting = Override of Ast.expr Ast.node | Code of string
-
-(* The setting of the parameter [p], at index [idx], of the instance [i]: its
-   override, or else the code of the init phase [idx], or else [None], for a
-   Cmdliner term with the default of [p]. *)
-let param_setting i idx (p : Ast.spec_param) =
-  match override i p.name.data with
-  | Some v -> Some (Override v)
-  | None ->
-      let init_overrides = init_spec_overrides i.def in
-      Option.map (fun c -> Code c) (Hashtbl.find_opt init_overrides idx)
-
-(* The argument that a parameter of an instance gives its constructor: the
-   code of its setting, none for an optional parameter with no setting, or else
-   the value of the term that the generated code binds to it. *)
-type given = Set of setting | Omitted | Term
-
-(* The parameters of the instance [inst], each with whether it is positional,
-   whether it is optional and its argument. *)
-let param_args inst =
-  List.mapi
-    (fun i ((p : Ast.spec_param), positional, optional) ->
-      let arg =
-        match param_setting inst i p with
-        | Some s -> Set s
-        | None when optional -> Omitted
-        | None -> Term
-      in
-      (p, positional, optional, arg))
-    (component_params inst.def.comp)
-
 (* A value that the generated code binds at its top level: the term of the
    parameter [id] of the instance [inst], or the argument that the Runtime
    instance [inst] gives on its port [id]. *)
@@ -656,7 +661,7 @@ let bindings non_rt =
           match arg with
           | Term -> Some { inst; id = p.name; param = Some p }
           | Set _ | Omitted -> None)
-        (param_args inst))
+        inst.params)
     non_rt
   @ List.concat_map
       (fun inst ->
@@ -741,13 +746,13 @@ type t = {
 (* {1:builder Builder} *)
 
 (* A connection group: its name, its instances, in order, those of it and
-   of the groups before it that later groups take, and whether it returns the
-   value of its last instance, or else those. *)
+   of the groups before it that later groups take, which it returns unless it
+   returns the value of its last instance. *)
 type layout = {
   group : string;
   insts : inst list;
   exports : inst list;
-  returns_last : bool;
+  last : inst option;  (** Its last instance, if it returns its value. *)
 }
 
 (* The connection groups of the instances [non_rt] with the construction
@@ -757,28 +762,28 @@ let layout non_rt construction =
   List.map2
     (fun (group, (insts : inst list)) exports ->
       let last = List.nth insts (List.length insts - 1) in
-      let returns_last =
+      let last =
         match exports with
-        | [] -> true
-        | [ (e : inst) ] -> e.full = last.full
-        | _ -> false
+        | [] -> Some last
+        | [ (e : inst) ] when e.full = last.full -> Some last
+        | _ -> None
       in
-      { group; insts; exports; returns_last })
+      { group; insts; exports; last })
     partitioned
     (cross_group_exports partitioned)
 
 (* The instances whose values the group [l] returns. *)
 let returned (l : layout) =
-  if l.returns_last then [ List.nth l.insts (List.length l.insts - 1) ]
-  else l.exports
+  match l.last with Some i -> [ i ] | None -> l.exports
 
 (* The group bindings of the groups [layout], with [plan] the plan of each
    instance: each chains with the previous one when it takes its values. *)
 let groups ~plan layout =
-  let group (import, groups) { group = name; insts; exports; returns_last } =
-    let last = List.nth insts (List.length insts - 1) in
+  let group (import, groups) { group = name; insts; exports; last } =
     let result =
-      if returns_last then Last (plan last) else Tuple (List.map plan exports)
+      match last with
+      | Some i -> Last (plan i)
+      | None -> Tuple (List.map plan exports)
     in
     let body =
       match (import, insts) with
@@ -839,7 +844,7 @@ let definition instances (i : inst) =
 (* The signature of the module of [i], defined by [definition], whose value
    a group binding returns when [returned]: its type is abstract when the
    interface reads it, in a value or in an operation. *)
-let signature (i : inst) ~returned definition =
+let signature (i : inst) ~value ~returned definition =
   match (definition, i.import) with
   | Given, _ -> Undeclared
   | _, Some (Own _) -> Named
@@ -848,7 +853,7 @@ let signature (i : inst) ~returned definition =
   | _, None ->
       Sig
         {
-          abstract_t = value_of i = T && (returned || i.operations <> []);
+          abstract_t = value = T && (returned || i.operations <> []);
           vals = i.operations;
         }
 
@@ -891,7 +896,7 @@ let param_call_args ~type_env ~names (i : inst) =
                 else Labelled (label, c))
               code ))
         code)
-    (param_args i)
+    i.params
 
 (* The arguments of the overridden formals of the constructor port of [i]. *)
 let formal_call_args ~type_env (i : inst) =
@@ -905,7 +910,7 @@ let formal_call_args ~type_env (i : inst) =
               if f.labeled then Labelled (value [ f.fpp_name ], c)
               else Positional c)
             (override_arg ~type_env env f.type_.data e))
-        (override i f.fpp_name))
+        (override i.overrides f.fpp_name))
     formals
 
 (* The arguments of the call of the constructor of [i], among [instances], in
@@ -946,9 +951,7 @@ let call_args ~type_env ~names instances (i : inst) =
    of its constructor port. *)
 let unknown_overrides (i : inst) =
   let known =
-    List.map
-      (fun ((p : Ast.spec_param), _, _) -> p.name.data)
-      (component_params i.def.comp)
+    List.map (fun ((p : Ast.spec_param), _, _, _) -> p.name.data) i.params
     @ List.map (fun (f : formal) -> f.fpp_name) (snd i.formals)
   in
   List.filter_map
@@ -961,15 +964,16 @@ let plan ~type_env ~names ~returned instances (i : inst) =
   let args, errors = call_args ~type_env ~names instances i in
   let errors = unknown_overrides i @ errors in
   let definition = definition instances i in
+  let value = value_of i in
   ( {
       full = i.full;
       module_ = i.module_;
       var = i.var;
       definition;
-      signature = signature i ~returned definition;
+      signature = signature i ~value ~returned definition;
       constructor = i.constructor;
       sync = i.sync;
-      value = value_of i;
+      value;
       args;
     },
     errors )
