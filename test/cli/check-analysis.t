@@ -157,7 +157,7 @@ Duplicate signal transition
   > }
   > EOF
   $ ofpp check dup_sig.fpp
-  ✗ dup_sig.fpp:6:8: error in SM 'M': duplicate transition on signal 's' in state 'S' (first at dup_sig.fpp:5:8)
+  ✗ dup_sig.fpp:6:8: error in SM 'M': duplicate transition on signal 's' in state 'S' (previous use at dup_sig.fpp:5:8)
   
   ✗ 1/1 file failed
   [1]

@@ -51,33 +51,29 @@ let check_base_id ~scope tu_env (i : Ast.def_component_instance) =
   | _ -> base_diags @ check_numeric ~scope i.base_id.loc "base ID" base_val
 
 let check_duplicate_init_phases ~scope tu_env init_specs =
-  let seen = Hashtbl.create 4 in
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      let si : Ast.spec_init = n.Ast.data in
-      let v, d = eval_expr ~scope tu_env si.phase in
-      let dup =
-        match int_of_value v with
-        | None -> []
-        | Some phase -> (
-            match
-              ( check_int32 ~scope si.phase "init phase" phase,
-                Hashtbl.find_opt seen phase )
-            with
-            | (_ :: _ as range), _ -> range
-            | [], Some (prev_loc : Ast.loc) ->
-                [
-                  error ~scope n.loc
-                    (Fmt.str "duplicate init phase %d (first at %a)" phase
-                       Ast.pp_loc prev_loc);
-                ]
-            | [], None ->
-                Hashtbl.replace seen phase n.loc;
-                [])
-      in
-      d @ dup)
-    init_specs
+  let phases =
+    List.map
+      (fun ann ->
+        let n = Ast.unannotate ann in
+        let si : Ast.spec_init = n.Ast.data in
+        let v, d = eval_expr ~scope tu_env si.phase in
+        let phase = int_of_value v in
+        let range =
+          Option.fold ~none:[]
+            ~some:(check_int32 ~scope si.phase "init phase")
+            phase
+        in
+        (n.loc, d, range, phase))
+      init_specs
+  in
+  List.concat_map (fun (_, d, range, _) -> d @ range) phases
+  @ duplicates ~scope ~previous:"occurrence"
+      (List.filter_map
+         (function
+           | loc, _, [], Some phase ->
+               Some (phase, loc, Fmt.str "duplicate init phase %d" phase)
+           | _ -> None)
+         phases)
 
 let check_init_phase_validity ~scope tu_env init_specs =
   List.concat_map
@@ -193,25 +189,16 @@ let check_member_refs ~scope tu_env members =
     members
 
 let check_duplicate_patterns ~scope members =
-  let seen = Hashtbl.create 8 in
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Connection_graph (Pattern p) -> (
-          let kind_str = Ast.string_of_graph_pattern_kind p.pattern_kind in
-          match Hashtbl.find_opt seen kind_str with
-          | Some (prev_loc : Ast.loc) ->
-              [
-                error ~scope n.loc
-                  (Fmt.str "duplicate %s connection pattern (first at %a)"
-                     kind_str Ast.pp_loc prev_loc);
-              ]
-          | None ->
-              Hashtbl.replace seen kind_str n.loc;
-              [])
-      | _ -> [])
-    members
+  duplicates ~scope ~previous:"occurrence"
+    (List.filter_map
+       (fun ann ->
+         let n = Ast.unannotate ann in
+         match n.Ast.data with
+         | Ast.Connection_graph (Pattern p) ->
+             let kind = Ast.string_of_graph_pattern_kind p.pattern_kind in
+             Some (kind, n.loc, Fmt.str "duplicate %s connection pattern" kind)
+         | _ -> None)
+       members)
 
 (* The component of the instance [name] of the expanded topology [x]. *)
 let resolve_instance_comp (x : Topology.t) name =
@@ -428,33 +415,22 @@ let check_port_index ~scope tu_env (idx : Ast.expr Ast.node) ~inst ~port_name
   diags @ index_diags
 
 let check_duplicate_outputs ~scope (x : Topology.t) connections =
-  let seen = Hashtbl.create 16 in
-  List.concat_map
-    (fun conn_ann ->
-      let conn : Ast.connection = (Ast.unannotate conn_ann).Ast.data in
-      match conn.from_index with
-      | Some ie -> (
-          let from_pid = conn.from_port.data in
-          let inst = Ast.string_of_qual_ident from_pid.component.data in
-          let port = from_pid.port.data in
-          let v, _ = eval_expr ~scope x.env ie in
-          match int_of_value v with
-          | Some n -> (
-              let key = Fmt.str "%s.%s[%d]" inst port n in
-              match Hashtbl.find_opt seen key with
-              | Some (prev_loc : Ast.loc) ->
-                  Hashtbl.replace seen key conn.from_port.loc;
-                  [
-                    errorf ~scope conn.from_port.loc
-                      "duplicate output connection on %s.%s[%d] (first at %a)"
-                      inst port n Ast.pp_loc prev_loc;
-                  ]
-              | None ->
-                  Hashtbl.replace seen key conn.from_port.loc;
-                  [])
-          | None -> [])
-      | None -> [])
-    connections
+  duplicates ~scope ~previous:"occurrence"
+    (List.filter_map
+       (fun conn_ann ->
+         let conn : Ast.connection = (Ast.unannotate conn_ann).Ast.data in
+         let from_pid = conn.from_port.data in
+         let inst = Ast.string_of_qual_ident from_pid.component.data in
+         let port = from_pid.port.data in
+         Option.bind conn.from_index (fun ie ->
+             Option.map
+               (fun n ->
+                 ( (inst, port, n),
+                   conn.from_port.loc,
+                   Fmt.str "duplicate output connection on %s.%s[%d]" inst port
+                     n ))
+               (int_of_value (fst (eval_expr ~scope x.env ie)))))
+       connections)
 
 (* Spec: the number of connections at an output port is in bounds for its
    size. The error is at the port specifier. *)
@@ -601,25 +577,18 @@ let check_topology_port_kinds ~scope (x : Topology.t) members =
     members
 
 let check_duplicate_packet_set_names ~scope members =
-  let seen = Hashtbl.create 4 in
-  List.concat_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Tlm_packet_set ps -> (
-          let name = ps.name.data in
-          match Hashtbl.find_opt seen name with
-          | Some (prev_loc : Ast.loc) ->
-              [
-                errorf ~scope n.loc
-                  "duplicate telemetry packet set '%s' (first at %a)" name
-                  Ast.pp_loc prev_loc;
-              ]
-          | None ->
-              Hashtbl.replace seen name n.loc;
-              [])
-      | _ -> [])
-    members
+  duplicates ~scope ~previous:"set"
+    (List.filter_map
+       (fun ann ->
+         let n = Ast.unannotate ann in
+         match n.Ast.data with
+         | Ast.Tlm_packet_set ps ->
+             Some
+               ( ps.name.data,
+                 n.loc,
+                 Fmt.str "duplicate telemetry packet set '%s'" ps.name.data )
+         | _ -> None)
+       members)
 
 let split_channel_ref (qi : Ast.qual_ident Ast.node) =
   match qi.data with
@@ -667,72 +636,41 @@ let check_channel_ref ~scope (x : Topology.t) topo_instances
       in
       in_topo @ channel_ok
 
-let check_packet_dup_names ~scope members =
-  let seen = Hashtbl.create 8 in
-  List.concat_map
+let packets members =
+  List.filter_map
     (fun ann ->
       let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Packet pkt -> (
-          let name = pkt.name.data in
-          match Hashtbl.find_opt seen name with
-          | Some (prev_loc : Ast.loc) ->
-              [
-                errorf ~scope n.loc "duplicate packet name '%s' (first at %a)"
-                  name Ast.pp_loc prev_loc;
-              ]
-          | None ->
-              Hashtbl.replace seen name n.loc;
-              [])
-      | _ -> [])
+      match n.Ast.data with Ast.Packet pkt -> Some (n.loc, pkt) | _ -> None)
     members
 
+let check_packet_dup_names ~scope members =
+  duplicates ~scope ~previous:"occurrence"
+    (List.map
+       (fun (loc, (pkt : Ast.tlm_packet)) ->
+         (pkt.name.data, loc, Fmt.str "duplicate packet name '%s'" pkt.name.data))
+       (packets members))
+
+(* A packet without an identifier has the one after that of the packet before
+   it, from 0. *)
 let check_packet_ids ~scope tu_env members =
-  let seen_ids = Hashtbl.create 8 in
-  let next_implicit = ref 0 in
-  List.concat_map
-    (fun ann ->
-      let node = Ast.unannotate ann in
-      match node.Ast.data with
-      | Ast.Packet pkt -> (
-          match pkt.id with
-          | Some id_expr ->
-              let nonneg = check_nonneg_id ~scope tu_env id_expr "packet ID" in
-              let v, _ = eval_expr ~scope tu_env id_expr in
-              let dup =
-                match int_of_value v with
-                | Some n -> (
-                    next_implicit := n + 1;
-                    match Hashtbl.find_opt seen_ids n with
-                    | Some (prev_loc : Ast.loc) ->
-                        [
-                          errorf ~scope node.loc
-                            "duplicate packet ID %d (first at %a)" n Ast.pp_loc
-                            prev_loc;
-                        ]
-                    | None ->
-                        Hashtbl.replace seen_ids n node.loc;
-                        [])
-                | None -> []
-              in
-              nonneg @ dup
-          | None -> (
-              let implicit_id = !next_implicit in
-              let loc = node.loc in
-              next_implicit := implicit_id + 1;
-              match Hashtbl.find_opt seen_ids implicit_id with
-              | Some (prev_loc : Ast.loc) ->
-                  Hashtbl.replace seen_ids implicit_id loc;
-                  [
-                    errorf ~scope loc
-                      "duplicate packet ID %d (implicit, first at %a)"
-                      implicit_id Ast.pp_loc prev_loc;
-                  ]
-              | None ->
-                  Hashtbl.replace seen_ids implicit_id loc;
-                  []))
-      | _ -> [])
-    members
+  let _, ids =
+    List.fold_left_map
+      (fun next (loc, (pkt : Ast.tlm_packet)) ->
+        match pkt.id with
+        | None ->
+            let msg = Fmt.str "duplicate implicit packet ID %d" next in
+            (next + 1, ([], Some (next, loc, msg)))
+        | Some e -> (
+            let nonneg = check_nonneg_id ~scope tu_env e "packet ID" in
+            match int_of_value (fst (eval_expr ~scope tu_env e)) with
+            | Some n ->
+                ( n + 1,
+                  (nonneg, Some (n, loc, Fmt.str "duplicate packet ID %d" n)) )
+            | None -> (next, (nonneg, None))))
+      0 (packets members)
+  in
+  List.concat_map fst ids
+  @ duplicates ~scope ~previous:"occurrence" (List.filter_map snd ids)
 
 let check_packet_groups ~scope tu_env members =
   List.concat_map
@@ -1099,19 +1037,17 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
 let check_one_system ~scope tu_env members =
   let system ~scope:_ _ (n : Ast.module_member Ast.node) =
     match n.data with
-    | Ast.Def_system (s : Ast.def_system) -> [ (n.loc, s.name.data) ]
+    | Ast.Def_system (s : Ast.def_system) ->
+        [
+          ( (),
+            n.loc,
+            Fmt.str "duplicate system definition '%s': a model has at most one"
+              s.name.data );
+        ]
     | _ -> []
   in
-  match in_scopes system ~scope tu_env members with
-  | [] -> []
-  | (first, _) :: rest ->
-      List.map
-        (fun (loc, name) ->
-          errorf ~scope loc
-            "duplicate system definition '%s': a model has at most one (first \
-             defined at %a)"
-            name Ast.pp_loc first)
-        rest
+  duplicates ~scope ~previous:"definition"
+    (in_scopes system ~scope tu_env members)
 
 let unconnected tu =
   List.map

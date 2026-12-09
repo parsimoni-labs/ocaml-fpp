@@ -86,76 +86,87 @@ let located : Ast.loc_spec_kind -> Ast.loc_spec_kind = function
   | Dictionary_constant -> Constant
   | kind -> kind
 
-(* As in the spec, a location specifier in the module [scope] names a
-   definition of that module, of its kind: its name is not resolved in the
-   enclosing modules. The specifiers of a name agree on its path and on
-   whether it is a dictionary definition, which [seen] checks against the
-   first one; the definition, if this translation unit holds it, is checked at
-   the first one, against [flags] for a dictionary definition. *)
-let check_spec_loc ~scope ~seen ~flags ~loc tu_env (sl : Ast.spec_loc) =
-  let name = Ast.string_of_qual_ident sl.name.data in
-  let qualified = in_module (List.map snd scope) sl.name in
-  let key = (located sl.kind, qualified) in
-  let misuse fmt = [ error ~scope loc (Fmt.str fmt name) ] in
-  match Hashtbl.find_opt seen key with
-  | Some (first : Ast.spec_loc) ->
-      if specified first <> specified sl then
-        [
-          error ~scope sl.path.loc
-            (Fmt.str "inconsistent location path '%s' (also located at '%s')"
-               sl.path.data first.path.data);
-        ]
-      else if is_dictionary first.kind <> is_dictionary sl.kind then
-        misuse
-          "inconsistent location specifiers of '%s': one specifies dictionary \
-           and one does not"
-      else []
-  | None -> (
-      Hashtbl.add seen key sl;
-      let want = located_kinds sl.kind in
-      let def =
-        match
-          List.find_map (fun k -> named (use_group k) tu_env qualified) want
-        with
-        | Some (_, s) when List.mem (kind s) want -> Some s.loc
-        | _ -> None
-      in
-      match def with
-      | None -> []
-      | Some def -> (
-          match
-            (check_path ~scope def sl, Hashtbl.find_opt flags def, sl.kind)
-          with
-          | (_ :: _ as errs), _, _ -> errs
-          | [], Some false, Ast.Dictionary_type ->
-              misuse
-                "locate dictionary type '%s' does not match a dictionary \
-                 definition"
-          | [], Some false, Ast.Dictionary_constant ->
-              misuse
-                "locate dictionary constant '%s' does not match a dictionary \
-                 definition"
-          | [], Some true, Ast.Type ->
-              misuse
-                "type '%s' is a dictionary type; use 'locate dictionary type'"
-          | [], Some true, Ast.Constant ->
-              misuse
-                "constant '%s' is a dictionary constant; use 'locate \
-                 dictionary constant'"
-          | [], _, _ -> []))
+(* The key of the location specifier [sl] in the module [scope]: as in the
+   spec, it names a definition of that module, of its kind, and its name is
+   not resolved in the enclosing modules. *)
+let spec_loc_key ~scope (sl : Ast.spec_loc) =
+  (located sl.kind, in_module (List.map snd scope) sl.name)
 
-(* Location specifiers in a template body resolve where the template is
-   defined. *)
+let misuse ~scope ~loc (sl : Ast.spec_loc) fmt =
+  [ error ~scope loc (Fmt.str fmt (Ast.string_of_qual_ident sl.name.data)) ]
+
+(* A location specifier [sl] at [loc] that repeats [first] agrees with it on
+   the path and on whether it is a dictionary definition. *)
+let check_repeated_spec_loc ~scope ~loc (sl : Ast.spec_loc)
+    (first : Ast.spec_loc) =
+  if specified first <> specified sl then
+    [
+      error ~scope sl.path.loc
+        (Fmt.str "inconsistent location path '%s' (also located at '%s')"
+           sl.path.data first.path.data);
+    ]
+  else if is_dictionary first.kind <> is_dictionary sl.kind then
+    misuse ~scope ~loc sl
+      "inconsistent location specifiers of '%s': one specifies dictionary and \
+       one does not"
+  else []
+
+(* The first location specifier [sl] of a name at [loc] names its definition,
+   if this translation unit holds it, in the file it names, and says whether
+   it is a dictionary definition as [flags] says. *)
+let check_first_spec_loc ~scope ~flags ~loc tu_env (sl : Ast.spec_loc) =
+  let _, qualified = spec_loc_key ~scope sl in
+  let misuse fmt = misuse ~scope ~loc sl fmt in
+  let want = located_kinds sl.kind in
+  let def =
+    match
+      List.find_map (fun k -> named (use_group k) tu_env qualified) want
+    with
+    | Some (_, s) when List.mem (kind s) want -> Some s.loc
+    | _ -> None
+  in
+  match def with
+  | None -> []
+  | Some def -> (
+      match (check_path ~scope def sl, Hashtbl.find_opt flags def, sl.kind) with
+      | (_ :: _ as errs), _, _ -> errs
+      | [], Some false, Ast.Dictionary_type ->
+          misuse
+            "locate dictionary type '%s' does not match a dictionary definition"
+      | [], Some false, Ast.Dictionary_constant ->
+          misuse
+            "locate dictionary constant '%s' does not match a dictionary \
+             definition"
+      | [], Some true, Ast.Type ->
+          misuse "type '%s' is a dictionary type; use 'locate dictionary type'"
+      | [], Some true, Ast.Constant ->
+          misuse
+            "constant '%s' is a dictionary constant; use 'locate dictionary \
+             constant'"
+      | [], _, _ -> [])
+
+(* The specifiers of a name agree with the first one, where its definition is
+   checked. Location specifiers in a template body resolve where the template
+   is defined. *)
 let check_spec_locs ~scope tu_env root =
-  let seen = Hashtbl.create 16 in
   let flags = module_dictionary_flags root in
   let rec go ~scope tu_env (n : Ast.module_member Ast.node) =
     match n.data with
-    | Ast.Spec_loc sl -> check_spec_loc ~scope ~seen ~flags ~loc:n.loc tu_env sl
+    | Ast.Spec_loc sl -> [ (scope, n.loc, tu_env, sl) ]
     | Ast.Def_module_template t -> in_scopes go ~scope tu_env t.members
     | _ -> []
   in
-  in_scopes go ~scope tu_env root
+  let specs = in_scopes go ~scope tu_env root in
+  let repeated =
+    repeats (fun (scope, _, _, sl) -> [ spec_loc_key ~scope sl ]) specs
+  in
+  List.concat_map
+    (fun ((scope, loc, tu_env, sl) as spec) ->
+      match List.find_opt (fun (s, _, _) -> s == spec) repeated with
+      | Some (_, _, (_, _, _, first)) ->
+          check_repeated_spec_loc ~scope ~loc sl first
+      | None -> check_first_spec_loc ~scope ~flags ~loc tu_env sl)
+    specs
 
 let check_type_string_size ~scope tu_env (type_node : Ast.type_name Ast.node) =
   match type_node.data with
@@ -215,21 +226,20 @@ let check_enum_constant_types ~scope tu_env (e : Ast.def_enum) =
     e.constants
 
 let check_enum_duplicate_values ~scope tu_env (e : Ast.def_enum) =
-  let values = Hashtbl.create 8 in
-  Seq.filter_map
-    (fun ((c : Ast.def_enum_constant), value) ->
-      Option.bind value (fun n ->
-          match Hashtbl.find_opt values n with
-          | Some prev_name ->
-              Some
-                (errorf ~scope c.name.loc
-                   "enum constant '%s' has same value %d as '%s'" c.name.data n
-                   prev_name)
-          | None ->
-              Hashtbl.replace values n c.name.data;
-              None))
-    (enum_values ~scope tu_env e)
-  |> List.of_seq
+  List.map
+    (fun ( ((c : Ast.def_enum_constant), n),
+           _,
+           ((first : Ast.def_enum_constant), _) ) ->
+      duplicate ~scope ~previous:"occurrence" c.name.loc
+        (Fmt.str "enum constant '%s' has same value %d as '%s'" c.name.data n
+           first.name.data)
+        first.name.loc)
+    (repeats
+       (fun (_, n) -> [ n ])
+       (List.of_seq
+          (Seq.filter_map
+             (fun (c, value) -> Option.map (fun n -> (c, n)) value)
+             (enum_values ~scope tu_env e))))
 
 let check_enum_mixed_values ~scope ~loc (e : Ast.def_enum) =
   let explicit ann =

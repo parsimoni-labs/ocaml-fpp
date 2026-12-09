@@ -28,6 +28,35 @@ let errorf ~scope loc fmt = Fmt.kstr (error ~scope loc) fmt
 let warning ~scope loc msg = { severity = `Warning; loc; scope; msg }
 let warningf ~scope loc fmt = Fmt.kstr (warning ~scope loc) fmt
 
+let repeats keys xs =
+  let firsts = Hashtbl.create 16 in
+  List.filter_map
+    (fun x ->
+      let ks = keys x in
+      let first k =
+        Option.map (fun y -> (x, k, y)) (Hashtbl.find_opt firsts k)
+      in
+      match List.find_map first ks with
+      | Some _ as repeat -> repeat
+      | None ->
+          List.iter (fun k -> Hashtbl.replace firsts k x) ks;
+          None)
+    xs
+
+let duplicate ~scope ~previous loc msg first =
+  errorf ~scope loc "%s (previous %s at %a)" msg previous Ast.pp_loc first
+
+let duplicates ~scope ~previous xs =
+  List.map
+    (fun ((_, loc, msg), _, (_, first, _)) ->
+      duplicate ~scope ~previous loc msg first)
+    (repeats (fun (k, _, _) -> [ k ]) xs)
+
+let redefinition ~scope loc name first =
+  duplicate ~scope ~previous:"definition" loc
+    (Fmt.str "redefinition of symbol '%s'" name)
+    first
+
 type level = Off | Warning | Error
 
 let run_analysis level f =

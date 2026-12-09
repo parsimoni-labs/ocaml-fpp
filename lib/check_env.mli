@@ -57,6 +57,36 @@ val warningf :
   'a
 (** [warningf ~scope loc fmt] is [warning ~scope loc (Fmt.str fmt ...)]. *)
 
+(** {1:duplicates Duplicates}
+
+    A key that an element repeats is an error at the element, which names the
+    location of the first element with that key. *)
+
+val repeats : ('a -> 'k list) -> 'a list -> ('a * 'k * 'a) list
+(** [repeats keys xs] is each element [x] of [xs] that has a key of an element
+    before it, in order, with the first key [k] of [keys x] that one before it
+    has and the first element of [xs] that has [k]. An element that repeats a
+    key gives none of its keys to the elements after it. *)
+
+val duplicate :
+  scope:scope -> previous:string -> Ast.loc -> string -> Ast.loc -> diagnostic
+(** [duplicate ~scope ~previous loc msg first] is the error [msg] at [loc] about
+    the repeat of what is at [first], which fpp-check calls the previous
+    [previous], such as ["definition"] or ["occurrence"]. *)
+
+val duplicates :
+  scope:scope ->
+  previous:string ->
+  ('k * Ast.loc * string) list ->
+  diagnostic list
+(** [duplicates ~scope ~previous xs] is {!duplicate} of each [(k, at, msg)] of
+    [xs] whose key [k] one before it has, at [at], with the location of the
+    first one. *)
+
+val redefinition : scope:scope -> Ast.loc -> string -> Ast.loc -> diagnostic
+(** [redefinition ~scope loc name first] is the error at [loc] that the symbol
+    [name], defined at [first], is defined again. *)
+
 (** {1:levels Severity levels} *)
 
 type level =
