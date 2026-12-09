@@ -280,19 +280,41 @@ val max_int32 : int
     fpp-check accepts. *)
 
 val check_int32 :
+  scope:Check_env.scope -> Ast.expr Ast.node -> int -> Check_env.diagnostic list
+(** [check_int32 ~scope e n] is the error at [e], whose value is [n], that [n]
+    is outside the range of a 32-bit signed integer, which fpp-check requires of
+    a size, a port number, an init phase, a packet group and a throttle count.
+    It has fpp-check's text. *)
+
+val invalid_integer :
   scope:Check_env.scope ->
   Ast.expr Ast.node ->
-  string ->
   int ->
+  string ->
   Check_env.diagnostic list
-(** [check_int32 ~scope e what n] is an error at [e], the [what] whose value is
-    [n], when [n] is outside the range of a 32-bit signed integer, which
-    fpp-check requires of a port number, an init phase, a packet group and a
-    throttle count. *)
+(** [invalid_integer ~scope e n reason] is fpp-check's error at [e] that its
+    value [n] is an invalid integer value, for [reason]. *)
+
+val check_nonnegative :
+  scope:Check_env.scope -> Ast.expr Ast.node -> int -> Check_env.diagnostic list
+(** [check_nonnegative ~scope e n] is the error at [e], whose value is [n], that
+    [n] is negative, with fpp-check's text. *)
+
+val eval_array_size :
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.expr Ast.node ->
+  string ->
+  int option * Check_env.diagnostic list
+(** [eval_array_size ~scope env e what] is the value of [e] in [env], the size
+    [what] of an array type, of a struct member or of a port array, with the
+    diagnostics of its evaluation and the error that it is not a positive 32-bit
+    integer, as fpp-check requires. The value is [None] when there is one. *)
 
 val port_size : tu_env -> Ast.port_instance_general -> int option
 (** [port_size env g] is the number of ports of [g], defined in [env]: [1]
-    without a size, [None] when its size has no integer value. *)
+    without a size, [None] when its size is not one, as {!eval_array_size} says.
+*)
 
 val eval_typed :
   scope:Check_env.scope ->
@@ -315,13 +337,6 @@ val enum_values :
     constant before it plus one, from [0]. A value is [None] when it is not
     known, and so is the implied value after it. Each value is computed when the
     sequence reaches it. *)
-
-val check_expr :
-  scope:Check_env.scope ->
-  tu_env ->
-  Ast.expr Ast.node ->
-  Check_env.diagnostic list
-(** [check_expr ~scope env e] checks an expression for type errors. *)
 
 val check_numeric :
   scope:Check_env.scope ->
@@ -349,8 +364,8 @@ val eval_id :
   Ast.expr Ast.node ->
   string ->
   int option * Check_env.diagnostic list
-(** [eval_id ~scope env e what] is {!eval_numeric}, with the error that [e] is
-    negative. *)
+(** [eval_id ~scope env e what] is {!eval_numeric}, with {!check_nonnegative} of
+    its value. *)
 
 val check_numeric_expr :
   scope:Check_env.scope ->

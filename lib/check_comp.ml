@@ -194,9 +194,6 @@ let check_async_only ~scope ~async (priority : Ast.expr Ast.node option)
 let check_command_spec ~scope ~loc tu_env (cmd : Ast.spec_command) =
   let diags = ref [] in
   let add_all ds = diags := List.rev_append ds !diags in
-  (match cmd.opcode with
-  | Some e -> add_all (check_nonneg_id ~scope tu_env e "command opcode")
-  | None -> ());
   (match cmd.priority with
   | Some e -> add_all (check_numeric_expr ~scope tu_env e "command priority")
   | None -> ());
@@ -231,9 +228,6 @@ let check_throttle_period ~scope tu_env (e : Ast.expr Ast.node) =
 let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
   let diags = ref [] in
   let add_all ds = diags := List.rev_append ds !diags in
-  (match ev.id with
-  | Some e -> add_all (check_nonneg_id ~scope tu_env e "event ID")
-  | None -> ());
   add_all (check_no_ref_params ~scope ~loc "event" ev.name ev.params);
   add_all
     (check_format ~scope tu_env ev.format
@@ -244,24 +238,23 @@ let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
           ev.params));
   (match ev.throttle with
   | Some t -> (
-      let count, d = eval_numeric ~scope tu_env t.count "throttle count" in
+      let count, d = eval_id ~scope tu_env t.count "throttle count" in
       add_all d;
       (match t.every with
       | Some e -> add_all (check_throttle_period ~scope tu_env e)
       | None -> ());
-      match count with
-      | None -> ()
-      | Some n -> (
-          match check_int32 ~scope t.count "throttle count" n with
+      match (count, d) with
+      | Some n, [] -> (
+          match check_int32 ~scope t.count n with
           | _ :: _ as range -> add_all range
-          | [] when n < 0 ->
+          | [] when n = 0 ->
               add_all
                 [
-                  error ~scope t.count.loc "throttle count must be non-negative";
+                  error ~scope loc
+                    "event throttle count must be greater than zero";
                 ]
-          | [] when n = 0 ->
-              add_all [ error ~scope loc "throttle count must be positive" ]
-          | [] -> ()))
+          | [] -> ())
+      | _ -> ())
   | None -> ());
   List.rev !diags
 
@@ -282,7 +275,7 @@ let check_general_port_spec ~scope ~loc tu_env (g : Ast.port_instance_general) =
   @ check_async_only ~scope ~async:(g.kind = Async_input) g.priority
       g.queue_full
   @ (match g.size with
-    | Some e -> check_numeric_expr ~scope tu_env e "port array size"
+    | Some e -> snd (eval_array_size ~scope tu_env e "port array size")
     | None -> [])
   @ check_general_port_type ~scope ~loc tu_env g
 
@@ -353,8 +346,9 @@ let check_limits ~scope tu_env (t : Ast.spec_tlm_channel) =
   @ check_duplicate_limits ~scope t.high
   @ List.concat_map
       (fun (_, e) ->
-        match check_numeric_expr ~scope tu_env e "telemetry limit" with
-        | [] -> check_converts ~scope tu_env e t.type_.data
+        let v, diags = eval_typed ~scope tu_env e in
+        match diags @ check_numeric ~scope e.loc "telemetry limit" v with
+        | [] -> check_value_converts ~scope tu_env e v (`Type t.type_.data)
         | diags -> diags)
       (t.low @ t.high)
 
@@ -364,26 +358,13 @@ let check_member ~scope ~loc tu_env (comp : Ast.def_component)
   | Ast.Spec_command cmd -> check_command_spec ~scope ~loc tu_env cmd
   | Ast.Spec_event ev -> check_event_spec ~scope ~loc tu_env ev
   | Ast.Spec_param p -> (
-      (match p.default with
-        | Some e ->
-            check_expr ~scope tu_env e
-            @ check_converts ~scope tu_env e p.type_.data
-        | None -> [])
-      @ (match p.id with
-        | Some e -> check_nonneg_id ~scope tu_env e "parameter ID"
-        | None -> [])
-      @ (match p.set_opcode with
-        | Some e -> check_nonneg_id ~scope tu_env e "parameter set opcode"
-        | None -> [])
-      @
-      match p.save_opcode with
-      | Some e -> check_nonneg_id ~scope tu_env e "parameter save opcode"
+      match p.default with
+      | Some e ->
+          let v, diags = eval_typed ~scope tu_env e in
+          diags @ check_value_converts ~scope tu_env e v (`Type p.type_.data)
       | None -> [])
   | Ast.Spec_tlm_channel t ->
-      (match t.id with
-        | Some e -> check_nonneg_id ~scope tu_env e "telemetry channel ID"
-        | None -> [])
-      @ (match t.format with
+      (match t.format with
         | Some fmt -> check_format ~scope tu_env fmt [ t.type_ ]
         | None -> [])
       @ check_limits ~scope tu_env t
@@ -398,16 +379,8 @@ let check_member ~scope ~loc tu_env (comp : Ast.def_component)
       @ check_no_ref_params ~scope ~loc "internal port" ip.name ip.params
       @ check_duplicate_params ~scope ip.params
   | Ast.Spec_container c -> (
-      (match c.id with
-        | Some e -> check_nonneg_id ~scope tu_env e "container ID"
-        | None -> [])
-      @
       match c.default_priority with
       | Some e -> check_nonneg_id ~scope tu_env e "container priority"
-      | None -> [])
-  | Ast.Spec_record r -> (
-      match r.id with
-      | Some e -> check_nonneg_id ~scope tu_env e "record ID"
       | None -> [])
   | Ast.Spec_sm_instance smi -> check_sm_instance ~scope tu_env comp smi
   | _ -> []
@@ -419,44 +392,70 @@ type ids =
 
 type sequence = Opcodes | Events | Params | Channels | Containers | Records
 
-(* The identifiers of the members [members], with each member node. *)
-let dictionary_nodes eval members =
+let string_of_sequence = function
+  | Opcodes -> "command opcode"
+  | Events -> "event ID"
+  | Params -> "parameter ID"
+  | Channels -> "telemetry channel ID"
+  | Containers -> "container ID"
+  | Records -> "record ID"
+
+(* Each of [members] with its identifiers, if it is a dictionary specifier,
+   and their diagnostics, in [env]: an identifier that it gives is evaluated
+   once, and has no value when it has an error; another is the next of its
+   sequence, from [0]. *)
+let member_ids ~scope env members =
   let next = Hashtbl.create 8 in
-  let take seq e =
-    let id =
+  let take ?what seq e =
+    let id, diags =
       match e with
-      | Some e -> eval e
-      | None -> Option.value (Hashtbl.find_opt next seq) ~default:(Some 0)
+      | Some e -> (
+          let what = Option.value what ~default:(string_of_sequence seq) in
+          match eval_id ~scope env e what with
+          | id, [] -> (id, [])
+          | _, diags -> (None, diags))
+      | None -> (Option.value (Hashtbl.find_opt next seq) ~default:(Some 0), [])
     in
     Hashtbl.replace next seq (Option.map succ id);
-    id
+    (id, diags)
   in
-  List.filter_map
+  let one seq e =
+    let id, diags = take seq e in
+    (Some (Id id), diags)
+  in
+  List.map
     (fun ann ->
       let n = Ast.unannotate ann in
-      let ids =
+      let ids, diags =
         match n.Ast.data with
-        | Ast.Spec_command c -> Some (Opcode (take Opcodes c.opcode))
+        | Ast.Spec_command c ->
+            let op, diags = take Opcodes c.opcode in
+            (Some (Opcode op), diags)
         | Ast.Spec_param p ->
-            let id = take Params p.id in
-            let set = take Opcodes p.set_opcode in
-            let save = take Opcodes p.save_opcode in
-            Some (Param { id; set; save })
-        | Ast.Spec_event e -> Some (Id (take Events e.id))
-        | Ast.Spec_tlm_channel t -> Some (Id (take Channels t.id))
-        | Ast.Spec_container c -> Some (Id (take Containers c.id))
-        | Ast.Spec_record r -> Some (Id (take Records r.id))
-        | _ -> None
+            let id, d1 = take Params p.id in
+            let set, d2 =
+              take ~what:"parameter set opcode" Opcodes p.set_opcode
+            in
+            let save, d3 =
+              take ~what:"parameter save opcode" Opcodes p.save_opcode
+            in
+            (Some (Param { id; set; save }), d1 @ d2 @ d3)
+        | Ast.Spec_event e -> one Events e.id
+        | Ast.Spec_tlm_channel t -> one Channels t.id
+        | Ast.Spec_container c -> one Containers c.id
+        | Ast.Spec_record r -> one Records r.id
+        | _ -> (None, [])
       in
-      Option.map (fun ids -> (n, ids)) ids)
+      (n, ids, diags))
     members
 
-let dictionary eval members =
-  List.map
-    (fun ((n : _ Ast.node), ids) -> (n.data, ids))
-    (dictionary_nodes eval members)
+let dictionary env members =
+  List.filter_map
+    (fun ((n : _ Ast.node), ids, _) ->
+      Option.map (fun ids -> (n.data, ids)) ids)
+    (member_ids ~scope:[] env members)
 
-let max_id eval members =
+let max_id env members =
   List.fold_left
     (fun acc (_, ids) ->
       let ids =
@@ -468,34 +467,29 @@ let max_id eval members =
         (fun acc -> function
           | Some n -> Some (max n (Option.value acc ~default:n)) | None -> acc)
         acc ids)
-    None (dictionary eval members)
+    None (dictionary env members)
 
-(* The identifiers of [members], with what they number and the specifier that
+(* The identifiers of [ids], with what they number and the specifier that
    gives them. *)
-let numbered eval members =
+let numbered ids =
   List.concat_map
-    (fun ((n : Ast.component_member Ast.node), ids) ->
+    (fun ((n : Ast.component_member Ast.node), ids, _) ->
       let loc = n.loc in
-      match (n.data, ids) with
-      | Ast.Spec_command _, Opcode op -> [ (Opcodes, loc, op) ]
-      | Ast.Spec_param _, Param { id; set; save } ->
+      match ids with
+      | Some (Opcode op) -> [ (Opcodes, loc, op) ]
+      | Some (Param { id; set; save }) ->
           [ (Params, loc, id); (Opcodes, loc, set); (Opcodes, loc, save) ]
-      | Ast.Spec_event _, Id id -> [ (Events, loc, id) ]
-      | Ast.Spec_tlm_channel _, Id id -> [ (Channels, loc, id) ]
-      | Ast.Spec_container _, Id id -> [ (Containers, loc, id) ]
-      | Ast.Spec_record _, Id id -> [ (Records, loc, id) ]
-      | _ -> [])
-    (dictionary_nodes eval members)
+      | Some (Id id) -> (
+          match n.data with
+          | Ast.Spec_event _ -> [ (Events, loc, id) ]
+          | Ast.Spec_tlm_channel _ -> [ (Channels, loc, id) ]
+          | Ast.Spec_container _ -> [ (Containers, loc, id) ]
+          | Ast.Spec_record _ -> [ (Records, loc, id) ]
+          | _ -> [])
+      | None -> [])
+    ids
 
-let string_of_sequence = function
-  | Opcodes -> "command opcode"
-  | Events -> "event ID"
-  | Params -> "parameter ID"
-  | Channels -> "telemetry channel ID"
-  | Containers -> "container ID"
-  | Records -> "record ID"
-
-let check_all_duplicate_ids ~scope tu_env members =
+let check_all_duplicate_ids ~scope ids =
   duplicates ~scope ~previous:"occurrence"
     (List.filter_map
        (fun (seq, loc, id) ->
@@ -505,7 +499,7 @@ let check_all_duplicate_ids ~scope tu_env members =
                loc,
                Fmt.str "duplicate %s 0x%X" (string_of_sequence seq) id ))
            id)
-       (numbered (eval_int tu_env) members))
+       (numbered ids))
 
 (* A port instance of a component or an interface, brought by the member at
    [loc]: its name, its kind if it is special, and the interface that it is
@@ -667,13 +661,13 @@ let check_displayable_members ~scope tu_env (comp : Ast.def_component) =
 let check_component ~scope ~loc tu_env (comp : Ast.def_component) =
   let resolved = Topology.resolve_component tu_env comp in
   let inside = enter_module tu_env comp.name.data in
+  let ids = member_ids ~scope inside comp.members in
   check_port_requirements ~scope ~loc tu_env resolved
   @ List.concat_map
-      (fun ann ->
-        let n = Ast.unannotate ann in
-        check_member ~scope ~loc:n.Ast.loc inside comp n.Ast.data)
-      comp.members
-  @ check_all_duplicate_ids ~scope inside comp.members
+      (fun ((n : _ Ast.node), _, diags) ->
+        diags @ check_member ~scope ~loc:n.loc inside comp n.data)
+      ids
+  @ check_all_duplicate_ids ~scope ids
   @ check_import_constraints ~scope tu_env comp
   @ check_port_matching ~scope tu_env resolved
   @ check_displayable_members ~scope inside comp

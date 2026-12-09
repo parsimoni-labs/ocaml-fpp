@@ -95,23 +95,22 @@ let constant_rule = function
   | Positive -> "a positive integer constant"
   | String_size -> "a string size constant"
 
+(* As fpp-check, an integer that a framework definition does not allow is an
+   invalid integer value, and an invalid string size is annotated with the
+   rule of the definition. *)
 let check_constant ~scope ~loc env name (c : Ast.def_constant) rule =
-  let invalid diags =
-    List.map
-      (fun (d : diagnostic) ->
-        {
-          d with
-          msg =
-            Fmt.str "%s: framework definition '%s' must be %s" d.msg name
-              (constant_rule rule);
-        })
-      diags
+  let reason = Fmt.str "framework definition '%s' must be %s" name in
+  let integer n =
+    invalid_integer ~scope c.value n (reason (constant_rule rule))
   in
-  let integer n = [ errorf ~scope c.value.loc "invalid integer value %d" n ] in
+  let annotate =
+    List.map (fun (d : diagnostic) ->
+        { d with msg = Fmt.str "%s: %s" d.msg (reason (constant_rule rule)) })
+  in
   match (fst (eval_typed ~scope env c.value), rule) with
-  | Int n, Nonnegative when n < 0 -> invalid (integer n)
-  | Int n, Positive when n <= 0 -> invalid (integer n)
-  | Int n, String_size -> invalid (check_string_size ~scope c.value n)
+  | Int n, Nonnegative when n < 0 -> integer n
+  | Int n, Positive when n <= 0 -> integer n
+  | Int n, String_size -> annotate (check_string_size ~scope c.value n)
   | (Int _ | Unknown), _ -> []
   | (Float _ | String _ | Bool _ | Enum _ | Array _ | Struct _), _ ->
       [

@@ -27,18 +27,18 @@ type ids =
       (** An event, a telemetry channel, a container or a record. *)
 
 val dictionary :
-  (Ast.expr Ast.node -> int option) ->
+  Check_tu_env.tu_env ->
   Ast.component_member Ast.node Ast.annotated list ->
   (Ast.component_member * ids) list
-(** [dictionary eval members] is the dictionary specifiers of [members], in
-    order, with their identifiers. An identifier is the value of its expression
-    by [eval] or, without one, one more than the one before of its kind, from
-    zero. Commands and the set and save commands of parameters share their
-    opcodes. *)
+(** [dictionary env members] is the dictionary specifiers of [members], defined
+    in [env], in order, with their identifiers. An identifier is the value of
+    its expression, which has none when it is not a non-negative integer, or,
+    without one, one more than the one before of its kind, from zero. Commands
+    and the set and save commands of parameters share their opcodes. *)
 
 val max_id :
-  (Ast.expr Ast.node -> int option) ->
+  Check_tu_env.tu_env ->
   Ast.component_member Ast.node Ast.annotated list ->
   int option
-(** [max_id eval members] is the largest identifier of
-    [dictionary eval members], or [None] if it has none. *)
+(** [max_id env members] is the largest identifier of [dictionary env members],
+    or [None] if it has none. *)

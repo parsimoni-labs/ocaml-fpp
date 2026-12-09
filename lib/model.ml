@@ -244,13 +244,7 @@ let ports env (comp : Ast.def_component) =
       })
     (List.map (fun (p : Topology.port) -> p.spec) (Topology.ports env comp))
 
-(* The dictionary specifiers of [members], with their identifiers. *)
-let dictionary env members =
-  Check_comp.dictionary
-    (fun e -> Some (int_exn ~what:"identifier" env e))
-    members
-
-(* An identifier of [dictionary] is known: [int_exn] fails on one that is not. *)
+(* An identifier of {!Check_comp.dictionary} is known in a model that checks. *)
 let known = function Some n -> n | None -> fail_invalid "unknown identifier"
 
 let commands ~base env dict =
@@ -373,7 +367,7 @@ let resolve_instance ctx full =
       let env = enter_module cenv comp.name.data in
       let opt e = Option.map (int_exn ~what:"instance constant" ienv) e in
       let base = int_exn ~what:"base id" ienv i.base_id in
-      let dict = dictionary env comp.members in
+      let dict = Check_comp.dictionary env comp.members in
       let rel_file = Path.resolve ~from:i.name.loc.file in
       {
         name = full;
