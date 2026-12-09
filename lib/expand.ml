@@ -11,172 +11,24 @@
    argument. *)
 
 open Ast
-module SMap = Map.Make (String)
 
-type group =
-  | Value
-  | Type
-  | Port
-  | Component
-  | Instance
-  | State_machine
-  | Interface
-  | Template
+type group = Check_tu_env.group
 
-let all_groups =
-  [ Value; Type; Port; Component; Instance; State_machine; Interface; Template ]
+let at = Check_tu_env.enter_path
+let parent path = List.filteri (fun i _ -> i < List.length path - 1) path
 
-type def =
-  | Alias of type_name node
-  | Array_def of def_array
-  | Struct_def of def_struct
-  | Enum_def of def_enum
-  | Constant_def of def_constant
-  | Template_def of def_module_template
-  | Interface_def of def_interface
-  | Component_def of def_component
-  | Instance_def of def_component_instance
-  | Topology_def of def_topology
-  | Other
+(* The definition that [q] names at [path] in [g], with its qualified name. *)
+let resolve_qi root path g q =
+  Option.map
+    (fun (s : Check_tu_env.symbol) -> (s.name, s))
+    (Check_tu_env.symbol g (at root path) q)
 
-type entry = { groups : group list; def : def; loc : loc }
-
-(* The definitions of a scope, by name, and its nested scopes. *)
-type scope = { names : entry list SMap.t; subs : scope SMap.t }
-
-let empty = { names = SMap.empty; subs = SMap.empty }
-
-let rec merge a b =
-  {
-    names = SMap.union (fun _ x y -> Some (x @ y)) a.names b.names;
-    subs = SMap.union (fun _ x y -> Some (merge x y)) a.subs b.subs;
-  }
-
-let add (id : ident node) groups def s =
-  let prev = Option.value ~default:[] (SMap.find_opt id.data s.names) in
-  let e = { groups; def; loc = id.loc } in
-  { s with names = SMap.add id.data (e :: prev) s.names }
-
-let add_sub (id : ident node) sub s =
-  let sub =
-    match SMap.find_opt id.data s.subs with
-    | None -> sub
-    | Some prev -> merge prev sub
-  in
-  { s with subs = SMap.add id.data sub s.subs }
-
-let add_enum (e : def_enum) s =
-  let constants =
-    List.fold_left
-      (fun s (_, (c : def_enum_constant node), _) ->
-        add c.data.name [ Value ] Other s)
-      empty e.constants
-  in
-  add e.name [ Type; Value ] (Enum_def e) s |> add_sub e.name constants
-
-(* The type and constant definitions that modules, components and state
-   machines share. *)
-let add_type_def (m : module_member) s =
-  match m with
-  | Def_abs_type t -> add t.name [ Type ] Other s
-  | Def_alias_type t -> add t.name [ Type ] (Alias t.type_) s
-  | Def_array a -> add a.name [ Type ] (Array_def a) s
-  | Def_struct t -> add t.name [ Type ] (Struct_def t) s
-  | Def_enum e -> add_enum e s
-  | Def_constant c -> add c.name [ Value ] (Constant_def c) s
-  | _ -> s
-
-let sm_scope (sm : def_state_machine) =
-  let state = { sm.name with data = "State" } in
-  List.fold_left
-    (fun s (_, (m : state_machine_member node), _) ->
-      match m.data with
-      | Def_abs_type t -> add_type_def (Def_abs_type t) s
-      | Def_alias_type t -> add_type_def (Def_alias_type t) s
-      | Def_array a -> add_type_def (Def_array a) s
-      | Def_struct t -> add_type_def (Def_struct t) s
-      | Def_enum e -> add_type_def (Def_enum e) s
-      | Def_constant c -> add_type_def (Def_constant c) s
-      | _ -> s)
-    (add state [ Type; Value ] Other empty)
-    (Option.value ~default:[] sm.members)
-
-let add_sm (sm : def_state_machine) s =
-  add sm.name [ State_machine; Value; Type ] Other s
-  |> add_sub sm.name (sm_scope sm)
-
-let component_scope (c : def_component) =
-  List.fold_left
-    (fun s (_, (m : component_member node), _) ->
-      match m.data with
-      | Def_abs_type t -> add_type_def (Def_abs_type t) s
-      | Def_alias_type t -> add_type_def (Def_alias_type t) s
-      | Def_array a -> add_type_def (Def_array a) s
-      | Def_struct t -> add_type_def (Def_struct t) s
-      | Def_enum e -> add_type_def (Def_enum e) s
-      | Def_constant c -> add_type_def (Def_constant c) s
-      | Def_state_machine sm -> add_sm sm s
-      | _ -> s)
-    empty c.members
-
-let rec module_scope members =
-  List.fold_left
-    (fun s (_, (m : module_member node), _) ->
-      match m.data with
-      | Def_port p -> add p.name [ Port ] Other s
-      | Def_component c ->
-          add c.name
-            [ Component; Value; Type; State_machine ]
-            (Component_def c) s
-          |> add_sub c.name (component_scope c)
-      | Def_component_instance i -> add i.name [ Instance ] (Instance_def i) s
-      | Def_topology t -> add t.name [ Instance ] (Topology_def t) s
-      | Def_state_machine sm -> add_sm sm s
-      | Def_interface i -> add i.name [ Interface ] (Interface_def i) s
-      | Def_module d ->
-          add d.name all_groups Other s
-          |> add_sub d.name (module_scope d.members)
-      | Def_module_template t -> add t.name [ Template ] (Template_def t) s
-      | d -> add_type_def d s)
-    empty members
-
-let rec scope_at s = function
-  | [] -> Some s
-  | x :: rest -> Option.bind (SMap.find_opt x s.subs) (fun s -> scope_at s rest)
-
-let entry s g name =
-  Option.bind
-    (SMap.find_opt name s.names)
-    (List.find_opt (fun e -> List.mem g e.groups))
-
-(* The prefixes of [path], longest first. *)
-let prefixes path =
-  let n = List.length path in
-  List.init (n + 1) (fun k -> List.filteri (fun i _ -> i < n - k) path)
-
-(* The scope around [path] that defines [name] in [g], innermost first, with
+(* The path of the scope that defines what [name] names at [path] in [g], with
    the definition. *)
 let resolve root path g name =
-  List.find_map
-    (fun p ->
-      Option.bind (scope_at root p) (fun s ->
-          Option.map (fun e -> (p, e)) (entry s g name)))
-    (prefixes path)
-
-(* The full name of the definition that [q] names at [path], with the
-   definition. *)
-let rec resolve_qi root path g = function
-  | Unqualified id ->
-      Option.map
-        (fun (p, e) -> (p @ [ id.data ], e))
-        (resolve root path g id.data)
-  | Absolute id -> Option.map (fun e -> ([ id.data ], e)) (entry root g id.data)
-  | Qualified (q, id) ->
-      Option.bind (resolve_qi root path g q.data) (fun (p, _) ->
-          Option.bind (scope_at root p) (fun s ->
-              Option.map (fun e -> (p @ [ id.data ], e)) (entry s g id.data)))
-
-let parent path = List.filteri (fun i _ -> i < List.length path - 1) path
+  Option.map
+    (fun (n, s) -> (parent n, s))
+    (resolve_qi root path g (Unqualified (node dummy_loc name)))
 
 (* What the first identifier of a use becomes. A bound parameter becomes its
    argument: an expression, a type name or a qualified identifier. *)
@@ -225,7 +77,7 @@ let rec expr (r : renamer) inner (e : expr node) =
   let data =
     match e.data with
     | Ident id -> (
-        match r inner Value id with
+        match r inner `Value id with
         | Path p -> abs_expr id.loc p
         | Expr a -> a.data
         | Keep | Type_name _ | Qual _ -> e.data)
@@ -251,11 +103,11 @@ and type_name r inner (t : type_name node) =
   | Bool | Float _ | Int _ -> t
   | String e -> { t with data = String (Option.map (expr r inner) e) }
   | Qual ({ data = Unqualified id; _ } as q) -> (
-      match r inner Type id with
+      match r inner `Type id with
       | Type_name a -> a
       | Path p -> { t with data = Qual { q with data = abs_qi id.loc p } }
       | Keep | Expr _ | Qual _ -> t)
-  | Qual q -> { t with data = Qual (qi r inner Type q) }
+  | Qual q -> { t with data = Qual (qi r inner `Type q) }
 
 let opt = Option.map
 let annotated f (pre, x, post) = (pre, f x, post)
@@ -327,7 +179,7 @@ let port_instance r inner : spec_port_instance -> spec_port_instance = function
         {
           g with
           size = opt (expr r inner) g.size;
-          port = opt (qi r inner Port) g.port;
+          port = opt (qi r inner `Port) g.port;
           priority = opt (expr r inner) g.priority;
         }
   | Special s -> Special { s with priority = opt (expr r inner) s.priority }
@@ -397,11 +249,11 @@ let component_member r inner : component_member -> component_member =
       Spec_sm_instance
         {
           s with
-          machine = qi r inner State_machine s.machine;
+          machine = qi r inner `State_machine s.machine;
           priority = exo s.priority;
         }
   | Spec_tlm_channel t -> Spec_tlm_channel (spec_tlm_channel r inner t)
-  | Spec_import_interface q -> Spec_import_interface (qi r inner Interface q)
+  | Spec_import_interface q -> Spec_import_interface (qi r inner `Interface q)
   | (Def_abs_type _ | Spec_port_matching _ | Spec_include _) as m -> m
 
 let def_component r inner (c : def_component) =
@@ -414,7 +266,7 @@ let def_component_instance r inner (i : def_component_instance) =
   let init (s : spec_init) = { s with phase = expr r inner s.phase } in
   {
     i with
-    component = qi r inner Component i.component;
+    component = qi r inner `Component i.component;
     base_id = expr r inner i.base_id;
     queue_size = exo i.queue_size;
     stack_size = exo i.stack_size;
@@ -426,7 +278,7 @@ let def_component_instance r inner (i : def_component_instance) =
 let port_instance_id r inner (p : port_instance_id node) =
   map_node
     (fun (p : port_instance_id) ->
-      { p with component = qi r inner Instance p.component })
+      { p with component = qi r inner `Instance p.component })
     p
 
 let connection r inner (c : connection) =
@@ -440,7 +292,7 @@ let connection r inner (c : connection) =
   }
 
 let tlm_packet_set r inner (s : spec_tlm_packet_set) =
-  let inst = qi r inner Instance in
+  let inst = qi r inner `Instance in
   let member : tlm_packet_set_member -> tlm_packet_set_member = function
     | Packet p ->
         Packet
@@ -459,7 +311,7 @@ let tlm_packet_set r inner (s : spec_tlm_packet_set) =
   }
 
 let topology_member r inner : topology_member -> topology_member =
-  let inst = qi r inner Instance in
+  let inst = qi r inner `Instance in
   function
   | Comp_instance c ->
       Comp_instance
@@ -507,14 +359,14 @@ let def_topology r inner (t : def_topology) =
   in
   {
     t with
-    implements = List.map (qi r inner Interface) t.implements;
+    implements = List.map (qi r inner `Interface) t.implements;
     members = List.filter_map rename t.members;
   }
 
 let def_interface r inner (i : def_interface) =
   let member : interface_member -> interface_member = function
     | Port_instance p -> Port_instance (port_instance r inner p)
-    | Import q -> Import (qi r inner Interface q)
+    | Import q -> Import (qi r inner `Interface q)
   in
   { i with members = List.map (annotated (map_node member)) i.members }
 
@@ -542,7 +394,7 @@ let rec module_member r inner (m : module_member) : module_member =
   | Def_state_machine sm -> Def_state_machine (def_state_machine r inner sm)
   | Def_struct s -> Def_struct (def_struct r inner s)
   | Def_system s ->
-      Def_system { s with topology = qi r inner Instance s.topology }
+      Def_system { s with topology = qi r inner `Instance s.topology }
   | Def_topology t -> Def_topology (def_topology r inner t)
   | ( Def_abs_type _ | Def_module_template _ | Spec_include _ | Spec_loc _
     | Spec_template_expand _ ) as m ->
@@ -574,7 +426,7 @@ let argument full x : renamer =
     (Option.map fst (resolve full x.at g id.data))
 
 let body full x : renamer =
-  let local = module_scope x.body in
+  let local = Check_tu_env.build_tu_env x.body in
   let arg = argument full x in
   fun inner g id ->
     match resolve local inner g id.data with
@@ -585,7 +437,7 @@ let body full x : renamer =
         with
         | Some (_, _, Expr e) -> Expr (expr arg inner e)
         | Some (_, _, Type_name t) -> Type_name (type_name arg inner t)
-        | Some (_, _, Qual q) -> Qual (qi arg inner Instance q)
+        | Some (_, _, Qual q) -> Qual (qi arg inner `Instance q)
         | Some (_, _, ((Keep | Path _) as a)) -> a
         | None ->
             place ~plain:(plain full x inner g id) id
@@ -605,10 +457,11 @@ let absolute full path e = expr (absolutely full path) [] e
 let rec named_type full path (t : type_name node) =
   match t.data with
   | Qual q -> (
-      match resolve_qi full path Type q.data with
-      | Some (p, { def = Alias t; _ }) -> named_type full (parent p) t
-      | Some (p, e) -> Some (parent p, e.def)
-      | None -> None)
+      match resolve_qi full path `Type q.data with
+      | Some (p, { def = Type_def (Alias_def t); _ }) ->
+          named_type full (parent p) t
+      | Some (p, { def = Type_def d; _ }) -> Some (parent p, d)
+      | Some _ | None -> None)
   | Bool | Float _ | Int _ | String _ -> None
 
 let rec default_value full path (t : type_name node) =
@@ -720,7 +573,7 @@ let rec value full ~listed ~seen path (e : expr node) =
       let member (m : struct_member) = { m with value = v m.value } in
       { e with data = Struct (List.map (map_node member) ms) }
   | _ -> (
-      match Option.bind (name_of e) (resolve_qi full path Value) with
+      match Option.bind (name_of e) (resolve_qi full path `Value) with
       | Some (p, { def = Constant_def c; loc; _ })
         when Option.is_none loc.expanded_at
              && (not (Hashtbl.mem listed loc))
@@ -747,9 +600,9 @@ let binding full ~listed ~def_at ~site (p : template_param node)
   match (p.data, a.data) with
   | Constant_param p, Constant_arg e ->
       let e = value full ~listed ~seen:[] site e in
-      Some (Value, p.name.data, Expr (convert full def_at p.type_ e))
-  | Type_param n, Type_arg t -> Some (Type, n.data, Type_name t)
-  | Instance_param p, Instance_arg q -> Some (Instance, p.name.data, Qual q)
+      Some (`Value, p.name.data, Expr (convert full def_at p.type_ e))
+  | Type_param n, Type_arg t -> Some (`Type, n.data, Type_name t)
+  | Instance_param p, Instance_arg q -> Some (`Instance, p.name.data, Qual q)
   | _ -> None
 
 (* The errors of the arguments [args] of an expansion at [loc] of [t]. *)
@@ -821,11 +674,11 @@ let check_params full ~scope ~at (t : def_module_template) =
     (fun (_, (p : template_param node), _) ->
       match p.data with
       | Constant_param { type_ = { data = Qual q; _ }; _ } -> (
-          match resolve_qi full at Type q.data with
+          match resolve_qi full at `Type q.data with
           | Some _ -> []
           | None -> undefined "type" q)
       | Instance_param { interface = q; _ } -> (
-          match resolve_qi full at Interface q.data with
+          match resolve_qi full at `Interface q.data with
           | Some (_, { def = Interface_def _; _ }) -> []
           | _ -> undefined "interface" q)
       | Constant_param _ | Type_param _ -> [])
@@ -852,7 +705,7 @@ let rec interface_ports full ~seen path (i : def_interface) =
       | Port_instance (General { name; _ } | Special { name; _ }) ->
           [ name.data ]
       | Import q -> (
-          match resolve_qi full path Interface q.data with
+          match resolve_qi full path `Interface q.data with
           | Some (p, { def = Interface_def j; _ }) when not (List.mem p seen) ->
               interface_ports full ~seen:(p :: seen) (parent p) j
           | _ -> []))
@@ -863,7 +716,7 @@ let rec interface_ports full ~seen path (i : def_interface) =
 let rec check_param_ports ~scope local params inner ms =
   let endpoint (pid : port_instance_id node) =
     match pid.data.component.data with
-    | Unqualified id when Option.is_none (resolve local inner Instance id.data)
+    | Unqualified id when Option.is_none (resolve local inner `Instance id.data)
       -> (
         match List.assoc_opt id.data params with
         | Some ((iface : qual_ident node), ports)
@@ -898,9 +751,9 @@ let rec check_param_ports ~scope local params inner ms =
     ms
 
 let param_group : template_param -> group = function
-  | Constant_param _ -> Value
-  | Instance_param _ -> Instance
-  | Type_param _ -> Type
+  | Constant_param _ -> `Value
+  | Instance_param _ -> `Instance
+  | Type_param _ -> `Type
 
 (* The location of the value of an argument. *)
 let arg_loc : template_arg -> loc = function
@@ -926,8 +779,8 @@ let check_param_names ~scope local pairs =
           | None -> []
         in
         let conflict =
-          match entry local g name.data with
-          | Some e ->
+          match resolve local [] g name.data with
+          | Some (_, e) ->
               [
                 errorf ~scope p.loc
                   "template parameter '%s' conflicts with a definition in the \
@@ -980,14 +833,14 @@ type argument =
    arguments that are checked once it is expanded. *)
 let check_expansion full p =
   let scope = diagnostic_scope p.site in
-  let local = module_scope p.members in
+  let local = Check_tu_env.build_tu_env p.members in
   let instance_params =
     List.filter_map
       (fun ((param : template_param node), (a : template_arg node)) ->
         match (param.data, a.data) with
         | Instance_param { name; interface }, Instance_arg _ ->
             let ports =
-              match resolve_qi full p.template_at Interface interface.data with
+              match resolve_qi full p.template_at `Interface interface.data with
               | Some (ip, { def = Interface_def i; _ }) ->
                   interface_ports full ~seen:[ ip ] (parent ip) i
               | _ -> []
@@ -1016,8 +869,8 @@ let check_expansion full p =
                    scope;
                    name = name.data;
                    interface =
-                     qi (absolutely full p.template_at) [] Interface interface;
-                   instance = qi (absolutely full p.site) [] Instance q;
+                     qi (absolutely full p.template_at) [] `Interface interface;
+                   instance = qi (absolutely full p.site) [] `Instance q;
                  })
         | Type_param _, Type_arg t -> Some (Type t)
         | _ -> None)
@@ -1058,7 +911,7 @@ let splice source queue listed report path (m : module_member node)
     (e : spec_template_expand) =
   let scope = diagnostic_scope path in
   Option.iter (fun ms -> report (forbidden ~scope `Expansion ms)) e.members;
-  match resolve_qi source path Template e.template.data with
+  match resolve_qi source path `Template e.template.data with
   | Some (p, { def = Template_def t; _ }) -> (
       match check_args ~scope m.loc t e.args with
       | [] ->
@@ -1093,12 +946,12 @@ let splice source queue listed report path (m : module_member node)
       []
 
 let run (tu : translation_unit) =
-  let source = module_scope tu.tu_members in
+  let source = Check_tu_env.build_tu_env tu.tu_members in
   let pending = Queue.create () and diags = ref [] in
   let report ds = diags := List.rev_append ds !diags in
   let listed = Hashtbl.create 16 in
   let spliced = walk (splice source pending listed report) [] tu.tu_members in
-  let full = module_scope spliced in
+  let full = Check_tu_env.build_tu_env spliced in
   report (List.concat_map (check_template full) (templates [] tu.tu_members));
   let arguments = ref [] in
   let second _ _ _ =
