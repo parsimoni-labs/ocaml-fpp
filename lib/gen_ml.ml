@@ -63,22 +63,19 @@ type job =
       target : target;
     }
 
-(* The units of the state machines [sms] of [tu], or the errors that ofpp
-   check reports in them, which the generator requires to have none, or else
-   those of their plans. *)
+(* The units of the state machines [sms] of [tu], each with its module, or
+   the errors that ofpp check reports in them, which the generator requires
+   to have none, or else those of their plans. *)
 let sm_units tu sms =
   let config =
     Check.config ~warning_spec:[ Check.Disable_all ] ~error_spec:[]
   in
-  let unit_ (def : Ast.def_state_machine) =
-    Result.map
-      (fun machine ->
-        Sm { module_ = Gen_ml_names.module_ [ def.name.data ]; machine })
-      (Gen_ml_sm.v def)
+  let unit_ ((def : Ast.def_state_machine), module_) =
+    Result.map (fun machine -> Sm { module_; machine }) (Gen_ml_sm.v def)
   in
   match
     Check.state_machines config tu
-      (List.map (fun (sm : Ast.def_state_machine) -> sm.name.data) sms)
+      (List.map (fun ((sm : Ast.def_state_machine), _) -> sm.name.data) sms)
   with
   | [] -> (
       match
@@ -110,14 +107,49 @@ let entry ~wrap target topos =
           os = (entry_target target).os;
         }
 
+(* The state machines of [tu] and of its modules, each with its full name. *)
+let state_machines (tu : Ast.translation_unit) =
+  List.filter_map
+    (fun (path, ann) ->
+      match (Ast.unannotate ann).Ast.data with
+      | Ast.Def_state_machine (sm : Ast.def_state_machine) ->
+          Some (String.concat "." (path @ [ sm.name.data ]), sm)
+      | _ -> None)
+    (Ast.in_modules tu.tu_members)
+
+(* The definitions [defs] among [all], each once, by its full name: a unit of
+   the file. *)
+let units_of defs all =
+  Gen_ml_names.first_of ~key:fst
+    (List.filter (fun (_, d) -> List.memq d defs) all)
+
 let v tu job =
   let sms, defs, selected =
     match job with
     | Library { sms; topologies } -> (sms, topologies, [])
     | Unikernel { topologies; names; _ } -> ([], topologies, names)
   in
-  match (sm_units tu sms, Gen_ml_topology.v tu defs) with
-  | Ok sms, Ok t ->
+  let sms = units_of sms (state_machines tu)
+  and topologies = units_of defs (Topology.topologies tu) in
+  let parts =
+    Gen_ml_names.name_parts (List.map fst sms @ List.map fst topologies)
+  in
+  let module_ full = Gen_ml_names.module_ (parts full) in
+  let clashes =
+    Gen_ml_names.clashes ~scope:[] "module"
+      (List.map
+         (fun (full, (d : Ast.def_state_machine)) ->
+           (Fmt.str "state machine '%s'" full, d.name, module_ full))
+         sms
+      @ List.map
+          (fun (full, (d : Ast.def_topology)) ->
+            (Fmt.str "topology '%s'" full, d.name, module_ full))
+          topologies)
+  in
+  let sms = List.map (fun (full, d) -> (d, module_ full)) sms
+  and defs = List.map (fun (full, d) -> (d, module_ full)) topologies in
+  match (clashes, sm_units tu sms, Gen_ml_topology.v tu defs) with
+  | [], Ok sms, Ok t ->
       let wrap = List.length sms + List.length defs > 1 in
       let entry =
         match job with
@@ -133,9 +165,9 @@ let v tu job =
           entry;
           selected;
         }
-  | sms, topologies ->
+  | clashes, sms, topologies ->
       let errors = function Ok _ -> [] | Error ds -> ds in
-      Error (errors sms @ errors topologies)
+      Error (clashes @ errors sms @ errors topologies)
 
 (* {1:printers Printers} *)
 

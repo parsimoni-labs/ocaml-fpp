@@ -61,6 +61,10 @@ val name_parts : string list -> string -> string list
     as a list of parts: [[n]] for its own name [n], or the parts of [q] when
     another of [qs] has an own name that is spelt the same in OCaml. *)
 
+val first_of : key:('a -> 'b) -> 'a list -> 'a list
+(** [first_of ~key xs] is [xs] without each element whose [key] is that of one
+    before it. *)
+
 type spelling = string * Ast.ident Ast.node * string
 (** The type for OCaml spellings: what is spelt, where it is defined, and its
     spelling. *)
