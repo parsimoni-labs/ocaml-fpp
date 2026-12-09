@@ -21,7 +21,8 @@ val ocaml_type_of_fpp_type :
     [int] for an integer type of at most 32 bits, as MirageOS takes them,
     [int64] for a 64-bit one, [float], [bool] and [string]. Qualified names
     found in [type_env] (default [[]]) map to the associated OCaml type; other
-    qualified names map to a module path ending in the snake-case type name. *)
+    qualified names map to a module path ending in the type name as
+    {!sanitize_ident} spells it. *)
 
 val cmdliner_conv : Ast.type_name -> string
 (** [cmdliner_conv tn] is the name of the [Cmdliner.Arg] converter of the values

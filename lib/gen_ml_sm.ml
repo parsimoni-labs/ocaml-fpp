@@ -221,7 +221,7 @@ let pp_actions_sig ppf actions =
           | None -> ""
           | Some tn -> " -> " ^ ocaml_type_of_fpp_type tn.data
         in
-        pf ppf "@,  val %s : ctx%s -> unit" (snake_of_camel a.name.data) extra)
+        pf ppf "@,  val %s : ctx%s -> unit" (sanitize_ident a.name.data) extra)
       actions;
     pf ppf "@,end")
 
@@ -236,7 +236,7 @@ let pp_guards_sig ppf guards =
           | None -> ""
           | Some tn -> " -> " ^ ocaml_type_of_fpp_type tn.data
         in
-        pf ppf "@,  val %s : ctx%s -> bool" (snake_of_camel g.name.data) extra)
+        pf ppf "@,  val %s : ctx%s -> bool" (sanitize_ident g.name.data) extra)
       guards;
     pf ppf "@,end")
 
@@ -309,7 +309,7 @@ let value what = function Some v -> v | None -> unchecked what
 let pp_actions ppf sm ~site ~sig_var ~indent acts =
   List.iter
     (fun (act : Ast.ident Ast.node) ->
-      let n = snake_of_camel act.data in
+      let n = sanitize_ident act.data in
       if is_typed sm.action_types act.data then
         let v = value "a typed action without a value" sig_var in
         pf ppf "@,%sA.%s %s %s;" indent n (ctx_var site) v
@@ -377,8 +377,8 @@ let pp_choice_fn ppf sm ~needs_rec ~first
   in
   let g = c.data.guard.data in
   if is_typed sm.guard_types g then
-    pf ppf "@,    if G.%s ctx v then (" (snake_of_camel g)
-  else pf ppf "@,    if G.%s ctx then (" (snake_of_camel g);
+    pf ppf "@,    if G.%s ctx v then (" (sanitize_ident g)
+  else pf ppf "@,    if G.%s ctx then (" (sanitize_ident g);
   body c.data.if_;
   pf ppf "@,    else (";
   body c.data.else_
@@ -402,9 +402,9 @@ let pp_guarded ppf sm ~sig_var ~source guarded unguarded =
       if is_typed sm.guard_types g.data then
         let v = value "a typed guard without a value" sig_var in
         pf ppf "@,        %s G.%s t.ctx %s then begin" kw
-          (snake_of_camel g.data) v
+          (sanitize_ident g.data) v
       else
-        pf ppf "@,        %s G.%s t.ctx then begin" kw (snake_of_camel g.data);
+        pf ppf "@,        %s G.%s t.ctx then begin" kw (sanitize_ident g.data);
       pp_transition ppf sm ~sig_var ~source t;
       pf ppf "@,        end")
     guarded;
