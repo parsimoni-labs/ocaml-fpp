@@ -704,6 +704,9 @@ let rec promote shape v =
 
 let eval_visiting = Hashtbl.create 16
 
+let enum_rep (e : Ast.def_enum) =
+  Option.fold ~none:(Ast.Int I32) ~some:(fun (t : _ Ast.node) -> t.data) e.type_
+
 (* Spec: in the body of an enum, the name of one of its constants refers to
    it. *)
 let in_enum (e : Ast.def_enum) (x : Ast.expr Ast.node) =
@@ -917,9 +920,7 @@ and type_def_size env = function
   | Array_def a ->
       Option.bind (size_value env a.size) (fun n ->
           Option.map (( * ) n) (serialized_size env a.elt_type.data))
-  | Enum_def e ->
-      serialized_size env
-        (Option.fold ~none:(Ast.Int I32) ~some:(fun t -> t.Ast.data) e.type_)
+  | Enum_def e -> serialized_size env (enum_rep e)
   | Struct_def s ->
       List.fold_left
         (fun acc ann ->
@@ -952,34 +953,41 @@ and eval_qual_or_dot ~scope tu_env inner field =
   match named with
   | Some (env, { def = Constant_def c; _ }) -> eval_constant ~scope env c
   | Some (env, { def = Enum_constant_def (e, c); _ }) -> (
-      match enum_constant ~scope env e c with
+      let value =
+        Seq.find_map
+          (fun ((d : Ast.def_enum_constant), v) ->
+            if d.name.data = c.name.data then Some v else None)
+          (enum_values ~scope env e)
+      in
+      match Option.join value with
       | Some value -> (Enum { name = e.name.data; at = e.name.loc; value }, [])
       | None -> (Unknown, []))
   | Some _ | None ->
       let v, diags = eval_typed ~scope tu_env inner in
       eval_dot_access ~scope v field diags
 
-(* The value of the constant [c] of [e], in [env]: its own, or the one before
-   it plus one. *)
-and enum_constant ~scope env (e : Ast.def_enum) (c : Ast.def_enum_constant) =
-  let rec go prev = function
-    | [] -> None
-    | ann :: rest -> (
-        let d : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
-        let v =
-          match d.value with
-          | Some _ when Hashtbl.mem eval_visiting d.name.loc -> None
-          | Some x ->
-              Hashtbl.replace eval_visiting d.name.loc ();
-              let v = eval_typed ~scope env (in_enum e x) in
-              Hashtbl.remove eval_visiting d.name.loc;
-              int_of_value (fst v)
-          | None -> Option.map succ prev
-        in
-        if d.name.data = c.name.data then v
-        else match v with None -> None | v -> go v rest)
+(* The values of the constants of [e], in [env], in their order, each
+   computed when it is needed: its own, or the one before it plus one. *)
+and enum_values ~scope env (e : Ast.def_enum) =
+  let value (d : Ast.def_enum_constant) prev =
+    match d.value with
+    | Some _ when Hashtbl.mem eval_visiting d.name.loc -> None
+    | Some x ->
+        Hashtbl.replace eval_visiting d.name.loc ();
+        let v = eval_typed ~scope env (in_enum e x) in
+        Hashtbl.remove eval_visiting d.name.loc;
+        int_of_value (fst v)
+    | None -> Option.map succ prev
   in
-  go (Some (-1)) e.constants
+  let rec from prev constants () =
+    match constants with
+    | [] -> Seq.Nil
+    | ann :: rest ->
+        let d = (Ast.unannotate ann).Ast.data in
+        let v = value d prev in
+        Seq.Cons ((d, v), from v rest)
+  in
+  from (Some (-1)) e.constants
 
 let eval_expr ~scope tu_env e =
   let v, diags = eval_typed ~scope tu_env e in

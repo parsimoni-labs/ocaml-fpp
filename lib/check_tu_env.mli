@@ -297,6 +297,21 @@ val eval_typed :
   eval_result * Check_env.diagnostic list
 (** [eval_typed] is {!eval_expr} with the enum constants in the value kept. *)
 
+val enum_rep : Ast.def_enum -> Ast.type_name
+(** [enum_rep e] is the representation type of [e]: [I32] when it gives none, as
+    the FPP specification says. *)
+
+val enum_values :
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.def_enum ->
+  (Ast.def_enum_constant * int option) Seq.t
+(** [enum_values ~scope env e] is each constant of [e], defined in [env], in its
+    order, with its value: the value of its expression, or the value of the
+    constant before it plus one, from [0]. A value is [None] when it is not
+    known, and so is the implied value after it. Each value is computed when the
+    sequence reaches it. *)
+
 val check_expr :
   scope:Check_env.scope ->
   tu_env ->
