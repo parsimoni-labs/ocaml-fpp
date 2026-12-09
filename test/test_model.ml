@@ -270,6 +270,29 @@ let test_instances () =
   Alcotest.(check (option int)) "passive queue" None p2.queue_size;
   Alcotest.(check bool) "unknown" true (Model.instance m "M.nope" = None)
 
+(* As fpp-check, a value where an integer is expected stands for its integer
+   part. *)
+let test_float_sizes () =
+  let m =
+    model
+      {|
+constant N = 2.5
+constant Q = 10.5
+port P
+active component C {
+  async input port i: [N] P
+}
+instance c: C base id 0x100 queue size Q
+topology T { instance c }
+|}
+      "T"
+  in
+  let c = instance m "c" in
+  Alcotest.(check (option int)) "queue size" (Some 10) c.queue_size;
+  Alcotest.(check (list int))
+    "port size" [ 2 ]
+    (List.map (fun (p : Model.port) -> p.size) c.ports)
+
 (* {1 Ports} *)
 
 let ports_src =
@@ -501,7 +524,8 @@ let test_types () =
   Alcotest.(check bool)
     "a port of Svc is not in M" true
     (Model.port_def m "M.P" = None);
-  Alcotest.(check (option int)) "float" None (Model.constant m "M.F");
+  Alcotest.(check (option int))
+    "the integer part of a float" (Some 1) (Model.constant m "M.F");
   Alcotest.(check (option int)) "unknown" None (Model.constant m "M.NOPE");
   Alcotest.(check bool) "no typedef" true (Model.typedef m "M.Nope" = None);
   Alcotest.(check string)
@@ -529,7 +553,7 @@ topology T { }
   check "P" (Some 5);
   check "H" (Some 5);
   check "D" (Some 10);
-  check "X" None
+  check "X" (Some 0)
 
 (* A type name is that of the innermost scope around its use that defines it:
    a state machine, a component, then each module out to the top. *)
@@ -774,6 +798,7 @@ let suite =
       Alcotest.test_case "dictionary_ids" `Quick test_dictionary_ids;
       Alcotest.test_case "opcode_sequence" `Quick test_opcode_sequence;
       Alcotest.test_case "instances" `Quick test_instances;
+      Alcotest.test_case "float_sizes" `Quick test_float_sizes;
       Alcotest.test_case "ports" `Quick test_ports;
       Alcotest.test_case "matched_numbering" `Quick test_matched_numbering;
       Alcotest.test_case "import" `Quick test_import;

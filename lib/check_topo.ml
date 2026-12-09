@@ -104,15 +104,13 @@ let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)
   comp_diags @ check_base_id ~scope tu_env i @ phase_diags @ phase_nonneg
 
 (* The largest identifier of the component of [i], relative to its base. *)
-let instance_max_id ~scope tu_env (i : Ast.def_component_instance) =
+let instance_max_id tu_env (i : Ast.def_component_instance) =
   match find tu_env (fun env -> env.components) i.component.data with
   | None -> None
   | Some (cenv, comp) ->
-      let env = enter_module cenv comp.name.data in
-      let eval e =
-        match eval_expr ~scope env e with Int n, _ -> Some n | _ -> None
-      in
-      Check_comp.max_id eval comp.members
+      Check_comp.max_id
+        (eval_int (enter_module cenv comp.name.data))
+        comp.members
 
 (* [id_range_conflicts ~scope prev (i, bi, max_i)] is an error for each
    instance of [prev] whose ID range contains the base ID [bi] of [i] or, when
@@ -159,11 +157,8 @@ let check_instance_id_conflicts ~scope tu_env members =
       (fun ann ->
         match (Ast.unannotate ann).Ast.data with
         | Ast.Def_component_instance i ->
-            let base_id =
-              let v, _ = eval_expr ~scope tu_env i.base_id in
-              match v with Int n -> Some n | _ -> None
-            in
-            Some (i, base_id, instance_max_id ~scope tu_env i)
+            let base_id = eval_int tu_env i.base_id in
+            Some (i, base_id, instance_max_id tu_env i)
         | _ -> None)
       members
   in
@@ -468,16 +463,6 @@ let check_port_index ~scope tu_env (idx : Ast.expr Ast.node) ~inst ~port_name
   in
   diags @ neg @ bounds
 
-let port_size tu_env (comp : Ast.def_component) port_name =
-  match component_port comp port_name with
-  | Some g -> (
-      match g.size with
-      | Some sz -> (
-          let v, _ = eval_expr ~scope:[] tu_env sz in
-          match v with Int n -> Some n | _ -> None)
-      | None -> Some 1)
-  | None -> None
-
 let check_duplicate_outputs ~scope tu_env connections =
   let seen = Hashtbl.create 16 in
   List.concat_map
@@ -538,7 +523,9 @@ let check_output_counts ~scope tu_env connections =
     (fun (inst, port) count acc ->
       match resolve_instance_comp tu_env inst with
       | Some comp -> (
-          match (port_size tu_env comp port, port_spec_loc comp port) with
+          match
+            (Topology.port_size tu_env comp port, port_spec_loc comp port)
+          with
           | Some sz, Some loc when count > sz ->
               errorf ~scope loc
                 "too many connections on output port %s.%s (%d connections, \
@@ -582,12 +569,13 @@ let check_direct_connections ~scope tu_env members =
                 let to_inst = Ast.string_of_qual_ident to_pid.component.data in
                 let from_size =
                   match resolve_instance_comp tu_env from_inst with
-                  | Some comp -> port_size tu_env comp from_pid.port.data
+                  | Some comp ->
+                      Topology.port_size tu_env comp from_pid.port.data
                   | None -> None
                 in
                 let to_size =
                   match resolve_instance_comp tu_env to_inst with
-                  | Some comp -> port_size tu_env comp to_pid.port.data
+                  | Some comp -> Topology.port_size tu_env comp to_pid.port.data
                   | None -> None
                 in
                 let idx_diags =
@@ -1037,14 +1025,7 @@ type signature =
 
 let signature tu_env : Ast.spec_port_instance -> signature = function
   | General g ->
-      let size =
-        match g.size with
-        | None -> Some 1
-        | Some e -> (
-            match eval_expr ~scope:[] tu_env e with
-            | Int n, _ -> Some n
-            | _ -> None)
-      in
+      let size = port_size tu_env g in
       let port_type (q : Ast.qual_ident Ast.node) =
         Ast.string_of_qual_ident q.data
       in

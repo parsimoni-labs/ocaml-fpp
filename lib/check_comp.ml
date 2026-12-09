@@ -636,9 +636,7 @@ let string_of_sequence = function
   | Records -> "record ID"
 
 let check_all_duplicate_ids ~scope tu_env members =
-  let eval e =
-    match eval_expr ~scope tu_env e with Int n, _ -> Some n | _ -> None
-  in
+  let eval = eval_int tu_env in
   let seen = Hashtbl.create 16 in
   List.filter_map
     (fun (seq, loc, id) ->
@@ -829,14 +827,7 @@ let check_port_matching ~scope tu_env (comp : Ast.def_component) =
       match (Ast.unannotate ann).Ast.data with
       | Ast.Spec_port_instance (General g) ->
           Hashtbl.replace port_names g.name.data g.name.loc;
-          let size =
-            match g.size with
-            | Some e -> (
-                let v, _ = eval_expr ~scope tu_env e in
-                match v with Int n -> Some n | _ -> None)
-            | None -> None
-          in
-          Hashtbl.replace port_sizes g.name.data size
+          Hashtbl.replace port_sizes g.name.data (port_size tu_env g)
       | _ -> ())
     comp.members;
   List.concat_map

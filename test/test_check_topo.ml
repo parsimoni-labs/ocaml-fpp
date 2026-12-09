@@ -906,6 +906,51 @@ topology T {
     (cycles "instance a\n  instance b\n  instance c");
   Alcotest.(check (list string)) "undeclared" [] (cycles "instance a")
 
+(* As fpp-check, a value where an integer is expected stands for its integer
+   part: a port size of 2.5 is 2, a queue size of 10.5 is 10. *)
+let float_sizes =
+  {|constant N = 2.5
+constant Q = 10.5
+port P
+active component C {
+  async input port i: P
+  output port o: [N] P
+}
+instance a: C base id 0x100 queue size Q
+instance b: C base id 0x200 queue size Q
+instance c: C base id 0x300 queue size Q
+instance d: C base id 0x400 queue size Q
+topology T {
+  instance a
+  instance b
+  instance c
+  instance d
+  connections X {
+    a.o -> b.i
+    a.o -> c.i
+    a.o -> d.i
+  }
+}
+|}
+
+let test_float_sizes () =
+  Alcotest.(check (list string))
+    "errors"
+    [
+      "6:3: too many connections on output port a.o (3 connections, port size \
+       2)";
+    ]
+    (List.map
+       (fun (d : Fpp.Check.diagnostic) ->
+         Fmt.str "%d:%d: %s" d.loc.line d.loc.col d.msg)
+       (errors float_sizes));
+  Alcotest.(check (list (option int)))
+    "queue sizes"
+    [ Some 10; Some 10; Some 10; Some 10 ]
+    (List.map
+       (fun (q : Fpp.queue) -> q.queue_size)
+       (List.assoc "T" (Fpp.queues (parse float_sizes))))
+
 (* An unmatched connection goes from or to a matched port, at either end. *)
 let test_unmatched_either_end () =
   let src connections =
@@ -1001,5 +1046,6 @@ let suite =
       Alcotest.test_case "template_instance_args" `Quick
         test_template_instance_args;
       Alcotest.test_case "sync_cycles" `Quick test_sync_cycles;
+      Alcotest.test_case "float_sizes" `Quick test_float_sizes;
       Alcotest.test_case "unmatched_either_end" `Quick test_unmatched_either_end;
     ] )

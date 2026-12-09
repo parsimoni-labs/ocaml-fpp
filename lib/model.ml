@@ -140,12 +140,6 @@ let lookup root field full =
   let ids = List.map (Ast.node Ast.dummy_loc) (String.split_on_char '.' full) in
   find root field (Ast.qual_ident_of_list ids)
 
-let eval_int env (e : Ast.expr Ast.node) =
-  match eval_expr ~scope:[] env e with
-  | Int n, [] -> Some n
-  | Float f, [] when Float.is_integer f -> Some (int_of_float f)
-  | _ -> None
-
 let int_exn ~what env (e : Ast.expr Ast.node) =
   match eval_int env e with
   | Some n -> n
