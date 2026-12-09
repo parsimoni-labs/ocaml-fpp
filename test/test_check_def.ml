@@ -181,10 +181,11 @@ let test_array_format_escapes () =
     {| array A = [3] U32 format "{.3d}" |}
 
 let test_array_default_count_mismatch () =
-  expect_error ~substr:"default has" {| array A = [3] U32 default [ 1, 2 ] |}
+  expect_error ~substr:"cannot convert [2] Integer to array A"
+    {| array A = [3] U32 default [ 1, 2 ] |}
 
 let test_array_string_default () =
-  expect_error ~substr:"must be an array expression, got string"
+  expect_error ~substr:"cannot convert string to array A"
     {| array A = [3] U32 default "hello" |}
 
 (* {1 Dictionary definitions} *)
@@ -365,7 +366,7 @@ let test_struct_format_default () =
   |}
 
 let test_struct_unknown_default_member () =
-  expect_error ~substr:"unknown member"
+  expect_error ~substr:"cannot convert { z: Integer } to struct S"
     {|
     struct S { x: U32 } default { z = 5 }
   |}
@@ -573,6 +574,10 @@ let test_default_conversions () =
     [
       "struct S { x: U32, y: F32 } default { x = 1 }";
       "array A = [3] U32 default 0";
+      "constant FW_FIXED_LENGTH_STRING_SIZE = 40\n\
+       type FwSizeStoreType = U16\n\
+       type T = string\n\
+       array A = [2] T default \"x\"";
       "struct S { x: U32 } default 0";
       "struct S { x: [2] U32 } default { x = 1 }";
       "struct T { a: U8 }\narray A = [2] T default [ { a = 1 }, { a = 2 } ]";

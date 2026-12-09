@@ -193,10 +193,22 @@ let test_displayable_members () =
   |}
 
 let test_param_default () =
-  expect_error ~substr:"cannot convert [2] Integer to U32x3"
+  (* fpp-check names an array, an enum or a struct by its kind and its name,
+     another type by its name. *)
+  expect_error ~substr:"cannot convert [2] Integer to array U32x3"
     {|
-    array U32x3 = [3] U32
-    passive component C { param P: U32x3 default [ 0, 1 ] }
+    module M { array U32x3 = [3] U32 }
+    passive component C { param P: M.U32x3 default [ 0, 1 ] }
+  |};
+  expect_error ~substr:"cannot convert bool to struct S"
+    {|
+    struct S { x: U32 }
+    passive component C { param P: S default true }
+  |};
+  expect_error ~substr:"cannot convert bool to T"
+    {|
+    module M { type T = U32 }
+    passive component C { param P: M.T default true }
   |};
   expect_error ~substr:"cannot convert string to U32"
     {| passive component C { param P: U32 default "a" } |};

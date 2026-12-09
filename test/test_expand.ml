@@ -15,7 +15,7 @@ let with_probe src ~size n =
 let expect_value src ~size n =
   expect_no_errors (with_probe src ~size n);
   expect_error
-    ~substr:(Fmt.str "declared size is %d" n)
+    ~substr:(Fmt.str "cannot convert [%d] Integer to array Probe" (n + 1))
     (with_probe src ~size (n + 1))
 
 let test_constant_param () =
@@ -220,7 +220,18 @@ let test_argument_conversion () =
     |}
   in
   expect_value src ~size:"y" 2;
-  expect_value src ~size:"e" 7
+  expect_value src ~size:"e" 7;
+  (* fpp-check names the type of the parameter as it names a type. *)
+  let argument type_ =
+    Fmt.str
+      "module N { type T = U32 }\n\
+       module template T(constant c: %s) { }\n\
+       expand T(constant true)"
+      type_
+  in
+  let invalid = "invalid argument for template parameter 'c': cannot convert" in
+  expect_error ~substr:(invalid ^ " bool to T") (argument "N.T");
+  expect_error ~substr:(invalid ^ " bool to U32") (argument "U32")
 
 (* A constant that the member list of an expansion defines is not replaced by
    its value in an argument: its value uses the parameters of its expansion. *)
