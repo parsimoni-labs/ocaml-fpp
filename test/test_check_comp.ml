@@ -489,9 +489,111 @@ let test_import_interface_ok () =
     passive component C { import J }
   |}
 
+(* {1 Duplicates} *)
+
+(* A repeat is an error at each later one, which names the first with the word
+   of fpp-check. A component holds its own ports and those of its imports in
+   their order, and imports an interface twice when its ports allow it; an
+   interface imports one once. *)
+let test_duplicates () =
+  Alcotest.(check (list string))
+    "errors"
+    [
+      "2:16: duplicate parameter 'a' (previous parameter at <string>:2:8)";
+      "8:3: duplicate port instance 'j' (previous instance at <string>:7:3)";
+      "9:3: duplicate port instance 'j' (previous instance at <string>:7:3)";
+      "11:3: duplicate interface import 'I' (previous occurrence at \
+       <string>:10:3)";
+      "12:3: duplicate interface import 'I' (previous occurrence at \
+       <string>:10:3)";
+      "16:27: duplicate parameter 'b' (previous parameter at <string>:16:19)";
+      "22:3: duplicate time get port (previous instance at <string>:21:3)";
+      "23:3: duplicate time get port (previous instance at <string>:21:3)";
+      "25:3: duplicate command opcode 0x1 (previous occurrence at \
+       <string>:24:3)";
+      "26:3: duplicate command opcode 0x1 (previous occurrence at \
+       <string>:24:3)";
+      "27:33: duplicate red limit (previous occurrence at <string>:27:26)";
+      "27:40: duplicate red limit (previous occurrence at <string>:27:26)";
+      "29:3: duplicate port instance 'i', imported from 'I' (previous instance \
+       at <string>:28:3)";
+      "30:3: duplicate port instance 'i', imported from 'I' (previous instance \
+       at <string>:28:3)";
+    ]
+    (error_lines
+       {|module Fw { port Cmd; port CmdReg; port CmdResponse; port Time; port Tlm }
+port P(a: U32, a: U32)
+port Q
+interface I { sync input port i: Q }
+interface E { }
+interface J {
+  sync input port j: Q
+  sync input port j: Q
+  sync input port j: Q
+  import I
+  import I
+  import I
+}
+active component C {
+  async input port p: Q
+  internal port r(b: U32, b: U32)
+  command recv port cmdIn
+  command reg port cmdReg
+  command resp port cmdResp
+  telemetry port tlm
+  time get port t1
+  time get port t2
+  time get port t3
+  sync command A opcode 1
+  sync command B opcode 1
+  sync command D opcode 1
+  telemetry T: U32 low { red 1, red 2, red 3 }
+  import I
+  import I
+  import I
+  import E
+  import E
+}
+|})
+
+(* As fpp-check, a port is a duplicate where it comes second, whether it is
+   imported or not. *)
+let test_imported_duplicates () =
+  let src members =
+    Fmt.str
+      {|port Q
+interface I { sync input port i: Q }
+interface J {
+  %s
+}
+passive component C {
+  %s
+}
+|}
+      members members
+  in
+  Alcotest.(check (list string))
+    "own, then imported"
+    [
+      "5:3: duplicate port instance 'i', imported from 'I' (previous instance \
+       at <string>:4:3)";
+      "9:3: duplicate port instance 'i', imported from 'I' (previous instance \
+       at <string>:8:3)";
+    ]
+    (error_lines (src "sync input port i: Q\n  import I"));
+  Alcotest.(check (list string))
+    "imported, then own"
+    [
+      "5:3: duplicate port instance 'i' (previous instance at <string>:4:3)";
+      "9:3: duplicate port instance 'i' (previous instance at <string>:8:3)";
+    ]
+    (error_lines (src "import I\n  sync input port i: Q"))
+
 let suite =
   ( "check_comp",
     [
+      Alcotest.test_case "duplicates" `Quick test_duplicates;
+      Alcotest.test_case "imported_duplicates" `Quick test_imported_duplicates;
       Alcotest.test_case "passive_component" `Quick test_passive_component;
       Alcotest.test_case "passive_with_sync_port" `Quick
         test_passive_with_sync_port;

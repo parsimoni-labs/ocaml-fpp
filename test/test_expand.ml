@@ -332,9 +332,24 @@ let test_interface_param () =
     [ (2, 31, "undefined interface 'P'") ]
     "port P\nmodule template T(instance i: P) { }"
 
+(* A repeated parameter is an error at each later argument, which names the
+   first. *)
+let test_duplicate_params () =
+  Alcotest.(check (list string))
+    "errors"
+    [
+      "2:31: redefinition of symbol 'k' (previous definition at <string>:2:19)";
+      "2:43: redefinition of symbol 'k' (previous definition at <string>:2:19)";
+    ]
+    (error_lines
+       {|module template T(constant k: U32, constant k: U32, constant k: U32) { }
+expand T(constant 1, constant 2, constant 3)
+|})
+
 let suite =
   ( "expand",
     [
+      Alcotest.test_case "duplicate parameters" `Quick test_duplicate_params;
       Alcotest.test_case "constant parameter" `Quick test_constant_param;
       Alcotest.test_case "use before expand" `Quick test_use_before_expand;
       Alcotest.test_case "definition point" `Quick test_definition_point;

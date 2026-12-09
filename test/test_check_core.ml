@@ -941,9 +941,38 @@ let test_state_machine_definitions () =
     [ "undefined constant 'undefined_k'"; "undefined type 'Missing'" ]
     errors
 
+(* A repeat is an error at each later one, which names the first with the word
+   of fpp-check. *)
+let test_duplicates () =
+  Alcotest.(check (list string))
+    "errors"
+    [
+      "3:3: redefinition of symbol 'a' (previous definition at <string>:2:3)";
+      "4:3: redefinition of symbol 'a' (previous definition at <string>:2:3)";
+      "9:8: duplicate transition on signal 's' in state 'S' (previous use at \
+       <string>:8:8)";
+      "10:8: duplicate transition on signal 's' in state 'S' (previous use at \
+       <string>:8:8)";
+    ]
+    (error_lines
+       {|state machine M {
+  action a
+  action a
+  action a
+  signal s
+  initial enter S
+  state S {
+    on s enter S
+    on s enter S
+    on s enter S
+  }
+}
+|})
+
 let suite =
   ( "check_core",
     [
+      Alcotest.test_case "duplicates" `Quick test_duplicates;
       Alcotest.test_case "dup_action" `Quick test_dup_action;
       Alcotest.test_case "dup_guard" `Quick test_dup_guard;
       Alcotest.test_case "dup_signal" `Quick test_dup_signal;

@@ -46,6 +46,10 @@ val with_severity :
 val errors : string -> Fpp.Check.diagnostic list
 (** [errors s] is the errors among [diags s]. *)
 
+val error_lines : string -> string list
+(** [error_lines s] is each of [errors s] as [line:col: msg], in the order of
+    their locations. *)
+
 val warnings : string -> Fpp.Check.diagnostic list
 (** [warnings s] is the warnings among [diags s]. *)
 
