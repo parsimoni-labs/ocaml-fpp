@@ -1145,3 +1145,33 @@ let operands = function
       in
       ignore (default_module_member (mapper None) member);
       List.rev !found
+
+type use = Name_use of qual_ident node | Type_use of type_name node
+
+(* The uses of [x], which [visit] maps with a mapper, in source order: a name
+   that an expression spells, whose qualifiers are not uses of their own, and
+   each type name, before the uses of its size. *)
+let uses visit x =
+  let found = ref [] in
+  let add u = found := u :: !found in
+  let m =
+    {
+      default_mapper with
+      expr =
+        (fun m e ->
+          match qual_ident_of_expr e with
+          | Some qi ->
+              add (Name_use (node e.loc qi));
+              e
+          | None -> default_mapper.expr m e);
+      type_name =
+        (fun m t ->
+          add (Type_use t);
+          default_mapper.type_name m t);
+    }
+  in
+  ignore (visit m x);
+  List.rev !found
+
+let expr_uses e = uses (fun m -> m.expr m) e
+let type_uses t = uses (fun m -> m.type_name m) t

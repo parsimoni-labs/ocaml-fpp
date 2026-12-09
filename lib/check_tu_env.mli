@@ -216,14 +216,6 @@ val check_symbol_as :
 (** [check_symbol_as kind ~scope env qi] checks that [qi] resolves to a symbol
     of kind [kind]; a component instance can also be a topology. *)
 
-val check_type_name :
-  scope:Check_env.scope ->
-  tu_env ->
-  Ast.type_name Ast.node ->
-  Check_env.diagnostic list
-(** [check_type_name ~scope env tn] checks that the type name [tn] refers to a
-    valid type in the environment. *)
-
 val check_names :
   scope:Check_env.scope ->
   tu_env ->
@@ -237,8 +229,9 @@ val check_type_names :
   tu_env ->
   Ast.type_name Ast.node ->
   Check_env.diagnostic list
-(** [check_type_names ~scope env tn] is {!check_type_name} of [tn], then
-    {!check_names} of its size, if it is a string type with a size. *)
+(** [check_type_names ~scope env tn] checks that [tn] names a type, if it is a
+    qualified name, then {!check_names} of its size, if it is a string type with
+    a size. *)
 
 (** {1:eval Expression evaluation} *)
 

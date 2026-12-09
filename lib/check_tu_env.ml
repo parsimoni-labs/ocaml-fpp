@@ -443,10 +443,21 @@ let check_symbol_as want ~scope tu_env (qi : Ast.qual_ident Ast.node) =
           id.data;
       ]
 
-let check_type_name ~scope tu_env (tn : Ast.type_name Ast.node) =
-  match tn.data with
-  | Ast.Qual qi -> check_symbol_as Type ~scope tu_env qi
-  | _ -> []
+(* A name whose qualifier is a constant selects a member of its value, which
+   its evaluation checks. *)
+let check_use ~scope env : Ast.use -> _ = function
+  | Name_use qi -> (
+      match resolve `Value env qi.data with
+      | Not_qualifier s when kind s = Constant -> []
+      | _ -> check_symbol_as Constant ~scope env qi)
+  | Type_use { data = Qual qi; _ } -> check_symbol_as Type ~scope env qi
+  | Type_use _ -> []
+
+let check_names ~scope env e =
+  List.concat_map (check_use ~scope env) (Ast.expr_uses e)
+
+let check_type_names ~scope env tn =
+  List.concat_map (check_use ~scope env) (Ast.type_uses tn)
 
 let enum_has_constant (e : Ast.def_enum) name =
   List.exists
@@ -454,32 +465,6 @@ let enum_has_constant (e : Ast.def_enum) name =
       let c : Ast.def_enum_constant = (Ast.unannotate ann).Ast.data in
       c.name.data = name)
     e.constants
-
-(* A name whose qualifier is a constant selects a member of its value, which
-   its evaluation checks. *)
-let rec check_names ~scope env (e : Ast.expr Ast.node) =
-  let names = check_names ~scope env in
-  match (Ast.qual_ident_of_expr e, e.data) with
-  | Some qi, _ -> (
-      match resolve `Value env qi with
-      | Not_qualifier s when kind s = Constant -> []
-      | _ -> check_symbol_as Constant ~scope env (Ast.node e.loc qi))
-  | None, Ast.Sizeof tn -> check_type_names ~scope env tn
-  | None, (Ast.Paren inner | Ast.Unop (_, inner) | Ast.Dot (inner, _)) ->
-      names inner
-  | None, (Ast.Binop (l, _, r) | Ast.Subscript (l, r)) -> names l @ names r
-  | None, Ast.Array es -> List.concat_map names es
-  | None, Ast.Struct ms ->
-      List.concat_map
-        (fun (m : Ast.struct_member Ast.node) -> names m.data.value)
-        ms
-  | None, (Ast.Literal _ | Ast.Ident _ | Ast.Absolute_ident _) -> []
-
-and check_type_names ~scope env (tn : Ast.type_name Ast.node) =
-  check_type_name ~scope env tn @ check_size_names ~scope env tn
-
-and check_size_names ~scope env (tn : Ast.type_name Ast.node) =
-  match tn.data with Ast.String (Some e) -> check_names ~scope env e | _ -> []
 
 (* The type that [qi] names in [env], with the scopes around it. *)
 let type_definition env qi =

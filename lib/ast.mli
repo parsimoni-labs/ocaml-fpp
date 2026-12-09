@@ -775,3 +775,21 @@ val operands : module_member -> operand list
     template expansion have none, a template has those of its parameters, and
     the parameter overrides of the instances of a topology, which are OCaml
     values, are none. *)
+
+(** {1:uses Uses} *)
+
+(** The type for the uses of names that expressions and type names hold. *)
+type use =
+  | Name_use of qual_ident node
+      (** An expression that spells a name: an identifier, or a chain of member
+          selections on one. *)
+  | Type_use of type_name node  (** A type name. *)
+
+val expr_uses : expr node -> use list
+(** [expr_uses e] is the uses of [e], in source order: the names that it spells,
+    whose qualifiers are not uses of their own, and the type names of its
+    [sizeof] expressions, each followed by the uses of its size. *)
+
+val type_uses : type_name node -> use list
+(** [type_uses t] is [t] followed by the uses of its size, if it is a string
+    type with a size. *)
