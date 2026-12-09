@@ -45,34 +45,6 @@ let import_sig_path (d : Topology.instance_def) =
       | _ -> None)
     d.comp.members
 
-(* The FPP float literal [s] as an OCaml float literal: the shortest decimal
-   that reads back as the same float, with a [.] when it has no exponent. A
-   binary64 float needs at most 17 significant digits. *)
-let ocaml_float s =
-  let x = float_of_string s in
-  let rec shortest digits =
-    let t = Fmt.str "%.*g" digits x in
-    if digits >= 17 || float_of_string t = x then t else shortest (digits + 1)
-  in
-  if not (Float.is_finite x) then "infinity"
-  else
-    let t = shortest 1 in
-    if String.exists (fun c -> c = '.' || c = 'e') t then t else t ^ "."
-
-(* The OCaml literal of [v], a value of the type [tn], if it
-   has one in the converter of [tn]. *)
-let default_literal (tn : Ast.type_name) (v : Check_tu_env.eval_result) =
-  let signed negative s = if negative then "(" ^ s ^ ")" else s in
-  let float f = signed (f < 0.) (Fmt.kstr ocaml_float "%.17g" f) in
-  match (tn, v) with
-  | Int (I64 | U64), Int n -> Some (signed (n < 0) (Fmt.str "%dL" n))
-  | Int _, Int n -> Some (signed (n < 0) (string_of_int n))
-  | Float _, Int n -> Some (float (Float.of_int n))
-  | Float _, Float f -> Some (float f)
-  | Bool, Bool b -> Some (string_of_bool b)
-  | (String _ | Qual _), String s -> Fmt.kstr Option.some "%S" s
-  | _ -> None
-
 (* The OCaml code of the override [instance i(p = e)] of a parameter [p] of
    the type [tn]. {!Topology} gives [e] as the literal of its value when it has
    one, so that [e] has the same value in any scope [env], and leaves a name
@@ -85,7 +57,7 @@ let override_code env (tn : Ast.type_name) (e : Ast.expr Ast.node) =
   | Ident id -> id.data
   | _ -> (
       let v, _ = Check_tu_env.eval_expr ~scope:[] env e in
-      match default_literal tn v with
+      match literal tn v with
       | Some code -> code
       | None ->
           Fmt.invalid_arg "%a: OCaml cannot write the value %a in the type %a"
@@ -182,15 +154,6 @@ let init_spec_overrides (d : Topology.instance_def) =
       | None -> ())
     d.inst.init;
   tbl
-
-(* Map an FPP type to its Cmdliner converter name. *)
-let cmdliner_conv_of_fpp_type (tn : Ast.type_name) =
-  match tn with
-  | Bool -> "bool"
-  | Int (I8 | I16 | I32 | U8 | U16 | U32) -> "int"
-  | Int (I64 | U64) -> "int64"
-  | Float (F32 | F64) -> "float"
-  | String _ | Qual _ -> "string"
 
 (* The labelled arguments that Runtime instances give [inst_name]: the port of
    each connection from a Runtime instance to [inst_name], with whether it is
@@ -866,10 +829,8 @@ let pp_one_cmdliner_term ppf ~env ~names ~inst (p : Ast.spec_param) =
   pf ppf "@,let %s =" binding;
   pf ppf "@,  let doc = Cmdliner.Arg.info ~doc:%S [%S] in" param_name
     (param_flag parts);
-  let conv = cmdliner_conv_of_fpp_type p.type_.data in
-  match
-    (p.type_.data, default, Option.bind default (default_literal p.type_.data))
-  with
+  let conv = cmdliner_conv p.type_.data in
+  match (p.type_.data, default, Option.bind default (literal p.type_.data)) with
   | Bool, (None | Some (Bool false)), _ ->
       pf ppf "@,  Mirage_runtime.register_arg Cmdliner.Arg.(value & flag doc)"
   | _, _, Some literal ->

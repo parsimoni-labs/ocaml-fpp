@@ -11,14 +11,28 @@ let snake_of_camel s =
 
 let constructor_name s = String.capitalize_ascii s
 
+(* The OCaml types of FPP types: a scalar, which is also the name of its
+   Cmdliner converter, or the type that a named FPP type stands for. *)
+type ocaml_type = Bool | Int | Int64 | Float | String | Named
+
+let ocaml_type : Ast.type_name -> ocaml_type = function
+  | Bool -> Bool
+  | Int (I8 | I16 | I32 | U8 | U16 | U32) -> Int
+  | Int (I64 | U64) -> Int64
+  | Float (F32 | F64) -> Float
+  | String _ -> String
+  | Qual _ -> Named
+
+(* A named type is read from the command line as a string. *)
+let scalar_name = function
+  | Bool -> "bool"
+  | Int -> "int"
+  | Int64 -> "int64"
+  | Float -> "float"
+  | String | Named -> "string"
+
 let ocaml_type_of_fpp_type ?(type_env = []) (tn : Ast.type_name) =
   match tn with
-  | Bool -> "bool"
-  | Int (I8 | I16 | U8 | U16) -> "int"
-  | Int (I32 | U32) -> "int32"
-  | Int (I64 | U64) -> "int64"
-  | Float (F32 | F64) -> "float"
-  | String _ -> "string"
   | Qual qi -> (
       let name = Ast.string_of_qual_ident qi.data in
       match List.assoc_opt name type_env with
@@ -31,6 +45,35 @@ let ocaml_type_of_fpp_type ?(type_env = []) (tn : Ast.type_name) =
           | last :: prefix ->
               let modules = List.rev_map constructor_name prefix in
               String.concat "." (modules @ [ snake_of_camel last ])))
+  | _ -> scalar_name (ocaml_type tn)
+
+let cmdliner_conv tn = scalar_name (ocaml_type tn)
+
+(* The FPP float literal [s] as an OCaml float literal: the shortest decimal
+   that reads back as the same float, with a [.] when it has no exponent. A
+   binary64 float needs at most 17 significant digits. *)
+let ocaml_float s =
+  let x = float_of_string s in
+  let rec shortest digits =
+    let t = Fmt.str "%.*g" digits x in
+    if digits >= 17 || float_of_string t = x then t else shortest (digits + 1)
+  in
+  if not (Float.is_finite x) then "infinity"
+  else
+    let t = shortest 1 in
+    if String.exists (fun c -> c = '.' || c = 'e') t then t else t ^ "."
+
+let literal tn (v : Check_tu_env.eval_result) =
+  let signed negative s = if negative then "(" ^ s ^ ")" else s in
+  let float f = signed (f < 0.) (Fmt.kstr ocaml_float "%.17g" f) in
+  match (ocaml_type tn, v) with
+  | Int64, Int n -> Some (signed (n < 0) (Fmt.str "%dL" n))
+  | Int, Int n -> Some (signed (n < 0) (string_of_int n))
+  | Float, Int n -> Some (float (Float.of_int n))
+  | Float, Float f -> Some (float f)
+  | Bool, Bool b -> Some (string_of_bool b)
+  | (String | Named), String s -> Fmt.kstr Option.some "%S" s
+  | _ -> None
 
 let ocaml_keywords =
   [
