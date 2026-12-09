@@ -444,10 +444,8 @@ let v (tu : Ast.translation_unit) name =
   | Some (env, { def = Topology_def topo; _ }) -> (
       let ctx = Topology.ctx root in
       let scope =
-        match List.rev (String.split_on_char '.' name) with
-        | t :: ms ->
-            List.rev_map (fun m -> (`Module, m)) ms @ [ (`Topology, t) ]
-        | [] -> []
+        let ms, t = Ast.split_name name in
+        List.map (fun m -> (`Module, m)) ms @ [ (`Topology, t) ]
       in
       let errors =
         Check_topo.check_topology ~scope ~unconnected:Off ~sync_cycle:Off ctx

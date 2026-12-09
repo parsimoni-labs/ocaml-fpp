@@ -98,9 +98,7 @@ type sm_names = {
 }
 
 let qualify_name scope name = if scope = "" then name else scope ^ "." ^ name
-
-let scope_of q =
-  match String.rindex_opt q '.' with Some i -> String.sub q 0 i | None -> ""
+let scope_of q = String.concat "." (fst (Ast.split_name q))
 
 (* The members of a state machine that a state can have too. *)
 let state_member : Ast.state_machine_member -> Ast.state_member option =

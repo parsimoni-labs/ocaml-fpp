@@ -27,11 +27,6 @@ let ctx root =
     comps = Hashtbl.create 64;
   }
 
-let split_name full =
-  match List.rev (String.split_on_char '.' full) with
-  | name :: path -> (List.rev path, name)
-  | [] -> ([], full)
-
 let qual_ident_of_name loc full : Ast.qual_ident =
   String.split_on_char '.' full
   |> List.map (Ast.node loc)
@@ -616,7 +611,7 @@ let pattern (kind : Ast.graph_pattern_kind) =
 (* The port that [need] names on the instance [inst] of [comp], or why there
    is none, as fpp-check words it. *)
 let needed_port inst comp need =
-  let inst = snd (split_name inst) in
+  let inst = snd (Ast.split_name inst) in
   let missing what = Fmt.error "instance %s has no %s port" inst what in
   match need with
   | Special_port kind -> (

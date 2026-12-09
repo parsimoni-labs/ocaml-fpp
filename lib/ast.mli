@@ -696,6 +696,10 @@ val int_literal : expr node -> int option
 (** [int_literal e] is the value of [e] if it is an integer literal that an
     [int] holds. *)
 
+val split_name : string -> string list * ident
+(** [split_name n] is the qualifiers and the last identifier of the qualified
+    name [n]: [split_name "A.B.c"] is [(["A"; "B"], "c")]. *)
+
 val qual_ident_of_list : ident node list -> qual_ident
 (** [qual_ident_of_list ids] is the qualified identifier whose identifiers are
     [ids], outermost first.
