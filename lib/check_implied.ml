@@ -41,24 +41,17 @@ let qual_ident loc use =
    those of its special port instances. The members of a template are used
    where it is expanded. *)
 
-let rec expr (e : Ast.expr Ast.node) =
-  match e.data with
-  | Ast.Sizeof t -> type_name t
-  | Ast.Literal _ | Ast.Ident _ | Ast.Absolute_ident _ -> []
-  | Ast.Paren e | Ast.Unop (_, e) | Ast.Dot (e, _) -> expr e
-  | Ast.Binop (a, _, b) | Ast.Subscript (a, b) -> expr a @ expr b
-  | Ast.Array es -> List.concat_map expr es
-  | Ast.Struct ms ->
-      List.concat_map
-        (fun (m : Ast.struct_member Ast.node) -> expr m.data.value)
-        ms
+let implied uses =
+  List.concat_map
+    (function
+      | Ast.Type_use t -> List.map (fun u -> (t.loc, u)) (of_type_name t.data)
+      | Ast.Name_use _ -> [])
+    uses
 
-and type_name (t : Ast.type_name Ast.node) =
-  List.map (fun u -> (t.loc, u)) (of_type_name t.data)
-  @ match t.data with Ast.String (Some e) -> expr e | _ -> []
+let type_name t = implied (Ast.type_uses t)
 
 let operand : Ast.operand -> _ = function
-  | Expr e | Enum_expr (_, e) -> expr e
+  | Expr e | Enum_expr (_, e) -> implied (Ast.expr_uses e)
   | Type_name t -> type_name t
 
 (* [each] with the location of each member. *)

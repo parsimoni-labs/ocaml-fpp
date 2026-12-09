@@ -293,15 +293,6 @@ and convert full path (t : type_name node) (e : expr node) =
       replicate full p a (convert full p a.elt_type e)
   | _ -> e
 
-(* The name that [e] is, if it is one. *)
-let rec name_of (e : expr node) =
-  match e.data with
-  | Ident id -> Some (Unqualified id)
-  | Absolute_ident id -> Some (Absolute id)
-  | Dot (q, id) ->
-      Option.map (fun q' -> Qualified (node q.loc q', id)) (name_of q)
-  | _ -> None
-
 (* [e], at [path], with each name of a constant replaced by the value of the
    constant, so that it converts as a literal does. The constants of an
    expansion, copied from its template or in the member list [listed] holds
@@ -316,7 +307,9 @@ let rec value full ~listed ~seen path (e : expr node) =
       in
       { e with data = Struct (List.map member ms) }
   | _ -> (
-      match Option.bind (name_of e) (resolve_qi full path `Value) with
+      match
+        Option.bind (qual_ident_of_expr e) (resolve_qi full path `Value)
+      with
       | Some (p, { def = Constant_def c; loc; _ })
         when Option.is_none loc.expanded_at
              && (not (Hashtbl.mem listed loc))

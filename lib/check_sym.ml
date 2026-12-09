@@ -25,32 +25,17 @@ let check_symbol_kinds ~scope tu_env (n : Ast.module_member Ast.node) =
 
 (* The uses of [tn] and [e], implied ones included: the name group of each
    one and its name. *)
-let rec type_uses (tn : Ast.type_name Ast.node) =
-  List.map
-    (fun (u : Check_implied.use) -> (u.kind, Check_implied.qual_ident tn.loc u))
-    (Check_implied.of_type_name tn.data)
-  @
-  match tn.data with
-  | Ast.Qual qi -> [ (Type, qi.data) ]
-  | Ast.String (Some e) -> expr_uses e
-  | _ -> []
+let use : Ast.use -> _ = function
+  | Name_use qi -> [ (Constant, qi.data) ]
+  | Type_use tn -> (
+      List.map
+        (fun (u : Check_implied.use) ->
+          (u.kind, Check_implied.qual_ident tn.loc u))
+        (Check_implied.of_type_name tn.data)
+      @ match tn.data with Ast.Qual qi -> [ (Type, qi.data) ] | _ -> [])
 
-and expr_uses (e : Ast.expr Ast.node) =
-  match e.data with
-  | Ast.Ident _ | Ast.Absolute_ident _ | Ast.Dot _ -> (
-      match Ast.qual_ident_of_expr e with
-      | Some qi -> [ (Constant, qi) ]
-      | None -> (
-          match e.data with Ast.Dot (inner, _) -> expr_uses inner | _ -> []))
-  | Ast.Literal _ -> []
-  | Ast.Paren inner | Ast.Unop (_, inner) -> expr_uses inner
-  | Ast.Sizeof tn -> type_uses tn
-  | Ast.Binop (l, _, r) | Ast.Subscript (l, r) -> expr_uses l @ expr_uses r
-  | Ast.Array es -> List.concat_map expr_uses es
-  | Ast.Struct ms ->
-      List.concat_map
-        (fun (m : Ast.struct_member Ast.node) -> expr_uses m.data.value)
-        ms
+let type_uses tn = List.concat_map use (Ast.type_uses tn)
+let expr_uses e = List.concat_map use (Ast.expr_uses e)
 
 (* The definition that [qi] names in [env], in the name group of [want], by
    its full name. *)
