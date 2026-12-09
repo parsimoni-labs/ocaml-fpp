@@ -728,19 +728,45 @@ type t = {
 
 (* {1:builder Builder} *)
 
-(* The group bindings of the instances [non_rt] with the construction
-   connections [construction], in order, with [plan] the plan of each
-   instance: each chains with the previous one when it takes its values. *)
-let groups ~plan non_rt construction =
+(* A connection group: its name, its instances, in order, those of it and
+   of the groups before it that later groups take, and whether it returns the
+   value of its last instance, or else those. *)
+type layout = {
+  group : string;
+  insts : inst list;
+  exports : inst list;
+  returns_last : bool;
+}
+
+(* The connection groups of the instances [non_rt] with the construction
+   connections [construction], in order. *)
+let layout non_rt construction =
   let partitioned = partition_instances_by_group non_rt construction in
-  let exports = cross_group_exports partitioned in
-  let group (import, groups) (name, (insts : inst list)) exports =
+  List.map2
+    (fun (group, (insts : inst list)) exports ->
+      let last = List.nth insts (List.length insts - 1) in
+      let returns_last =
+        match exports with
+        | [] -> true
+        | [ (e : inst) ] -> e.full = last.full
+        | _ -> false
+      in
+      { group; insts; exports; returns_last })
+    partitioned
+    (cross_group_exports partitioned)
+
+(* The instances whose values the group [l] returns. *)
+let returned (l : layout) =
+  if l.returns_last then [ List.nth l.insts (List.length l.insts - 1) ]
+  else l.exports
+
+(* The group bindings of the groups [layout], with [plan] the plan of each
+   instance: each chains with the previous one when it takes its values. *)
+let groups ~plan layout =
+  let group (import, groups) { group = name; insts; exports; returns_last } =
     let last = List.nth insts (List.length insts - 1) in
     let result =
-      match exports with
-      | [] -> Last (plan last)
-      | [ (e : inst) ] when e.full = last.full -> Last (plan last)
-      | es -> Tuple (List.map plan es)
+      if returns_last then Last (plan last) else Tuple (List.map plan exports)
     in
     let body =
       match (import, insts) with
@@ -773,7 +799,7 @@ let groups ~plan non_rt construction =
     in
     (import, { name; body; result } :: groups)
   in
-  List.rev (snd (List.fold_left2 group (None, []) partitioned exports))
+  List.rev (snd (List.fold_left group (None, []) layout))
 
 (* The module that implements [i] and the name of the component of [i] in
    it: the module of the full name of the component, or the module of [i]
@@ -798,7 +824,10 @@ let definition instances (i : inst) =
       let home, name = implementation i in
       Apply (home ^ "." ^ name, List.map (fun (t : inst) -> t.module_) ts)
 
-let signature (i : inst) definition =
+(* The signature of the module of [i], defined by [definition], whose value
+   a group binding returns when [returned]: its type is abstract when the
+   interface reads it, in a value or in an operation. *)
+let signature (i : inst) ~returned definition =
   match (definition, i.import) with
   | Given, _ -> Undeclared
   | _, Some (Own _) -> Named
@@ -807,7 +836,7 @@ let signature (i : inst) definition =
   | _, None ->
       Sig
         {
-          abstract_t = value_of i = T && i.operations <> [];
+          abstract_t = value_of i = T && (returned || i.operations <> []);
           vals = i.operations;
         }
 
@@ -916,7 +945,7 @@ let unknown_overrides (i : inst) =
       else Some (err id.loc "instance '%s' has no parameter %s" i.full id.data))
     i.overrides
 
-let plan ~type_env ~names instances (i : inst) =
+let plan ~type_env ~names ~returned instances (i : inst) =
   let args, errors = call_args ~type_env ~names instances i in
   let errors = unknown_overrides i @ errors in
   let definition = definition instances i in
@@ -925,7 +954,7 @@ let plan ~type_env ~names instances (i : inst) =
       module_ = i.module_;
       var = i.var;
       definition;
-      signature = signature i definition;
+      signature = signature i ~returned definition;
       constructor = i.constructor;
       sync = i.sync;
       value = value_of i;
@@ -1078,11 +1107,19 @@ let hidden_modules plans =
    [names] of the values that the generated code binds, and the overrides that
    OCaml cannot write. *)
 let topology ~type_env ~names ((t : Topology.t), non_rt, construction) =
+  let layout = layout non_rt construction in
+  let returned = List.concat_map returned layout in
   let plans =
-    List.map (fun (i : inst) -> (i.full, plan ~type_env ~names non_rt i)) non_rt
+    List.map
+      (fun (i : inst) ->
+        let returned =
+          List.exists (fun (r : inst) -> r.full = i.full) returned
+        in
+        (i.full, plan ~type_env ~names ~returned non_rt i))
+      non_rt
   in
   let plan (i : inst) = fst (List.assoc i.full plans) in
-  let groups = groups ~plan non_rt construction in
+  let groups = groups ~plan layout in
   ( {
       name = t.topo.name.data;
       module_ = module_ [ t.topo.name.data ];
