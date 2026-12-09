@@ -95,3 +95,7 @@ val v : Ast.def_state_machine -> (t option, Check.diagnostic list) result
     before it, or as a type that the generated module defines. [sm] must have no
     errors in {!Check.run}; the errors that it would report and that keep the
     code from being written are reported too. *)
+
+val pp : t Fmt.t
+(** [pp] formats the structure of a plan, for tests and debugging.
+    {!Gen_ml.pp_ml} formats the code that it plans. *)

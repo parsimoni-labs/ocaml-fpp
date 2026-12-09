@@ -548,3 +548,118 @@ let v (def : Ast.def_state_machine) =
       | [], Ok m -> Ok (Some m)
       | errors, Ok _ -> Error errors
       | errors, Error more -> Error (errors @ more))
+
+(* {1:fmt Formatting} *)
+
+let pp_rhs ppf = function
+  | Variant constructors ->
+      Fmt.pf ppf "@[<2>Variant@ %a@]" Fmt.Dump.(list string) constructors
+  | Record fields ->
+      Fmt.pf ppf "@[<2>Record@ %a@]" Fmt.Dump.(list (pair string string)) fields
+  | Abbrev typ -> Fmt.pf ppf "@[<2>Abbrev@ %a@]" Fmt.Dump.string typ
+
+let pp_type_def ppf { name; rhs } =
+  Fmt.Dump.(
+    record
+      [
+        field "name" (Fun.const name) string; field "rhs" (Fun.const rhs) pp_rhs;
+      ])
+    ppf ()
+
+let pp_call ppf { fn; arg } =
+  Fmt.Dump.(
+    record
+      [
+        field "fn" (Fun.const fn) string;
+        field "arg" (Fun.const arg) (option string);
+      ])
+    ppf ()
+
+let pp_goto ppf = function
+  | Stay -> Fmt.string ppf "Stay"
+  | State constructor ->
+      Fmt.pf ppf "@[<2>State@ %a@]" Fmt.Dump.string constructor
+  | Choice call -> Fmt.pf ppf "@[<2>Choice@ %a@]" pp_call call
+
+let pp_effect ppf { run; goto } =
+  Fmt.Dump.(
+    record
+      [
+        field "run" (Fun.const run) (list pp_call);
+        field "goto" (Fun.const goto) pp_goto;
+      ])
+    ppf ()
+
+let pp_choice ppf ({ fn; param; guard; if_; else_ } : choice) =
+  Fmt.Dump.(
+    record
+      [
+        field "fn" (Fun.const fn) string;
+        field "param" (Fun.const param) (option string);
+        field "guard" (Fun.const guard) pp_call;
+        field "if_" (Fun.const if_) pp_effect;
+        field "else_" (Fun.const else_) pp_effect;
+      ])
+    ppf ()
+
+let pp_case ppf { signal = constructor; var; guard; effect_ } =
+  Fmt.Dump.(
+    record
+      [
+        field "signal" (Fun.const constructor) string;
+        field "var" (Fun.const var) (option string);
+        field "guard" (Fun.const guard) (option pp_call);
+        field "effect_" (Fun.const effect_) pp_effect;
+      ])
+    ppf ()
+
+let pp_leaf_step ppf { state; cases; others } =
+  Fmt.Dump.(
+    record
+      [
+        field "state" (Fun.const state) string;
+        field "cases" (Fun.const cases) (list pp_case);
+        field "others" (Fun.const others) Fmt.bool;
+      ])
+    ppf ()
+
+let pp_step ppf { leaves; catch_all } =
+  Fmt.Dump.(
+    record
+      [
+        field "leaves" (Fun.const leaves) (list pp_leaf_step);
+        field "catch_all" (Fun.const catch_all) Fmt.bool;
+      ])
+    ppf ()
+
+let pp ppf
+    {
+      name;
+      types;
+      states;
+      signals;
+      module_types;
+      params;
+      ctx;
+      choices;
+      rec_;
+      step;
+      create;
+    } =
+  Fmt.Dump.(
+    record
+      [
+        field "name" (Fun.const name) string;
+        field "types" (Fun.const types) (list pp_type_def);
+        field "states" (Fun.const states) (list (pair string string));
+        field "signals" (Fun.const signals) (list (pair string (option string)));
+        field "module_types" (Fun.const module_types)
+          (list (pair string (list (pair string string))));
+        field "params" (Fun.const params) (list (pair string string));
+        field "ctx" (Fun.const ctx) (option string);
+        field "choices" (Fun.const choices) (list pp_choice);
+        field "rec_" (Fun.const rec_) Fmt.bool;
+        field "step" (Fun.const step) (option pp_step);
+        field "create" (Fun.const create) pp_effect;
+      ])
+    ppf ()
