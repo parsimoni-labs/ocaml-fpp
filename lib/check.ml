@@ -232,10 +232,6 @@ let state_machine_in ~tu_env ~scope ~loc config (sm : Ast.def_state_machine) =
       in
       core @ coverage @ live @ unused @ shadow @ dead
 
-let state_machine config (sm : Ast.def_state_machine Ast.node) =
-  state_machine_in ~tu_env:Check_tu_env.empty_tu_env ~scope:Check_env.empty_env
-    ~loc:sm.loc config sm.data
-
 (** The type defined by a module or component member, if any, and the type it
     aliases. *)
 let type_def : Ast.module_member -> _ = function
@@ -325,6 +321,19 @@ let model tu =
   let tu = { Ast.tu_members = Check_tu_env.merge_modules tu.tu_members } in
   (tu, expansions, arguments, Check_tu_env.build_tu_env tu.Ast.tu_members)
 
+(* The diagnostics of the state machines of [tu] that [keep] selects, each in
+   its enclosing scopes. *)
+let state_machines ~keep config tu_env (tu : Ast.translation_unit) =
+  collect_state_machines tu_env Check_env.empty_env tu.tu_members
+  |> List.concat_map (fun (tu_env, scope, loc, (sm : Ast.def_state_machine)) ->
+      if keep sm then state_machine_in ~tu_env ~scope ~loc config sm else [])
+
+let state_machine config tu name =
+  let tu, _, _, tu_env = model tu in
+  state_machines
+    ~keep:(fun (sm : Ast.def_state_machine) -> sm.name.data = name)
+    config tu_env tu
+
 let unconnected tu =
   let tu, _, _, tu_env = model tu in
   Check_topo.unconnected tu_env tu.tu_members
@@ -345,11 +354,5 @@ let run config (tu : Ast.translation_unit) =
     Check_tu.run ~unconnected:config.unconnected ~sync_cycle:config.sync_cycle
       tu_env tu.Ast.tu_members
   in
-  let sms = collect_state_machines tu_env Check_env.empty_env tu.tu_members in
-  let sm_diags =
-    List.concat_map
-      (fun (tu_env, scope, loc, sm) ->
-        state_machine_in ~tu_env ~scope ~loc config sm)
-      sms
-  in
+  let sm_diags = state_machines ~keep:(fun _ -> true) config tu_env tu in
   expansions @ argument_errors tu_env arguments @ implied @ tu_diags @ sm_diags
