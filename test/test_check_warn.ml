@@ -405,6 +405,28 @@ let parse_spec_or_fail s =
   | Ok ds -> ds
   | Error msg -> Alcotest.failf "parse_spec failed: %s" msg
 
+(* Each analysis is named by its full name and by its abbreviation alone. *)
+let test_parse_spec_each_name () =
+  List.iter
+    (fun a ->
+      List.iter
+        (fun name ->
+          match Fpp.Check.parse_spec name with
+          | Ok [ Fpp.Check.Enable b ] when b = a -> ()
+          | _ ->
+              Alcotest.failf "%s names %s" name (Fpp.Check.string_of_analysis a))
+        [ Fpp.Check.string_of_analysis a; Fpp.Check.abbreviation a ])
+    Fpp.Check.all_analyses
+
+(* [pp_spec] formats directives that [parse_spec] reads back. *)
+let test_pp_spec () =
+  let spec = "-all,+cov,-sync_cycle,all" in
+  let ds = parse_spec_or_fail spec in
+  let printed = Fmt.str "%a" Fpp.Check.pp_spec ds in
+  Alcotest.(check string) "printed" "-all,+coverage,-sync_cycle,+all" printed;
+  if parse_spec_or_fail printed <> ds then
+    Alcotest.failf "%s does not read back as %s" printed spec
+
 (* The diagnostics on [s] with the specs [warning_spec] and [error_spec]. *)
 let diags_with ~warning_spec ~error_spec s =
   diags_with_config
@@ -537,6 +559,8 @@ let suite =
       Alcotest.test_case "parse_spec_bare_names" `Quick
         test_parse_spec_bare_names;
       Alcotest.test_case "parse_spec_unknown" `Quick test_parse_spec_unknown;
+      Alcotest.test_case "parse_spec_each_name" `Quick test_parse_spec_each_name;
+      Alcotest.test_case "pp_spec" `Quick test_pp_spec;
       Alcotest.test_case "config_disable_coverage" `Quick
         test_config_disable_coverage;
       Alcotest.test_case "error_promotion" `Quick test_error_promotion;
