@@ -881,8 +881,31 @@ let call_args ~type_env ~names instances (i : inst) =
 
 (* The plan of [i], among [instances], and the overrides that OCaml cannot
    write. *)
+(* The overrides of [i] that name no parameter of its component and no formal
+   of its constructor port. *)
+let unknown_overrides (i : inst) =
+  let known =
+    List.map
+      (fun ((p : Ast.spec_param), _, _) -> p.name.data)
+      (component_params i.def.comp)
+    @ List.map (fun (f : formal) -> f.fpp_name) (snd i.formals)
+  in
+  List.filter_map
+    (fun ((id : Ast.ident Ast.node), _) ->
+      if List.mem id.data known then None
+      else
+        Some
+          {
+            Check.severity = `Error;
+            loc = id.loc;
+            scope = [];
+            msg = Fmt.str "instance '%s' has no parameter %s" i.full id.data;
+          })
+    i.overrides
+
 let plan ~type_env ~names instances (i : inst) =
   let args, errors = call_args ~type_env ~names instances i in
+  let errors = unknown_overrides i @ errors in
   let definition = definition instances i in
   ( {
       full = i.full;
@@ -1146,7 +1169,9 @@ let v tu defs =
   match
     undefined
     @ clashes_of ~names instances bound plans
-    @ List.concat_map snd topologies
+    @ first_of
+        ~key:(fun (d : Check.diagnostic) -> (d.loc, d.msg))
+        (List.concat_map snd topologies)
   with
   | _ :: _ as errors -> Error errors
   | [] ->
