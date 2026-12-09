@@ -175,8 +175,8 @@ let rec module_member : Ast.module_member -> _ = function
       []
 
 let check ~scope env (loc, use) =
-  match symbol ~want:[ use.kind ] env (qual_ident loc use) with
-  | Some s when s.kind = use.kind -> []
+  match symbol (use_group use.kind) env (qual_ident loc use) with
+  | Some s when kind s = use.kind -> []
   | _ ->
       [
         errorf ~scope loc "undefined %s '%s', which %s requires"

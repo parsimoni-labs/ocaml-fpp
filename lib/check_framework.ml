@@ -65,7 +65,7 @@ let rec underlying ~visited env (tn : Ast.type_name) =
   match tn with
   | Ast.Int k -> `Int k
   | Ast.Qual qi -> (
-      match find env (fun env -> env.types) qi.data with
+      match type_definition env qi.data with
       | Some (env, Alias_def t) when not (List.memq t visited) ->
           underlying ~visited:(t :: visited) env t.data
       | Some (_, Alias_def _) | None -> `Unknown

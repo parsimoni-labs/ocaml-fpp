@@ -247,8 +247,7 @@ type connection = Topology.connection = {
 
 let flatten tu =
   List.map
-    (fun (t : Topology.t) ->
-      (t.full_name, Topology.connections t.env t.members))
+    (fun (t : Topology.t) -> (t.full_name, Topology.connections t))
     (Topology.expand_all tu)
 
 type async_kind = Topology.async_kind =

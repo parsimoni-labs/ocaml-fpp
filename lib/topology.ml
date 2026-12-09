@@ -8,6 +8,7 @@ type t = {
   members : Ast.topology_member Ast.node Ast.annotated list;
   parts : t list;
   env : tu_env;
+  components : Ast.def_component SMap.t;
   errors : (Ast.loc * string) list;
 }
 
@@ -36,12 +37,11 @@ let qual_ident_of_name loc full : Ast.qual_ident =
   |> List.map (Ast.node loc)
   |> Ast.qual_ident_of_list
 
-let definition root field full =
-  find root field (qual_ident_of_name Ast.dummy_loc full)
+let definition g root full = named g root (String.split_on_char '.' full)
 
-let full_name env kind (qi : Ast.qual_ident Ast.node) =
-  match symbol ~want:[ kind ] env qi.data with
-  | Some s when s.kind = kind -> Some s.full_name
+let full_name env want (qi : Ast.qual_ident Ast.node) =
+  match symbol (use_group want) env qi.data with
+  | Some s when kind s = want -> Some (full_name s)
   | _ -> None
 
 let qualify env kind (qi : Ast.qual_ident Ast.node) =
@@ -72,10 +72,9 @@ let resolve_port env (p : Ast.spec_port_instance) : Ast.spec_port_instance =
 
 let interface_members env qi =
   let rec go visited env (qi : Ast.qual_ident Ast.node) =
-    match find env (fun env -> env.interfaces) qi.data with
-    | None -> []
-    | Some (_, i) when List.memq i visited -> []
-    | Some (env, i) ->
+    match find `Interface env qi.data with
+    | Some (_, { def = Interface_def i; _ }) when List.memq i visited -> []
+    | Some (env, { def = Interface_def i; _ }) ->
         List.concat_map
           (fun (pre, n, post) ->
             match n.Ast.data with
@@ -83,6 +82,7 @@ let interface_members env qi =
                 [ (pre, { n with Ast.data = resolve_port env p }, post) ]
             | Ast.Import qi -> go (i :: visited) env qi)
           i.Ast.members
+    | Some _ | None -> []
   in
   go [] env qi
 
@@ -113,18 +113,16 @@ type instance_def = {
 }
 
 let instance_def ctx full =
-  match definition ctx.root (fun env -> env.instances) full with
-  | None -> Stdlib.Error "no such instance"
-  | Some (inst_env, (inst : Ast.def_component_instance)) -> (
+  match definition `Instance ctx.root full with
+  | Some (inst_env, { def = Instance_def inst; _ }) -> (
       let qi = inst.component in
-      match find inst_env (fun env -> env.components) qi.data with
-      | None ->
-          Fmt.error "component %s not found" (Ast.string_of_qual_ident qi.data)
-      | Some (comp_env, comp) ->
-          let comp_name =
-            Ast.string_of_qual_ident (qualify inst_env Component qi).data
-          in
-          Ok { inst; inst_env; comp_name; comp; comp_env })
+      match find `Component inst_env qi.data with
+      | Some (comp_env, ({ def = Component_def comp; _ } as s)) ->
+          let comp_name = Check_tu_env.full_name s in
+          Ok { inst; inst_env; comp_name; comp; comp_env }
+      | Some _ | None ->
+          Fmt.error "component %s not found" (Ast.string_of_qual_ident qi.data))
+  | Some _ | None -> Stdlib.Error "no such instance"
 
 let instance ctx full =
   match Hashtbl.find_opt ctx.comps full with
@@ -192,7 +190,7 @@ let rec part_names t =
 let errorf error loc fmt = Fmt.kstr (error loc) fmt
 
 let interface_instance env (qi : Ast.qual_ident Ast.node) =
-  symbol ~want:[ Instance; Topology ] env qi.data
+  symbol `Instance env qi.data
 
 (** [port_of_topology ctx error ~inner loc name port] is the instance port that
     the port [port] of the topology [name] stands for, if its instance is in
@@ -240,12 +238,14 @@ let defined env error (qi : Ast.qual_ident Ast.node) =
 let resolve_port_id ctx env error ~inner (p : Ast.port_instance_id Ast.node) =
   let qi = p.data.component in
   match interface_instance env qi with
-  | Some { kind = Instance; full_name; _ } ->
+  | Some ({ def = Instance_def _; _ } as s) ->
+      let full_name = Check_tu_env.full_name s in
       let pid_component =
         { qi with data = qual_ident_of_name qi.loc full_name }
       in
       Some { p with data = { p.data with component = pid_component } }
-  | Some { kind = Topology; full_name; _ } ->
+  | Some ({ def = Topology_def _; _ } as s) ->
+      let full_name = Check_tu_env.full_name s in
       Option.map
         (fun (target : Ast.port_instance_id) ->
           let at_use (n : _ Ast.node) = { n with Ast.loc = qi.loc } in
@@ -315,7 +315,7 @@ let own_member env error ~port seen_ports
   | Ast.Top_import _ -> None
   | Ast.Comp_instance ci -> (
       match interface_instance env ci.instance with
-      | Some { kind = Instance; _ } ->
+      | Some { def = Instance_def _; _ } ->
           let ci_instance = qualify_instance ci.instance in
           some (Ast.Comp_instance { ci with instance = ci_instance })
       | _ -> None)
@@ -358,8 +358,10 @@ let unique_members env error members =
       let n = Ast.unannotate ann in
       match n.Ast.data with
       | Ast.Comp_instance { instance = qi; _ } | Ast.Top_import qi -> (
-          match interface_instance env qi with
-          | Some { kind = Instance | Topology; full_name; _ } -> (
+          match
+            Option.map Check_tu_env.full_name (interface_instance env qi)
+          with
+          | Some full_name -> (
               match Hashtbl.find_opt seen full_name with
               | Some (first : Ast.loc) ->
                   errorf error n.loc
@@ -373,26 +375,15 @@ let unique_members env error members =
       | _ -> true)
     members
 
-(** [instance_env ctx members own] is the root environment of [ctx] where each
-    instance of [members], or connected in [own], is found by its full name, and
-    its component by the same name. *)
-let instance_env ctx members own =
+(** [instance_components ctx members own] is the component of each instance of
+    [members], or connected in [own], by the full name of the instance. *)
+let instance_components ctx members own =
   List.fold_left
-    (fun env full ->
+    (fun components full ->
       match instance ctx full with
-      | None -> env
-      | Some (i, comp) ->
-          let inst_component =
-            Ast.node i.component.loc
-              (Ast.Unqualified (Ast.node i.component.loc full))
-          in
-          {
-            env with
-            instances =
-              SMap.add full { i with component = inst_component } env.instances;
-            components = SMap.add full comp env.components;
-          })
-    { ctx.root with instances = SMap.empty }
+      | None -> components
+      | Some (_, comp) -> SMap.add full comp components)
+    SMap.empty
     (instance_names members |> List.map fst |> List.append (connection_ends own))
 
 let rec expand ctx full env (topo : Ast.def_topology) =
@@ -417,22 +408,32 @@ and expand_members ctx full env topo =
   let members =
     dedup_instances (List.concat_map (fun p -> p.members) parts @ own)
   in
-  let env = instance_env ctx members own in
+  let components = instance_components ctx members own in
   let errors = List.rev !errors in
-  { topo; full_name = full; own; members; parts; env; errors }
+  {
+    topo;
+    full_name = full;
+    own;
+    members;
+    parts;
+    env = ctx.root;
+    components;
+    errors;
+  }
 
 (** [expand_parts ctx env members] is the expansions of the topologies that
     [members] contains directly. *)
 and expand_parts ctx env members =
   let part (qi : Ast.qual_ident Ast.node) =
     match interface_instance env qi with
-    | Some { kind = Topology; full_name; _ } ->
+    | Some ({ def = Topology_def t; _ } as s) ->
+        let full_name = Check_tu_env.full_name s in
         (* A cycle, which {!Check_sym} reports. *)
         if List.mem full_name ctx.expanding then None
         else
           Option.map
-            (fun (env, t) -> expand ctx full_name env t)
-            (definition ctx.root (fun env -> env.topologies) full_name)
+            (fun (env, _) -> expand ctx full_name env t)
+            (definition `Instance ctx.root full_name)
     | _ -> None
   in
   List.filter_map
@@ -472,9 +473,7 @@ let of_definition tu (topo : Ast.def_topology) =
 let instances t =
   List.filter_map
     (fun (name, _) ->
-      Option.map
-        (fun comp -> (name, comp))
-        (SMap.find_opt name t.env.components))
+      Option.map (fun comp -> (name, comp)) (SMap.find_opt name t.components))
     (instance_names t.members)
 
 type endpoint = { instance : string; port : string; index : int option }
@@ -692,9 +691,9 @@ let pattern_targets comp loc needs members targets =
    [targets], between the instances of [members], or the error that fpp-check
    reports on it. A source or a target that is not an instance takes no part:
    {!Check_topo} reports it. *)
-let pattern_items env members loc kind (source : Ast.qual_ident Ast.node)
-    targets =
-  let comp name = SMap.find_opt name env.components in
+let pattern_items t members loc kind (source : Ast.qual_ident Ast.node) targets
+    =
+  let comp name = SMap.find_opt name t.components in
   let at_source, at_target, links = pattern kind in
   let source_loc = source.loc
   and source = Ast.string_of_qual_ident source.data in
@@ -733,7 +732,7 @@ let pattern_items env members loc kind (source : Ast.qual_ident Ast.node)
 
 (* FPP spec 5.16.2, step 9: a pattern adds only the connections not already
    there. *)
-let items env members =
+let items t members =
   let direct = direct_items members in
   let same a b = a.from_ = b.from_ && a.to_ = b.to_ in
   List.fold_left
@@ -742,7 +741,7 @@ let items env members =
       match n.Ast.data with
       | Ast.Connection_graph (Pattern p) -> (
           match
-            pattern_items env members n.loc p.pattern_kind p.pattern_source
+            pattern_items t members n.loc p.pattern_kind p.pattern_source
               p.pattern_targets
           with
           | Ok made ->
@@ -768,9 +767,9 @@ let compare_items a b =
   | c -> c
 
 (* The size of the port [port] of the instance [inst], if it is known. *)
-let instance_port_size env (inst, port) =
-  Option.bind (SMap.find_opt inst env.components) (fun comp ->
-      port_size env comp port)
+let instance_port_size t (inst, port) =
+  Option.bind (SMap.find_opt inst t.components) (fun comp ->
+      port_size t.env comp port)
 
 (* The number of [i] at the end that is port [at], and how to set it. *)
 let at_end at i =
@@ -866,12 +865,12 @@ let copy_numbers error items p1 p2 pairs =
       | _ -> true)
     pairs
 
-(** [number_lowest env error items p1 p2 pairs] gives both ends of each pair of
+(** [number_lowest t error items p1 p2 pairs] gives both ends of each pair of
     [pairs], in the order of {!compare_items}, the lowest number free at [p1]
     and [p2]. *)
-let number_lowest env error items p1 p2 pairs =
+let number_lowest t error items p1 p2 pairs =
   let inst = fst p1 in
-  let sizes = List.filter_map (instance_port_size env) [ p1; p2 ] in
+  let sizes = List.filter_map (instance_port_size t) [ p1; p2 ] in
   List.iter
     (fun (c1, c2) ->
       match lowest ~sizes (used items p1 @ used items p2) with
@@ -886,33 +885,33 @@ let number_lowest env error items p1 p2 pairs =
             (snd p1) inst (snd p2))
     (List.stable_sort (fun (a, _) (b, _) -> compare_items a b) pairs)
 
-(** [number_matching env error items p1 p2] numbers the connections of [items]
-    at the ports [p1] and [p2] of [match p1 with p2]. *)
-let number_matching env error items p1 p2 =
+(** [number_matching t error items p1 p2] numbers the connections of [items] at
+    the ports [p1] and [p2] of [match p1 with p2]. *)
+let number_matching t error items p1 p2 =
   let at p = List.filter (fun i -> at_end p i <> None) items in
   let at1 = at p1 and at2 = at p2 in
   List.iter (check_duplicate_numbers error) [ (p1, at1); (p2, at2) ];
   let matched = List.filter (fun i -> not i.unmatched) in
   let pairs = match_pairs error (p1, matched at1) (p2, matched at2) in
-  number_lowest env error items p1 p2 (copy_numbers error items p1 p2 pairs)
+  number_lowest t error items p1 p2 (copy_numbers error items p1 p2 pairs)
 
-let matched_numbering env members items error =
+let matched_numbering t members items error =
   List.iter
     (fun (inst, _) ->
-      match SMap.find_opt inst env.components with
+      match SMap.find_opt inst t.components with
       | None -> ()
       | Some comp ->
           List.iter
             (fun ann ->
               match (Ast.unannotate ann).Ast.data with
               | Ast.Spec_port_matching m ->
-                  number_matching env error items (inst, m.port1.data)
+                  number_matching t error items (inst, m.port1.data)
                     (inst, m.port2.data)
               | _ -> ())
             comp.members)
     (instance_names members)
 
-let general_numbering env items =
+let general_numbering t items =
   List.iter
     (fun i ->
       (if i.num_from = None then
@@ -922,17 +921,18 @@ let general_numbering env items =
              (fun j -> if j.from_ = at then j.num_from else None)
              items
          in
-         let sizes = Option.to_list (instance_port_size env at) in
+         let sizes = Option.to_list (instance_port_size t at) in
          i.num_from <- lowest ~sizes used);
       if i.num_to = None then i.num_to <- Some 0)
     (List.stable_sort compare_items items)
 
-let numbered env members =
-  let items, pattern_errors = items env members in
+let numbered t =
+  let members = t.members in
+  let items, pattern_errors = items t members in
   let errors = ref pattern_errors in
   let error loc msg = errors := (loc, msg) :: !errors in
-  matched_numbering env members items error;
-  general_numbering env items;
+  matched_numbering t members items error;
+  general_numbering t items;
   let endpoint (instance, port) index = { instance; port; index } in
   let conns =
     List.map
@@ -947,8 +947,8 @@ let numbered env members =
   in
   (conns, List.rev !errors)
 
-let connections env members = fst (numbered env members)
-let connection_errors env members = snd (numbered env members)
+let connections t = fst (numbered t)
+let connection_errors t = snd (numbered t)
 
 let connected_instances t conns =
   let connected (name, _) =

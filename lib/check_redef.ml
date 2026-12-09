@@ -1,26 +1,22 @@
 open Check_env
 
-(* The name spaces of a definition. The same name can be defined once in each.
-*)
-let definition = function
-  | Ast.Def_abs_type t -> Some (t.name, [ `Type ])
-  | Ast.Def_alias_type t -> Some (t.name, [ `Type ])
-  | Ast.Def_array a -> Some (a.name, [ `Type ])
-  | Ast.Def_struct s -> Some (s.name, [ `Type ])
-  | Ast.Def_enum e -> Some (e.name, [ `Type; `Value ])
-  | Ast.Def_constant c -> Some (c.name, [ `Value ])
-  | Ast.Def_port p -> Some (p.name, [ `Port ])
-  | Ast.Def_component c -> Some (c.name, [ `Type; `Value ])
-  | Ast.Def_state_machine sm -> Some (sm.name, [ `Type; `Value ])
-  | Ast.Def_component_instance i -> Some (i.name, [ `Instance ])
-  | Ast.Def_topology t -> Some (t.name, [ `Instance ])
-  | Ast.Def_interface i -> Some (i.name, [ `Interface ])
-  | Ast.Def_module m ->
-      Some (m.name, [ `Type; `Value; `Port; `Interface; `Instance ])
-  | Ast.Def_system s -> Some (s.name, [ `System ])
-  | Ast.Def_module_template _ | Ast.Spec_loc _ | Ast.Spec_include _
-  | Ast.Spec_template_expand _ ->
-      None
+(* The name spaces of a scope: the name groups, and in a component those of
+   its specifiers. The same name can be defined once in each. *)
+type space =
+  [ Check_tu_env.group
+  | `Command
+  | `Event
+  | `Param
+  | `Telemetry
+  | `Container
+  | `Record
+  | `Port_instance
+  | `State_machine_instance ]
+
+let definition m : (Ast.ident Ast.node * space list) option =
+  Option.map
+    (fun (id, def) -> (id, (Check_tu_env.groups def :> space list)))
+    (Check_tu_env.definition m)
 
 (* As fpp-check words it: a name of a dictionary or a port instance of a
    component is a duplicate, and another name a redefinition. *)
@@ -34,8 +30,7 @@ let redefinition id = function
   | `Port_instance -> Fmt.str "duplicate port instance '%s'" id
   | `State_machine_instance ->
       Fmt.str "duplicate state machine instance name '%s'" id
-  | `Type | `Value | `Port | `Interface | `Instance | `System ->
-      Fmt.str "redefinition of symbol '%s'" id
+  | #Check_tu_env.group -> Fmt.str "redefinition of symbol '%s'" id
 
 (* Names that [definitions] puts twice in the same space, at the members that
    define them. *)
@@ -104,13 +99,10 @@ let check_struct_member_redefs ~scope (s : Ast.def_struct) =
   List.rev !diags
 
 let component_definition : Ast.component_member -> _ = function
-  | Ast.Def_abs_type t -> Some (t.name, [ `Type ])
-  | Ast.Def_alias_type t -> Some (t.name, [ `Type ])
-  | Ast.Def_array a -> Some (a.name, [ `Type ])
-  | Ast.Def_struct s -> Some (s.name, [ `Type ])
-  | Ast.Def_enum e -> Some (e.name, [ `Type; `Value ])
-  | Ast.Def_constant c -> Some (c.name, [ `Value ])
-  | Ast.Def_state_machine sm -> Some (sm.name, [ `Type; `Value ])
+  | ( Ast.Def_abs_type _ | Ast.Def_alias_type _ | Ast.Def_array _
+    | Ast.Def_struct _ | Ast.Def_enum _ | Ast.Def_constant _
+    | Ast.Def_state_machine _ ) as m ->
+      Option.bind (Check_tu_env.component_def m) definition
   | Ast.Spec_command c -> Some (c.name, [ `Command ])
   | Ast.Spec_event e -> Some (e.name, [ `Event ])
   | Ast.Spec_param p -> Some (p.name, [ `Param ])

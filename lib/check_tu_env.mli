@@ -6,10 +6,25 @@
 
     {1:kinds Symbol kinds} *)
 
+type group =
+  [ `Component
+  | `Instance
+  | `Interface
+  | `Port
+  | `State_machine
+  | `System
+  | `Template
+  | `Type
+  | `Value ]
+(** The type for the name groups of the FPP specification: a use looks its name
+    up in one of them, and a name is defined once in each. [`Instance] is the
+    group of component instances and topologies, [`Interface] that of port
+    interfaces. *)
+
 (** The type for kinds of symbols of a translation unit. *)
 type symbol_kind =
   | Type
-  | Constant
+  | Constant  (** A constant or the constant of an enum. *)
   | Port
   | Component
   | Instance
@@ -17,15 +32,18 @@ type symbol_kind =
   | State_machine
   | Module
   | Interface
+  | Template
+  | System
 
 val string_of_symbol_kind : symbol_kind -> string
 (** [string_of_symbol_kind k] is the human-readable name of [k]. *)
 
-(** {1:env Environment} *)
+val use_group : symbol_kind -> group
+(** [use_group k] is the name group that a use of a symbol of kind [k] looks its
+    name up in. Raises [Invalid_argument] on {!constructor-Module}: a module has
+    no use. *)
 
-type symbol = { kind : symbol_kind; loc : Ast.loc; full_name : string }
-(** The type for definitions. [full_name] is the name qualified by all its
-    modules. *)
+(** {1:env Environment} *)
 
 (** The type for the definitions of types. *)
 type type_def =
@@ -35,29 +53,54 @@ type type_def =
   | Enum_def of Ast.def_enum
   | Struct_def of Ast.def_struct
 
-type tu_env = {
-  symbols : symbol list Check_env.SMap.t;
-      (** The definitions of each name, innermost first. Definitions of
-          different kinds can share a name. *)
-  modules : tu_env Check_env.SMap.t;
-      (** The scopes of the modules, components and state machines, by name. *)
-  components : Ast.def_component Check_env.SMap.t;
-  port_defs : Ast.def_port Check_env.SMap.t;
-  interfaces : Ast.def_interface Check_env.SMap.t;
-  topologies : Ast.def_topology Check_env.SMap.t;
-  instances : Ast.def_component_instance Check_env.SMap.t;
-  state_machines : Ast.def_state_machine Check_env.SMap.t;
-  constants : Ast.def_constant Check_env.SMap.t;
-  types : type_def Check_env.SMap.t;  (** The definitions of the types. *)
-  enums : Ast.def_enum Check_env.SMap.t;
-  root : tu_env option;
-      (** The top level that absolute names start from, or [None] if this is the
-          top level. *)
+(** The type for definitions. *)
+type def =
+  | Type_def of type_def
+  | Constant_def of Ast.def_constant
+  | Enum_constant_def of Ast.def_enum * Ast.def_enum_constant
+  | Port_def of Ast.def_port
+  | Component_def of Ast.def_component
+  | Instance_def of Ast.def_component_instance
+  | Topology_def of Ast.def_topology
+  | State_machine_def of Ast.def_state_machine
+  | Module_def
+  | Interface_def of Ast.def_interface
+  | Template_def of Ast.def_module_template
+  | System_def of Ast.def_system
+
+type scope
+(** The type for the definitions of a scope. *)
+
+type symbol = {
+  name : string list;  (** The qualified name, outermost first. *)
+  loc : Ast.loc;  (** The location of the name in the definition. *)
+  def : def;
+  members : scope option;
+      (** The definitions of its body, if it has one: a module, a component, a
+          state machine or an enum. *)
 }
-(** The type for symbol environments of a translation unit. *)
+(** The type for symbols. *)
+
+val kind : symbol -> symbol_kind
+(** [kind s] is the kind of [s]. An enum is a type. *)
+
+val full_name : symbol -> string
+(** [full_name s] is the qualified name of [s], with dots. *)
+
+val groups : def -> group list
+(** [groups d] is the name groups that [d] is in, as fpp-check puts it: a module
+    is in all but [`System]. *)
+
+val definition : Ast.module_member -> (Ast.ident Ast.node * def) option
+(** [definition m] is the name and the definition that [m] defines, if it
+    defines one. *)
+
+type tu_env
+(** The type for the environments of a point of a translation unit: the scopes
+    around it. *)
 
 val build_tu_env : Ast.module_member Ast.node Ast.annotated list -> tu_env
-(** [build_tu_env members] is the environment of the definitions of [members],
+(** [build_tu_env members] is the environment at the top level of [members],
     once {!merge_modules} merges them. *)
 
 val type_def : Ast.module_member -> (Ast.ident Ast.node * type_def) option
@@ -85,8 +128,9 @@ val state_machine_def : Ast.state_machine_member -> Ast.module_member option
     module member, if [m] is one. *)
 
 val enter_module : tu_env -> string -> tu_env
-(** [enter_module env name] is the environment inside module [name] of [env], on
-    top of [env]. It is [env] if there is no such module. *)
+(** [enter_module env name] is the environment inside the body of the definition
+    [name] of the innermost scope of [env]. It is [env] if there is no such
+    body. *)
 
 val in_scopes :
   (scope:Check_env.scope -> tu_env -> Ast.module_member Ast.node -> 'a list) ->
@@ -112,17 +156,36 @@ val merge_modules :
 
 (** {1:resolve Symbol resolution} *)
 
-val find :
-  tu_env ->
-  (tu_env -> 'a Check_env.SMap.t) ->
-  Ast.qual_ident ->
-  (tu_env * 'a) option
-(** [find env field qi] is the definition of [qi] in the maps that [field]
-    selects, with the environment to resolve the names that it uses. *)
+(** The type for the resolution of a name. *)
+type resolution =
+  | Found of tu_env * symbol
+      (** The definition, with the environment around it, where the names that
+          it uses resolve. *)
+  | Undefined
+  | Not_qualifier of symbol
+      (** A qualifier names [symbol], which has no body. *)
 
-val symbol : ?want:symbol_kind list -> tu_env -> Ast.qual_ident -> symbol option
-(** [symbol ~want env qi] is the innermost definition of [qi] whose kind is in
-    [want], or else its innermost definition. *)
+val resolve : group -> tu_env -> Ast.qual_ident -> resolution
+(** [resolve g env qi] is what [qi] names in the name group [g] of [env], as the
+    FPP specification resolves it: an identifier names the innermost definition
+    of [g], an absolute name a definition of the top level, and in [q.x], [q]
+    names a definition of [g] whose body defines [x] in [g]. *)
+
+val named : group -> tu_env -> string list -> (tu_env * symbol) option
+(** [named g env name] is the definition in [g] whose qualified name is [name],
+    in the model of [env], with the environment around it. Unlike a use, the
+    name is not resolved: each module, component, state machine or enum of
+    [name] is the one of that name. *)
+
+val find : group -> tu_env -> Ast.qual_ident -> (tu_env * symbol) option
+(** [find g env qi] is the definition that {!resolve} finds, if any. *)
+
+val symbol : group -> tu_env -> Ast.qual_ident -> symbol option
+(** [symbol g env qi] is the symbol of [find g env qi]. *)
+
+val type_definition : tu_env -> Ast.qual_ident -> (tu_env * type_def) option
+(** [type_definition env qi] is the type definition of [find `Type env qi], if
+    it is one. *)
 
 val article : string -> string
 (** [article word] is the indefinite article of [word]: ["an"] before a vowel,
@@ -131,14 +194,6 @@ val article : string -> string
 val pp_type_name : Ast.type_name Fmt.t
 (** [pp_type_name] prints a type name in a diagnostic, as fpp-check does: a
     string type is [string], whatever its size. *)
-
-val resolve_symbol :
-  ?want:symbol_kind list ->
-  tu_env ->
-  Ast.qual_ident ->
-  (symbol_kind * Ast.loc) option
-(** [resolve_symbol ~want env qi] is the kind and location of
-    [symbol ~want env qi]. *)
 
 val check_symbol_as :
   symbol_kind ->

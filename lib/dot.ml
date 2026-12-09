@@ -295,7 +295,7 @@ let pp_topology tu ppf (topo : Ast.def_topology) =
   match Topology.of_definition tu topo with
   | None -> ()
   | Some t ->
-      let conns = Topology.connections t.env t.members in
+      let conns = Topology.connections t in
       let instances = Topology.connected_instances t conns in
       let in_part part = List.filter (fun (n, _) -> part_of t n = part) in
       edges := [];
