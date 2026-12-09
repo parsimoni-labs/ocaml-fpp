@@ -25,7 +25,7 @@ let target_of_string s =
     target_names
 
 let string_of_target t = List.hd (List.assoc t target_names)
-let module_name = Gen_ml_names.constructor_name
+let module_name name = Gen_ml_names.module_ [ name ]
 
 let os_module_of_target = function
   | Unix | MacOS -> "Unix_os"

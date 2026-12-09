@@ -1,3 +1,5 @@
+(* [s] in lowercase with an underscore before each uppercase letter except
+   the first. *)
 let snake_of_camel s =
   let buf = Buffer.create (String.length s + 4) in
   String.iteri
@@ -66,12 +68,17 @@ let ocaml_keywords =
     "with";
   ]
 
-let sanitize_ident name =
-  let s = snake_of_camel name in
+(* [s], an identifier in snake case, prefixed with [_] when it starts with a
+   digit and suffixed with [_] when it is an OCaml keyword. *)
+let sanitize s =
   let s = if s <> "" && s.[0] >= '0' && s.[0] <= '9' then "_" ^ s else s in
   if List.mem s ocaml_keywords then s ^ "_" else s
 
-let constructor_name s = String.capitalize_ascii s
+let snake parts = String.concat "_" (List.map snake_of_camel parts)
+let value parts = sanitize (snake parts)
+let unused v = "_" ^ v
+let module_ parts = String.capitalize_ascii (String.concat "_" parts)
+let flag parts = String.map (fun c -> if c = '_' then '-' else c) (snake parts)
 
 (* The OCaml types of FPP types: a scalar, which is also the name of its
    Cmdliner converter, or the type that a named FPP type stands for. *)
@@ -103,10 +110,10 @@ let ocaml_type_of_fpp_type ?(type_env = []) (tn : Ast.type_name) =
           let parts = List.map Ast.unnode (Ast.list_of_qual_ident qi.data) in
           match List.rev parts with
           | [] -> "unit"
-          | [ single ] -> sanitize_ident single
+          | [ single ] -> value [ single ]
           | last :: prefix ->
-              let modules = List.rev_map constructor_name prefix in
-              String.concat "." (modules @ [ sanitize_ident last ])))
+              let modules = List.rev_map (fun m -> module_ [ m ]) prefix in
+              String.concat "." (modules @ [ value [ last ] ])))
   | _ -> scalar_name (ocaml_type tn)
 
 let cmdliner_conv tn = scalar_name (ocaml_type tn)
