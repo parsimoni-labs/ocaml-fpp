@@ -68,6 +68,27 @@ let named_type ~type_env env qi =
   Option.bind (Check_tu_env.full_name_of Type env qi) (fun full ->
       List.assoc_opt full type_env)
 
+(* The OCaml module [M] of the type [M.t] that [type_env] gives to the named
+   type [tn] of [env], whose values OCaml reads from their strings. *)
+let named_module ~type_env env (tn : Ast.type_name) =
+  match tn with
+  | Qual qi -> (
+      match named_type ~type_env env qi.data with
+      | Some t when String.ends_with ~suffix:".t" t ->
+          Some (String.sub t 0 (String.length t - 2))
+      | _ -> None)
+  | _ -> None
+
+(* The OCaml code of the value [v] of the type [tn] of [env], if OCaml can
+   write it: a string of a named type of OCaml type [M.t] is the argument of
+   [M.of_string_exn]. *)
+let value_code ~type_env env tn (v : Check_tu_env.eval_result) =
+  match (literal tn v, named_module ~type_env env tn, v) with
+  | None, _, _ -> None
+  | Some code, Some m, String _ ->
+      Fmt.kstr Option.some "(%s.of_string_exn %s)" m code
+  | Some code, _, _ -> Some code
+
 (* The OCaml code of the override [instance i(p = e)] of a parameter [p] of
    the type [tn]. {!Topology} gives [e] as the literal of its value when it has
    one, so that [e] has the same value in any scope [env], and leaves a name
@@ -78,17 +99,8 @@ let named_type ~type_env env qi =
 let override_code ~type_env env (tn : Ast.type_name) (e : Ast.expr Ast.node) =
   match e.data with
   | Ident id -> Some id.data
-  | _ -> (
-      let v, _ = Check_tu_env.eval_expr ~scope:[] env e in
-      match (literal tn v, tn, v) with
-      | None, _, _ -> None
-      | Some code, Qual qi, String _ -> (
-          match named_type ~type_env env qi.data with
-          | Some t when String.ends_with ~suffix:".t" t ->
-              let m = String.sub t 0 (String.length t - 2) in
-              Fmt.kstr Option.some "(%s.of_string_exn %s)" m code
-          | _ -> Some code)
-      | Some code, _, _ -> Some code)
+  | _ ->
+      value_code ~type_env env tn (fst (Check_tu_env.eval_expr ~scope:[] env e))
 
 (* A component named [Runtime] (possibly nested in a module, e.g.
    [Stacks.Runtime]) is a runtime config provider. Its output ports model
@@ -890,7 +902,7 @@ let plan ~type_env ~names instances (i : inst) =
    that a Runtime instance gives or an [external param], or else one that
    reads the flag of the OCaml name of the parameter, with the value of its
    default. *)
-let term ~names b =
+let term ~type_env ~names b =
   let inst = b.inst in
   let key = value [ b.id.data ] in
   let parts = names inst.name b.id.data in
@@ -906,10 +918,17 @@ let term ~names b =
               fst (Check_tu_env.eval_expr ~scope:[] inst.def.comp_env e))
             p.default
         in
-        let conv = cmdliner_conv p.type_.data in
+        let conv =
+          match named_module ~type_env inst.def.comp_env p.type_.data with
+          | Some m -> Fmt.str "(conv (%s.of_string, %s.pp))" m m
+          | None -> cmdliner_conv p.type_.data
+        in
         let spec =
           match
-            (p.type_.data, default, Option.bind default (literal p.type_.data))
+            ( p.type_.data,
+              default,
+              Option.bind default
+                (value_code ~type_env inst.def.comp_env p.type_.data) )
           with
           | Bool, (None | Some (Bool false)), _ -> Switch
           | _, _, Some default -> Default { conv; default }
@@ -1057,7 +1076,7 @@ let v tu defs =
   with
   | _ :: _ as errors -> Error errors
   | [] ->
-      let terms = List.map (term ~names) bound in
+      let terms = List.map (term ~type_env ~names) bound in
       Ok { module_types = module_types instances; terms; topologies = plans }
 
 (* {1:fmt Formatting} *)
