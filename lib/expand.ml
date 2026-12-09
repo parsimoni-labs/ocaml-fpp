@@ -294,25 +294,23 @@ and convert full path (t : type_name node) (e : expr node) =
    expansion, copied from its template or in the member list [listed] holds
    the names of, are left as they are, as their values are not yet renamed. *)
 let rec value full ~listed ~seen path (e : expr node) =
-  let v = value full ~listed ~seen path in
-  match e.data with
-  | Array es -> { e with data = Array (List.map v es) }
-  | Struct ms ->
-      let member (m : struct_member node) =
-        { m with data = { m.data with value = v m.data.value } }
-      in
-      { e with data = Struct (List.map member ms) }
-  | _ -> (
-      match
-        Option.bind (qual_ident_of_expr e) (resolve_qi full path `Value)
-      with
-      | Some (p, { def = Constant_def c; loc; _ })
-        when Option.is_none loc.expanded_at
-             && (not (Hashtbl.mem listed loc))
-             && not (List.mem p seen) ->
-          let at = parent p in
-          absolute full at (value full ~listed ~seen:(p :: seen) at c.value)
-      | _ -> e)
+  let expr m (e : expr node) =
+    match e.data with
+    | Array _ | Struct _ -> default_mapper.expr m e
+    | _ -> (
+        match
+          Option.bind (qual_ident_of_expr e) (resolve_qi full path `Value)
+        with
+        | Some (p, { def = Constant_def c; loc; _ })
+          when Option.is_none loc.expanded_at
+               && (not (Hashtbl.mem listed loc))
+               && not (List.mem p seen) ->
+            let at = parent p in
+            absolute full at (value full ~listed ~seen:(p :: seen) at c.value)
+        | _ -> e)
+  in
+  let m = { default_mapper with expr } in
+  m.expr m e
 
 (* The scope of the module [path], for diagnostics. *)
 let diagnostic_scope path = List.map (fun m -> (`Module, m)) path
