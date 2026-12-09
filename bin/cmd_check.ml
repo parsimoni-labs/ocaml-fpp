@@ -3,26 +3,28 @@ open Console
 
 (* --- Warnings table --- *)
 
+(* The SM column is there when a warning is in a state machine. *)
 let pp_warnings_table ppf (warnings : Fpp.Check.diagnostic list) =
   let text = View.text in
+  let in_sm =
+    List.exists (fun d -> Fpp.Check.state_machine_of d <> None) warnings
+  in
+  let sm_column x = if in_sm then [ x ] else [] in
   let columns =
-    Table.
-      [
-        column (text "");
-        column (text "Location");
-        column (text "SM");
-        column (text "Warning");
-      ]
+    Table.(
+      [ column (text ""); column (text "Location") ]
+      @ sm_column (column (text "SM"))
+      @ [ column (text "Warning") ])
   in
   let rows =
     List.map
       (fun (d : Fpp.Check.diagnostic) ->
         [
-          View.role `Warning (text "!");
-          Fmt.kstr text "%a" Fpp.Ast.pp_loc d.loc;
-          text d.sm_name;
-          text d.msg;
-        ])
+          View.role `Warning (text "!"); Fmt.kstr text "%a" Fpp.Ast.pp_loc d.loc;
+        ]
+        @ sm_column
+            (text (Option.value ~default:"" (Fpp.Check.state_machine_of d)))
+        @ [ text d.msg ])
       warnings
   in
   Fmt.pf ppf "%a@." View.pp (Table.view columns rows)

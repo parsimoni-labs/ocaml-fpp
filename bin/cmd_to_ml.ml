@@ -133,23 +133,18 @@ let write_output output text =
   | Some path -> Common.write_file path text
   | None -> print_string text
 
-(* The errors that ofpp check reports on the state machines that [run]
+(* The errors that ofpp check reports in the state machines that [run]
    generates, which the generator requires to have none. *)
 let sm_errors tu ~sm_name ~topologies =
   if topologies <> [] then []
   else
-    let names =
-      List.map
-        (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data)
-        (Common.state_machines ~name:sm_name tu)
-    in
     let config =
       Fpp.Check.config ~warning_spec:[ Fpp.Check.Disable_all ] ~error_spec:[]
     in
-    List.filter
-      (fun (d : Fpp.Check.diagnostic) ->
-        d.severity = `Error && List.mem d.sm_name names)
-      (Fpp.Check.run config tu)
+    Fpp.Check.state_machines config tu
+      (List.map
+         (fun (sm : Fpp.Ast.def_state_machine) -> sm.name.data)
+         (Common.state_machines ~name:sm_name tu))
 
 let run ~output ~sm_name ~target ~topologies files =
   match Common.parse_files files with

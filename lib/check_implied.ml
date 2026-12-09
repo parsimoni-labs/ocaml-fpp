@@ -179,7 +179,7 @@ let check ~scope env (loc, use) =
   | Some s when s.kind = use.kind -> []
   | _ ->
       [
-        errorf ~sm_name:scope loc "undefined %s '%s', which %s requires"
+        errorf ~scope loc "undefined %s '%s', which %s requires"
           (string_of_symbol_kind use.kind)
           (String.concat "." use.name)
           use.why;

@@ -24,7 +24,7 @@ val qual_ident : Ast.loc -> use -> Ast.qual_ident
     [loc]. *)
 
 val run :
-  scope:string ->
+  scope:Check_env.scope ->
   Check_tu_env.tu_env ->
   type_args:Ast.type_name Ast.node list ->
   Ast.module_member Ast.node Ast.annotated list ->

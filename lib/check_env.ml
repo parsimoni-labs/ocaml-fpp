@@ -1,21 +1,32 @@
 module SMap = Map.Make (String)
 module SSet = Set.Make (String)
 
+type scope =
+  ([ `Module | `Component | `State_machine | `Topology ] * string) list
+
 type diagnostic = {
   severity : [ `Error | `Warning ];
   loc : Ast.loc;
-  sm_name : string;
+  scope : scope;
   msg : string;
 }
 
+(* A state machine encloses no other scope. *)
+let state_machine_of d =
+  match List.rev d.scope with
+  | (`State_machine, name) :: _ -> Some name
+  | _ -> None
+
 let pp_diagnostic ppf d =
   let sev = match d.severity with `Error -> "error" | `Warning -> "warning" in
-  Fmt.pf ppf "%a: %s in SM '%s': %s" Ast.pp_loc d.loc sev d.sm_name d.msg
+  match state_machine_of d with
+  | Some sm -> Fmt.pf ppf "%a: %s in SM '%s': %s" Ast.pp_loc d.loc sev sm d.msg
+  | None -> Fmt.pf ppf "%a: %s: %s" Ast.pp_loc d.loc sev d.msg
 
-let error ~sm_name loc msg = { severity = `Error; loc; sm_name; msg }
-let errorf ~sm_name loc fmt = Fmt.kstr (error ~sm_name loc) fmt
-let warning ~sm_name loc msg = { severity = `Warning; loc; sm_name; msg }
-let warningf ~sm_name loc fmt = Fmt.kstr (warning ~sm_name loc) fmt
+let error ~scope loc msg = { severity = `Error; loc; scope; msg }
+let errorf ~scope loc fmt = Fmt.kstr (error ~scope loc) fmt
+let warning ~scope loc msg = { severity = `Warning; loc; scope; msg }
+let warningf ~scope loc fmt = Fmt.kstr (warning ~scope loc) fmt
 
 type level = Off | Warning | Error
 

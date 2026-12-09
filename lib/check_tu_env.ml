@@ -279,31 +279,31 @@ let enter_module env name =
 (* The scope that [member] opens, its kind, its name and its definitions: a
    module, a component or a state machine. *)
 let sub_scope : Ast.module_member -> _ = function
-  | Ast.Def_module m -> Some (Module, m.name, m.members)
-  | Ast.Def_component c -> Some (Component, c.name, defs component_def c.members)
+  | Ast.Def_module m -> Some (`Module, m.name, m.members)
+  | Ast.Def_component c ->
+      Some (`Component, c.name, defs component_def c.members)
   | Ast.Def_state_machine { name; members = Some ms; _ } ->
-      Some (State_machine, name, defs state_machine_def ms)
+      Some (`State_machine, name, defs state_machine_def ms)
   | _ -> None
 
 let in_scopes f ~scope env members =
-  let rec go ~scope ~path env members =
+  let rec go ~scope env members =
     List.concat_map
       (fun ann ->
         let n = Ast.unannotate ann in
-        f ~scope ~path env n
+        f ~scope env n
         @
         match sub_scope n.Ast.data with
         | Some (kind, (id : Ast.ident Ast.node), members) ->
             go
-              ~scope:(scope ^ "." ^ id.data)
-              ~path:(path @ [ (kind, id.data) ])
+              ~scope:(scope @ [ (kind, id.data) ])
               (enter_module env id.data) members
         | None -> [])
       members
   in
-  go ~scope ~path:[] env members
+  go ~scope env members
 
-let qualified path name = String.concat "." (List.map snd path @ [ name ])
+let qualified scope name = String.concat "." (List.map snd scope @ [ name ])
 
 (* [find env field qi] is the definition of [qi] in the maps that [field]
    selects, with the environment that resolves the names it uses. The first
@@ -380,7 +380,7 @@ let undefined ~want ~scope tu_env (qi : Ast.qual_ident Ast.node) what =
     | None ->
         Fmt.str "undefined %s '%s'" what (Ast.string_of_qual_ident qi.data)
   in
-  [ error ~sm_name:scope qi.loc msg ]
+  [ error ~scope qi.loc msg ]
 
 let check_symbol_as_type ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   match resolve_symbol ~want:[ Type ] tu_env qi.data with
@@ -388,7 +388,7 @@ let check_symbol_as_type ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   | None -> undefined ~want:[ Type ] ~scope tu_env qi "type"
   | Some (kind, _) ->
       [
-        error ~sm_name:scope qi.loc
+        error ~scope qi.loc
           (Fmt.str "'%s' is %s %s, not a type"
              (Ast.string_of_qual_ident qi.data)
              (article kind)
@@ -400,7 +400,7 @@ let check_symbol_as_topology ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   | Some (Topology, _) -> []
   | Some (kind, _) ->
       [
-        error ~sm_name:scope qi.loc
+        error ~scope qi.loc
           (Fmt.str "'%s' is %s %s, not a topology"
              (Ast.string_of_qual_ident qi.data)
              (article kind)
@@ -418,13 +418,13 @@ let check_symbol_as_port ~scope tu_env (qi : Ast.qual_ident Ast.node) =
     | Some (Port, _) -> []
     | Some (Module, _) ->
         [
-          error ~sm_name:scope qi.loc
+          error ~scope qi.loc
             (Fmt.str "'%s' is a module, not a port"
                (Ast.string_of_qual_ident qi.data));
         ]
     | Some (kind, _) ->
         [
-          error ~sm_name:scope qi.loc
+          error ~scope qi.loc
             (Fmt.str "'%s' is %s %s, not a port"
                (Ast.string_of_qual_ident qi.data)
                (article kind)
@@ -437,13 +437,13 @@ let check_symbol_as_state_machine ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   | Some (State_machine, _) -> []
   | Some (Module, _) ->
       [
-        error ~sm_name:scope qi.loc
+        error ~scope qi.loc
           (Fmt.str "'%s' is a module, not a state machine"
              (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
-        error ~sm_name:scope qi.loc
+        error ~scope qi.loc
           (Fmt.str "'%s' is %s %s, not a state machine"
              (Ast.string_of_qual_ident qi.data)
              (article kind)
@@ -456,7 +456,7 @@ let check_symbol_as_interface ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   | Some (Interface, _) -> []
   | Some (kind, _) ->
       [
-        error ~sm_name:scope qi.loc
+        error ~scope qi.loc
           (Fmt.str "'%s' is %s %s, not an interface"
              (Ast.string_of_qual_ident qi.data)
              (article kind)
@@ -469,13 +469,13 @@ let check_symbol_as_instance ~scope tu_env (qi : Ast.qual_ident Ast.node) =
   | Some ((Instance | Topology), _) -> []
   | Some (Module, _) ->
       [
-        error ~sm_name:scope qi.loc
+        error ~scope qi.loc
           (Fmt.str "'%s' is a module, not a component instance"
              (Ast.string_of_qual_ident qi.data));
       ]
   | Some (kind, _) ->
       [
-        error ~sm_name:scope qi.loc
+        error ~scope qi.loc
           (Fmt.str "'%s' is %s %s, not a component instance"
              (Ast.string_of_qual_ident qi.data)
              (article kind)
@@ -532,8 +532,7 @@ let rec check_names ~scope env (e : Ast.expr Ast.node) =
       else
         let dot = if Ast.is_absolute qi then "." else "" in
         [
-          errorf ~sm_name:scope (undefined_at env qi) "undefined symbol '%s%s'"
-            dot
+          errorf ~scope (undefined_at env qi) "undefined symbol '%s%s'" dot
             (Ast.string_of_qual_ident qi);
         ]
   | None, Ast.Sizeof tn -> check_type_names ~scope env tn
@@ -578,14 +577,14 @@ let eval_dot_access ~scope v field diags =
           ( Unknown,
             diags
             @ [
-                error ~sm_name:scope field.loc
+                error ~scope field.loc
                   (Fmt.str "struct has no member '%s'" field.data);
               ] ))
   | Int _ | Float _ | String _ | Bool _ | Enum _ ->
       ( Unknown,
         diags
         @ [
-            error ~sm_name:scope field.loc
+            error ~scope field.loc
               "cannot access member of non-struct expression";
           ] )
   | _ -> (Unknown, diags)
@@ -690,29 +689,23 @@ let eval_subscript_access ~scope arr_val idx_val arr_loc idx_loc diags =
       ( Unknown,
         diags
         @ [
-            errorf ~sm_name:scope arr_loc "%a is not an array type"
-              pp_value_type (value_type arr_val);
+            errorf ~scope arr_loc "%a is not an array type" pp_value_type
+              (value_type arr_val);
           ] )
   | _, (Bool _ | String _) ->
       ( Unknown,
         diags
-        @ [
-            error ~sm_name:scope idx_loc
-              "array index must be a numeric expression";
-          ] )
+        @ [ error ~scope idx_loc "array index must be a numeric expression" ] )
   | Array elts, (Int n | Enum { value = n; _ }) ->
       if n < 0 then
         ( Unknown,
           diags
-          @ [
-              error ~sm_name:scope idx_loc
-                (Fmt.str "array index %d is negative" n);
-            ] )
+          @ [ error ~scope idx_loc (Fmt.str "array index %d is negative" n) ] )
       else if n >= List.length elts then
         ( Unknown,
           diags
           @ [
-              error ~sm_name:scope idx_loc
+              error ~scope idx_loc
                 (Fmt.str "array index %d is out of bounds (length %d)" n
                    (List.length elts));
             ] )
@@ -790,7 +783,7 @@ let eval_shift ~scope op ((l : Ast.expr Ast.node), lv)
     | Int _ | Enum _ | Unknown -> []
     | v ->
         [
-          error ~sm_name:scope e.loc
+          error ~scope e.loc
             (Fmt.str "%a is not an integer or enum type" pp_value_type
                (value_type v));
         ]
@@ -801,7 +794,7 @@ let eval_shift ~scope op ((l : Ast.expr Ast.node), lv)
       ( Unknown,
         diags
         @ [
-            error ~sm_name:scope r.loc
+            error ~scope r.loc
               (Fmt.str "invalid shift amount %d: it must be in [0, 255]" s);
           ] )
   | (Int n | Enum { value = n; _ }), (Int s | Enum { value = s; _ }), [] -> (
@@ -826,10 +819,8 @@ let eval_binop ~scope loc op ((_, lv) as l)
     | String _, _ | _, String _ ->
         ( Unknown,
           diags
-          @ [
-              error ~sm_name:scope loc
-                "invalid arithmetic operation on string type";
-            ] )
+          @ [ error ~scope loc "invalid arithmetic operation on string type" ]
+        )
     | ((Bool _ | Array _ | Struct _) as v), _
     | _, ((Bool _ | Array _ | Struct _) as v) ->
         let what =
@@ -841,16 +832,14 @@ let eval_binop ~scope loc op ((_, lv) as l)
         ( Unknown,
           diags
           @ [
-              errorf ~sm_name:scope loc
-                "cannot convert %s to a numeric or string type" what;
+              errorf ~scope loc "cannot convert %s to a numeric or string type"
+                what;
             ] )
     | Unknown, _ | _, Unknown -> (Unknown, diags)
   in
   match (op, lv, rv) with
   | Ast.Div, (Int _ | Float _ | Enum _), (Int 0 | Enum { value = 0; _ }) ->
-      ( Unknown,
-        diags @ [ error ~sm_name:scope re.loc "division by zero in constant" ]
-      )
+      (Unknown, diags @ [ error ~scope re.loc "division by zero in constant" ])
   | Ast.Add, String a, String b -> (String (a ^ b), diags)
   | Ast.Add, _, _ -> arith ( + ) ( +. )
   | Ast.Sub, _, _ -> arith ( - ) ( -. )
@@ -866,8 +855,7 @@ let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
       | None ->
           ( Unknown,
             [
-              error ~sm_name:scope e.loc
-                (Fmt.str "integer literal '%s' out of range" s);
+              error ~scope e.loc (Fmt.str "integer literal '%s' out of range" s);
             ] ))
   | Ast.Literal (Ast.Float s) -> (
       match float_of_string_opt s with
@@ -886,7 +874,7 @@ let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
       | Qual qi when not (displayable ~visited:[] tu_env t.data) ->
           ( Unknown,
             [
-              errorf ~sm_name:scope t.loc
+              errorf ~scope t.loc
                 "size of type '%s' is not known: it is not displayable"
                 (Ast.string_of_qual_ident qi.data);
             ] )
@@ -900,8 +888,7 @@ let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
           ( Unknown,
             diags
             @ [
-                error ~sm_name:scope e.loc
-                  "cannot negate a struct or array expression";
+                error ~scope e.loc "cannot negate a struct or array expression";
               ] )
       | _ -> (Unknown, diags))
   | Ast.Binop (l, op, r) ->
@@ -923,7 +910,7 @@ let rec eval_typed ~scope tu_env (e : Ast.expr Ast.node) =
         | Ok _ -> []
         | Error (a, b, i) ->
             [
-              errorf ~sm_name:scope (List.nth es i).loc
+              errorf ~scope (List.nth es i).loc
                 "cannot compute common type of %a and %a" pp_value_type a
                 pp_value_type b;
             ]
@@ -1022,30 +1009,20 @@ let check_numeric_expr ~scope tu_env (e : Ast.expr Ast.node) what =
   match v with
   | String _ ->
       diags
-      @ [
-          error ~sm_name:scope e.loc
-            (Fmt.str "%s must be a numeric expression" what);
-        ]
+      @ [ error ~scope e.loc (Fmt.str "%s must be a numeric expression" what) ]
   | Bool _ ->
       diags
-      @ [
-          error ~sm_name:scope e.loc
-            (Fmt.str "%s must be a numeric expression" what);
-        ]
+      @ [ error ~scope e.loc (Fmt.str "%s must be a numeric expression" what) ]
   | _ -> diags
 
 let check_nonneg_id ~scope tu_env (e : Ast.expr Ast.node) what =
   let v, diags = eval_expr ~scope tu_env e in
   match v with
   | Int n when n < 0 ->
-      diags
-      @ [ error ~sm_name:scope e.loc (Fmt.str "%s must be non-negative" what) ]
+      diags @ [ error ~scope e.loc (Fmt.str "%s must be non-negative" what) ]
   | String _ ->
       diags
-      @ [
-          error ~sm_name:scope e.loc
-            (Fmt.str "%s must be a numeric expression" what);
-        ]
+      @ [ error ~scope e.loc (Fmt.str "%s must be a numeric expression" what) ]
   | _ -> diags
 
 (* Whether a value of type [t] converts to the type [tn] in [env]. A value
@@ -1071,7 +1048,7 @@ and converts_def ~visited env t = function
       || converts ~visited:(target :: visited) env t target.data
   | Array_def a -> (
       let size =
-        match eval_expr ~scope:"" env a.size with
+        match eval_expr ~scope:[] env a.size with
         | Int n, _ -> Some n
         | _ -> None
       in
@@ -1127,7 +1104,7 @@ let check_default ~scope env def (e : Ast.expr Ast.node) =
       | Abstract_def | Alias_def _ -> "its type"
     in
     [
-      error ~sm_name:scope e.loc
+      error ~scope e.loc
         (Fmt.str "cannot convert %a to %s" pp_value_type t what);
     ]
 
@@ -1139,7 +1116,7 @@ let check_converts ~scope env (e : Ast.expr Ast.node)
   else
     diags
     @ [
-        errorf ~sm_name:scope e.loc "cannot convert %a to %a" pp_value_type t
+        errorf ~scope e.loc "cannot convert %a to %a" pp_value_type t
           Print.pp_type_name tn.data;
       ]
 
@@ -1148,7 +1125,7 @@ let displayable env tn = displayable ~visited:[] env tn
 let check_array_expr ~scope tu_env (e : Ast.expr Ast.node) =
   let _, diags = eval_expr ~scope tu_env e in
   match e.data with
-  | Ast.Array [] -> [ error ~sm_name:scope e.loc "empty array expression" ]
+  | Ast.Array [] -> [ error ~scope e.loc "empty array expression" ]
   | _ -> diags
 
 let check_struct_expr_dupes ~scope (e : Ast.expr Ast.node) =
@@ -1162,7 +1139,7 @@ let check_struct_expr_dupes ~scope (e : Ast.expr Ast.node) =
           match Hashtbl.find_opt seen name with
           | Some _ ->
               diags :=
-                error ~sm_name:scope m.data.name.loc
+                error ~scope m.data.name.loc
                   (Fmt.str "duplicate member '%s' in struct expression" name)
                 :: !diags
           | None -> Hashtbl.replace seen name true)
@@ -1233,9 +1210,7 @@ let format_fields s =
 let max_precision = 100
 
 let check_format ~scope env (fmt : string Ast.node) args =
-  let err fmt' =
-    errorf ~sm_name:scope fmt.loc ("invalid format string: " ^^ fmt')
-  in
+  let err fmt' = errorf ~scope fmt.loc ("invalid format string: " ^^ fmt') in
   match format_fields fmt.data with
   | Error msg -> [ err "%s" msg ]
   | Ok fields when List.length fields < List.length args ->

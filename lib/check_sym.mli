@@ -5,7 +5,7 @@
     This module is internal to the [fpp] library. *)
 
 val run :
-  scope:string ->
+  scope:Check_env.scope ->
   Check_tu_env.tu_env ->
   Ast.module_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list

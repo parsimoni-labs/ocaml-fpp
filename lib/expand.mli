@@ -9,13 +9,13 @@
     as written, has the implied uses of its type name. *)
 type argument =
   | Constant of {
-      scope : string;
+      scope : Check_env.scope;
       name : string;
       type_ : Ast.type_name Ast.node;
       value : Ast.expr Ast.node;
     }
   | Instance of {
-      scope : string;
+      scope : Check_env.scope;
       name : string;
       interface : Ast.qual_ident Ast.node;
       instance : Ast.qual_ident Ast.node;

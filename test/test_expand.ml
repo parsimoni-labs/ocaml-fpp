@@ -244,9 +244,8 @@ let test_provenance () =
   in
   Alcotest.(check string)
     "copies"
-    "<string>:2:3, expanded at <string>:6:3: error in SM '<tu>.M': \
-     redefinition of symbol 'c' (previous definition at <string>:2:3, expanded \
-     at <string>:5:3)"
+    "<string>:2:3, expanded at <string>:6:3: error: redefinition of symbol 'c' \
+     (previous definition at <string>:2:3, expanded at <string>:5:3)"
     (message
        "module template T {\n\
        \  constant c = 0\n\
@@ -257,8 +256,8 @@ let test_provenance () =
         }\n");
   Alcotest.(check string)
     "listed members"
-    "<string>:3:28: error in SM '<tu>': redefinition of symbol 'c' (previous \
-     definition at <string>:2:1)"
+    "<string>:3:28: error: redefinition of symbol 'c' (previous definition at \
+     <string>:2:1)"
     (message
        "module template T { }\n\
         constant c = 1\n\

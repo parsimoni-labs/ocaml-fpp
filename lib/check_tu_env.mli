@@ -89,24 +89,20 @@ val enter_module : tu_env -> string -> tu_env
     top of [env]. It is [env] if there is no such module. *)
 
 val in_scopes :
-  (scope:string ->
-  path:(symbol_kind * string) list ->
-  tu_env ->
-  Ast.module_member Ast.node ->
-  'a list) ->
-  scope:string ->
+  (scope:Check_env.scope -> tu_env -> Ast.module_member Ast.node -> 'a list) ->
+  scope:Check_env.scope ->
   tu_env ->
   Ast.module_member Ast.node Ast.annotated list ->
   'a list
-(** [in_scopes f ~scope env members] is [f ~scope ~path env m] for each member
-    [m] of [members] and, after a member that opens a module, a component or a
-    state machine, [in_scopes] of the definitions of that scope, in source
-    order. [env] and [scope] are those of the scope of [m], [scope] the names of
-    its scopes after the one given, and [path] those scopes, outermost first. *)
+(** [in_scopes f ~scope env members] is [f ~scope env m] for each member [m] of
+    [members] and, after a member that opens a module, a component or a state
+    machine, [in_scopes] of the definitions of that scope, in source order.
+    [env] and [scope] are those of the scope of [m]: [scope] is the one given,
+    then the scopes inside it that enclose [m]. *)
 
-val qualified : (symbol_kind * string) list -> string -> string
-(** [qualified path name] is the qualified name of the definition [name] in the
-    scope [path] of {!in_scopes}. *)
+val qualified : Check_env.scope -> string -> string
+(** [qualified scope name] is the qualified name of the definition [name] in
+    [scope]. *)
 
 val merge_modules :
   Ast.module_member Ast.node Ast.annotated list ->
@@ -137,46 +133,73 @@ val resolve_symbol :
     [symbol ~want env qi]. *)
 
 val check_symbol_as_type :
-  scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.qual_ident Ast.node ->
+  Check_env.diagnostic list
 (** [check_symbol_as_type ~scope env qi] checks that [qi] is defined, as a type.
 *)
 
 val check_symbol_as_topology :
-  scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.qual_ident Ast.node ->
+  Check_env.diagnostic list
 (** [check_symbol_as_topology ~scope env qi] checks that [qi] resolves to a
     topology. *)
 
 val check_symbol_as_port :
-  scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.qual_ident Ast.node ->
+  Check_env.diagnostic list
 (** [check_symbol_as_port ~scope env qi] checks that [qi] resolves to a port. *)
 
 val check_symbol_as_state_machine :
-  scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.qual_ident Ast.node ->
+  Check_env.diagnostic list
 (** [check_symbol_as_state_machine ~scope env qi] checks that [qi] resolves to a
     state machine. *)
 
 val check_symbol_as_interface :
-  scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.qual_ident Ast.node ->
+  Check_env.diagnostic list
 (** [check_symbol_as_interface ~scope env qi] checks that [qi] resolves to a
     port interface. *)
 
 val check_symbol_as_instance :
-  scope:string -> tu_env -> Ast.qual_ident Ast.node -> Check_env.diagnostic list
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.qual_ident Ast.node ->
+  Check_env.diagnostic list
 (** [check_symbol_as_instance ~scope env qi] checks that [qi] resolves to a
     component instance, or to a topology used as one. *)
 
 val check_type_name :
-  scope:string -> tu_env -> Ast.type_name Ast.node -> Check_env.diagnostic list
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.type_name Ast.node ->
+  Check_env.diagnostic list
 (** [check_type_name ~scope env tn] checks that the type name [tn] refers to a
     valid type in the environment. *)
 
 val check_names :
-  scope:string -> tu_env -> Ast.expr Ast.node -> Check_env.diagnostic list
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.expr Ast.node ->
+  Check_env.diagnostic list
 (** [check_names ~scope env e] checks that each name that [e] uses is defined in
     [env], the type names of its [sizeof] expressions included. *)
 
 val check_size_names :
-  scope:string -> tu_env -> Ast.type_name Ast.node -> Check_env.diagnostic list
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.type_name Ast.node ->
+  Check_env.diagnostic list
 (** [check_size_names ~scope env tn] is {!check_names} of the size of [tn], if
     it is a string type with a size. *)
 
@@ -203,7 +226,7 @@ val in_enum : Ast.def_enum -> Ast.expr Ast.node -> Ast.expr Ast.node
     of its constants refers to it. *)
 
 val eval_expr :
-  scope:string ->
+  scope:Check_env.scope ->
   tu_env ->
   Ast.expr Ast.node ->
   eval_result * Check_env.diagnostic list
@@ -212,18 +235,21 @@ val eval_expr :
     value. *)
 
 val eval_typed :
-  scope:string ->
+  scope:Check_env.scope ->
   tu_env ->
   Ast.expr Ast.node ->
   eval_result * Check_env.diagnostic list
 (** [eval_typed] is {!eval_expr} with the enum constants in the value kept. *)
 
 val check_expr :
-  scope:string -> tu_env -> Ast.expr Ast.node -> Check_env.diagnostic list
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.expr Ast.node ->
+  Check_env.diagnostic list
 (** [check_expr ~scope env e] checks an expression for type errors. *)
 
 val check_numeric_expr :
-  scope:string ->
+  scope:Check_env.scope ->
   tu_env ->
   Ast.expr Ast.node ->
   string ->
@@ -232,7 +258,7 @@ val check_numeric_expr :
     numeric value. [what] describes the context for error messages. *)
 
 val check_nonneg_id :
-  scope:string ->
+  scope:Check_env.scope ->
   tu_env ->
   Ast.expr Ast.node ->
   string ->
@@ -241,12 +267,15 @@ val check_nonneg_id :
     non-negative integer. *)
 
 val check_array_expr :
-  scope:string -> tu_env -> Ast.expr Ast.node -> Check_env.diagnostic list
+  scope:Check_env.scope ->
+  tu_env ->
+  Ast.expr Ast.node ->
+  Check_env.diagnostic list
 (** [check_array_expr ~scope env e] is the diagnostics of the evaluation of [e]
     in [env], or an error alone if [e] is the empty array expression. *)
 
 val check_default :
-  scope:string ->
+  scope:Check_env.scope ->
   tu_env ->
   type_def ->
   Ast.expr Ast.node ->
@@ -255,7 +284,7 @@ val check_default :
     the type that [def] defines in [env], as its default. *)
 
 val check_converts :
-  scope:string ->
+  scope:Check_env.scope ->
   tu_env ->
   Ast.expr Ast.node ->
   Ast.type_name Ast.node ->
@@ -268,7 +297,7 @@ val displayable : tu_env -> Ast.type_name -> bool
     abstract type is part of it. *)
 
 val check_struct_expr_dupes :
-  scope:string -> Ast.expr Ast.node -> Check_env.diagnostic list
+  scope:Check_env.scope -> Ast.expr Ast.node -> Check_env.diagnostic list
 (** [check_struct_expr_dupes ~scope e] checks for duplicate member names in a
     struct expression. *)
 
@@ -287,7 +316,7 @@ val is_integer_type_resolved : tu_env -> Ast.type_name Ast.node -> bool
 (** {1:format Format strings} *)
 
 val check_format :
-  scope:string ->
+  scope:Check_env.scope ->
   tu_env ->
   string Ast.node ->
   Ast.type_name Ast.node list ->

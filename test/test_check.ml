@@ -154,9 +154,7 @@ let unconnected_ports files =
     match String.split_on_char '\'' msg with _ :: p :: _ -> p | _ -> msg
   in
   let topology (d : Fpp.Check.diagnostic) =
-    match String.index_opt d.sm_name '.' with
-    | Some i -> String.sub d.sm_name (i + 1) (String.length d.sm_name - i - 1)
-    | None -> d.sm_name
+    String.concat "." (List.map snd d.scope)
   in
   let tbl = Hashtbl.create 8 in
   Fpp.Check.run unconnected_config (parse files)

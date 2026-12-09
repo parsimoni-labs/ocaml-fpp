@@ -55,7 +55,7 @@ let qualify env kind (qi : Ast.qual_ident Ast.node) =
 (** [reduce env e] is [e] as a literal when its value in [env] is a non-negative
     integer, so that it does not depend on [env]. *)
 let reduce env (e : Ast.expr Ast.node) =
-  match eval_expr ~scope:"" env e with
+  match eval_expr ~scope:[] env e with
   | Int n, [] when n >= 0 ->
       { e with data = Ast.Literal (Ast.Int (string_of_int n)) }
   | _ -> e
@@ -236,7 +236,7 @@ let port_of_topology ctx error ~inner loc name port =
 (** [defined env error qi] is [true] iff [qi] names an instance or a topology.
     It reports to [error] what [qi] names otherwise. *)
 let defined env error (qi : Ast.qual_ident Ast.node) =
-  match check_symbol_as_instance ~scope:"" env qi with
+  match check_symbol_as_instance ~scope:[] env qi with
   | [] -> true
   | ds ->
       List.iter (fun (d : diagnostic) -> error d.loc d.msg) ds;
@@ -876,7 +876,7 @@ type queue = {
 }
 
 let eval_int env (e : Ast.expr Ast.node) =
-  match eval_expr ~scope:"" env e with Int n, [] -> Some n | _ -> None
+  match eval_expr ~scope:[] env e with Int n, [] -> Some n | _ -> None
 
 (* FPP spec 5.4: an asynchronous input with no queue full behavior asserts. *)
 let queue_full = function

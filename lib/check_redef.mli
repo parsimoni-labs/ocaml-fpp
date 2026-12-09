@@ -5,7 +5,7 @@
     struct. This module is internal to the [fpp] library. *)
 
 val run :
-  scope:string ->
+  scope:Check_env.scope ->
   Ast.module_member Ast.node Ast.annotated list ->
   Check_env.diagnostic list
 (** [run ~scope members] is an error for each name defined twice in the same

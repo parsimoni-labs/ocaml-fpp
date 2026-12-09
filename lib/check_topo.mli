@@ -6,22 +6,22 @@
     module is internal to the [fpp] library. *)
 
 val check_topology :
-  scope:string ->
+  scope:Check_env.scope ->
   unconnected:Check_env.level ->
   sync_cycle:Check_env.level ->
   Topology.ctx ->
   Check_tu_env.tu_env ->
   Ast.def_topology ->
-  full_name:string ->
   Check_env.diagnostic list
-(** [check_topology ~scope ~unconnected ~sync_cycle ctx env topo ~full_name] is
-    the diagnostics of the topology [topo], defined in the scope [env], whose
-    full name is [full_name]. Its expansion is the one of [ctx]. *)
+(** [check_topology ~scope ~unconnected ~sync_cycle ctx env topo] is the
+    diagnostics of the topology [topo], defined in the scope [env]. [scope] is
+    the scope of its members, which ends with [topo]. Its expansion is the one
+    of [ctx]. *)
 
 val check_instance_arg :
   Topology.ctx ->
   Check_tu_env.tu_env ->
-  scope:string ->
+  scope:Check_env.scope ->
   name:string ->
   interface:Ast.qual_ident Ast.node ->
   Ast.qual_ident Ast.node ->
@@ -41,7 +41,7 @@ val unconnected :
     goes from or to. *)
 
 val run :
-  scope:string ->
+  scope:Check_env.scope ->
   unconnected:Check_env.level ->
   sync_cycle:Check_env.level ->
   Check_tu_env.tu_env ->

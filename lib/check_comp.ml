@@ -80,7 +80,7 @@ let check_async_port_type ~scope ~loc tu_env (qi : Ast.qual_ident Ast.node)
       match p.return with
       | Some _ ->
           [
-            error ~sm_name:scope loc
+            error ~scope loc
               (Fmt.str "async input port '%s' cannot have return type" port_name);
           ]
       | None -> [])
@@ -96,8 +96,8 @@ let check_duplicate_params ~scope (params : Ast.formal_param_list) =
       match Hashtbl.find_opt seen name with
       | Some (prev_loc : Ast.loc) ->
           Some
-            (errorf ~sm_name:scope fp.loc
-               "duplicate parameter '%s' (first at %a)" name Ast.pp_loc prev_loc)
+            (errorf ~scope fp.loc "duplicate parameter '%s' (first at %a)" name
+               Ast.pp_loc prev_loc)
       | None ->
           Hashtbl.replace seen name fp.loc;
           None)
@@ -113,11 +113,7 @@ let check_no_ref_params ~scope ~loc what (name : Ast.ident Ast.node)
         let fp : Ast.formal_param = (Ast.unannotate ann).Ast.data in
         fp.kind = Ref)
       params
-  then
-    [
-      errorf ~sm_name:scope loc "%s '%s' cannot have ref parameters" what
-        name.data;
-    ]
+  then [ errorf ~scope loc "%s '%s' cannot have ref parameters" what name.data ]
   else []
 
 (* The first async input port of [intf], directly or through its imports, at
@@ -182,7 +178,7 @@ let check_required_ports ~scope ~loc (comp : Ast.def_component) =
             if has_special_port kind comp then None
             else
               Some
-                (error ~sm_name:scope loc
+                (error ~scope loc
                    (Fmt.str "component '%s' has %s but no %s port"
                       comp.name.data what
                       (string_of_special_port_kind kind))))
@@ -192,7 +188,7 @@ let check_required_ports ~scope ~loc (comp : Ast.def_component) =
 (* [comp_errors ~scope ~loc fmt] is the error [fmt] about the component at
    [loc]. *)
 let comp_errors ~scope ~loc fmt =
-  Fmt.kstr (fun msg -> [ error ~sm_name:scope loc msg ]) fmt
+  Fmt.kstr (fun msg -> [ error ~scope loc msg ]) fmt
 
 (* As fpp-check: a component with containers or records gets the buffers of its
    products, synchronously (get) or not (request, answered on recv). *)
@@ -226,15 +222,9 @@ let check_containers_and_records ~scope (comp : Ast.def_component) =
   and record = first (function Ast.Spec_record _ -> true | _ -> false) in
   match (container, record) with
   | Some loc, None ->
-      [
-        errorf ~sm_name:scope loc "component '%s' has containers but no records"
-          name;
-      ]
+      [ errorf ~scope loc "component '%s' has containers but no records" name ]
   | None, Some loc ->
-      [
-        errorf ~sm_name:scope loc "component '%s' has records but no containers"
-          name;
-      ]
+      [ errorf ~scope loc "component '%s' has records but no containers" name ]
   | _ -> []
 
 let check_product_port_reqs ~scope ~loc comp =
@@ -247,7 +237,7 @@ let check_port_requirements ~scope ~loc (comp : Ast.def_component) =
     | Active | Queued ->
         if not (has_async_input comp) then
           [
-            error ~sm_name:scope loc
+            error ~scope loc
               (Fmt.str "%s component '%s' must have at least one async input"
                  (match comp.kind with
                  | Active -> "active"
@@ -269,7 +259,7 @@ let check_command_spec ~scope ~loc tu_env (comp : Ast.def_component)
   if cmd.kind = Async && comp.kind = Passive then
     add_all
       [
-        error ~sm_name:scope loc
+        error ~scope loc
           (Fmt.str "async command '%s' not allowed in passive component"
              cmd.name.data);
       ];
@@ -283,17 +273,14 @@ let check_command_spec ~scope ~loc tu_env (comp : Ast.def_component)
      match cmd.priority with
      | Some e ->
          add_all
-           [
-             error ~sm_name:scope e.loc
-               "priority not allowed on sync/guarded command";
-           ]
+           [ error ~scope e.loc "priority not allowed on sync/guarded command" ]
      | None -> ());
   (if cmd.kind <> Async then
      match cmd.queue_full with
      | Some qf ->
          add_all
            [
-             error ~sm_name:scope qf.loc
+             error ~scope qf.loc
                "queue full not allowed on sync/guarded command";
            ]
      | None -> ());
@@ -309,12 +296,10 @@ let check_throttle_period ~scope tu_env (e : Ast.expr Ast.node) =
   let period = "{ seconds: U32, useconds: U32 }" in
   let range name max = function
     | (Int n | Enum { value = n; _ }) when n < 0 || n > max ->
-        [
-          errorf ~sm_name:scope e.loc "%s %d is out of range [0, %d]" name n max;
-        ]
+        [ errorf ~scope e.loc "%s %d is out of range [0, %d]" name n max ]
     | Int _ | Float _ | Enum _ | Unknown -> []
     | Bool _ | String _ | Array _ | Struct _ ->
-        [ errorf ~sm_name:scope e.loc "cannot convert %s to U32" name ]
+        [ errorf ~scope e.loc "cannot convert %s to U32" name ]
   in
   let members = [ ("seconds", 0xFFFF_FFFF); ("useconds", 999_999) ] in
   let v, diags = eval_expr ~scope tu_env e in
@@ -325,8 +310,8 @@ let check_throttle_period ~scope tu_env (e : Ast.expr Ast.node) =
       match List.find_opt (fun (m, _) -> not (List.mem_assoc m members)) ms with
       | Some (m, _) ->
           [
-            errorf ~sm_name:scope e.loc
-              "cannot convert a struct with member %s to %s" m period;
+            errorf ~scope e.loc "cannot convert a struct with member %s to %s" m
+              period;
           ]
       | None ->
           List.concat_map (fun (m, v) -> range m (List.assoc m members) v) ms)
@@ -334,7 +319,7 @@ let check_throttle_period ~scope tu_env (e : Ast.expr Ast.node) =
       List.concat_map (fun (m, max) -> range m max v) members
   | Unknown -> []
   | Bool _ | String _ | Array _ ->
-      [ errorf ~sm_name:scope e.loc "cannot convert to %s" period ]
+      [ errorf ~scope e.loc "cannot convert to %s" period ]
 
 let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
   let diags = ref [] in
@@ -360,16 +345,12 @@ let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
       match v with
       | Int n when n < 0 ->
           add_all
-            [
-              error ~sm_name:scope t.count.loc
-                "throttle count must be non-negative";
-            ]
-      | Int 0 ->
-          add_all [ error ~sm_name:scope loc "throttle count must be positive" ]
+            [ error ~scope t.count.loc "throttle count must be non-negative" ]
+      | Int 0 -> add_all [ error ~scope loc "throttle count must be positive" ]
       | Int n when n > max_throttle ->
           add_all
             [
-              errorf ~sm_name:scope t.count.loc
+              errorf ~scope t.count.loc
                 "throttle count %d is out of range [1, %d]" n max_throttle;
             ]
       | _ -> ())
@@ -379,13 +360,12 @@ let check_event_spec ~scope ~loc tu_env (ev : Ast.spec_event) =
 (* Priority and queue full are for async input ports only. *)
 let check_non_async_general ~scope (g : Ast.port_instance_general) =
   (match g.priority with
-    | Some e ->
-        [ error ~sm_name:scope e.loc "priority not allowed on non-async port" ]
+    | Some e -> [ error ~scope e.loc "priority not allowed on non-async port" ]
     | None -> [])
   @
   match g.queue_full with
   | Some qf ->
-      [ error ~sm_name:scope qf.loc "queue full not allowed on non-async port" ]
+      [ error ~scope qf.loc "queue full not allowed on non-async port" ]
   | None -> []
 
 let check_general_port_type ~scope ~loc tu_env (g : Ast.port_instance_general) =
@@ -402,7 +382,7 @@ let check_general_port_spec ~scope ~loc tu_env (comp : Ast.def_component)
     (g : Ast.port_instance_general) =
   (if g.kind = Async_input && comp.kind = Passive then
      [
-       error ~sm_name:scope loc
+       error ~scope loc
          (Fmt.str "async input port '%s' not allowed in passive component"
             g.name.data);
      ]
@@ -426,18 +406,12 @@ let special_port_allows_input_kind = function
 let check_non_async_special ~scope (s : Ast.port_instance_special) =
   (match s.priority with
     | Some e ->
-        [
-          error ~sm_name:scope e.loc
-            "priority not allowed on non-async special port";
-        ]
+        [ error ~scope e.loc "priority not allowed on non-async special port" ]
     | None -> [])
   @
   match s.queue_full with
   | Some qf ->
-      [
-        error ~sm_name:scope qf.loc
-          "queue full not allowed on non-async special port";
-      ]
+      [ error ~scope qf.loc "queue full not allowed on non-async special port" ]
   | None -> []
 
 (* Only a product recv port has an input kind, and it must. *)
@@ -445,7 +419,7 @@ let check_special_input_kind ~scope ~loc (s : Ast.port_instance_special) =
   (if Option.is_some s.input_kind && not (special_port_allows_input_kind s.kind)
    then
      [
-       error ~sm_name:scope loc
+       error ~scope loc
          (Fmt.str "input kind not allowed on %s port"
             (string_of_special_port_kind s.kind));
      ]
@@ -453,7 +427,7 @@ let check_special_input_kind ~scope ~loc (s : Ast.port_instance_special) =
   @
   if Option.is_none s.input_kind && special_port_allows_input_kind s.kind then
     [
-      error ~sm_name:scope loc
+      error ~scope loc
         (Fmt.str "%s port requires an input kind (sync, async, or guarded)"
            (string_of_special_port_kind s.kind));
     ]
@@ -468,7 +442,7 @@ let check_special_port_spec ~scope ~loc tu_env (comp : Ast.def_component)
     | None -> [])
   @ (if is_async && comp.kind = Passive then
        [
-         error ~sm_name:scope loc
+         error ~scope loc
            (Fmt.str "async special port '%s' not allowed in passive component"
               s.name.data);
        ]
@@ -495,7 +469,7 @@ let check_sm_instance ~scope ~loc tu_env (comp : Ast.def_component)
   @
   if comp.kind = Passive then
     [
-      error ~sm_name:scope loc
+      error ~scope loc
         (Fmt.str "state machine instance '%s' not allowed in passive component"
            smi.name.data);
     ]
@@ -514,7 +488,7 @@ let check_duplicate_limits ~scope (limits : Ast.tlm_limit list) =
       match Hashtbl.find_opt seen kind.data with
       | Some (prev : Ast.loc) ->
           Some
-            (errorf ~sm_name:scope kind.loc "duplicate %s limit (first at %a)"
+            (errorf ~scope kind.loc "duplicate %s limit (first at %a)"
                (string_of_limit_kind kind.data)
                Ast.pp_loc prev)
       | None ->
@@ -573,7 +547,7 @@ let check_member ~scope ~loc tu_env (comp : Ast.def_component)
       @
       if comp.kind = Passive then
         [
-          error ~sm_name:scope loc
+          error ~scope loc
             (Fmt.str "internal port '%s' not allowed in passive component"
                ip.name.data);
         ]
@@ -689,7 +663,7 @@ let check_all_duplicate_ids ~scope tu_env members =
           match Hashtbl.find_opt seen (seq, id) with
           | Some (prev : Ast.loc) ->
               Some
-                (errorf ~sm_name:scope loc "duplicate %s 0x%X (first at %a)"
+                (errorf ~scope loc "duplicate %s 0x%X (first at %a)"
                    (string_of_sequence seq) id Ast.pp_loc prev)
           | None ->
               Hashtbl.replace seen (seq, id) loc;
@@ -708,7 +682,7 @@ let check_duplicate_special_ports ~scope members =
             match Hashtbl.find_opt seen kind_str with
             | Some (prev_loc : Ast.loc) ->
                 [
-                  error ~sm_name:scope n.loc
+                  error ~scope n.loc
                     (Fmt.str "duplicate %s port (first at %a)" kind_str
                        Ast.pp_loc prev_loc);
                 ]
@@ -733,7 +707,7 @@ let check_passive_async_imports ~scope tu_env (comp : Ast.def_component) =
             with
             | Some port ->
                 [
-                  errorf ~sm_name:scope port.loc
+                  errorf ~scope port.loc
                     "passive component '%s' imports async input port '%s' \
                      through interface '%s'"
                     comp.name.data port.data name;
@@ -768,7 +742,7 @@ let check_import_port_conflicts ~scope tu_env (comp : Ast.def_component) =
               match Hashtbl.find_opt comp_ports port.data with
               | Some (prev_loc : Ast.loc) ->
                   Some
-                    (errorf ~sm_name:scope n.loc
+                    (errorf ~scope n.loc
                        "import '%s' introduces port '%s' which conflicts with \
                         existing port at %a"
                        name port.data Ast.pp_loc prev_loc)
@@ -791,7 +765,7 @@ let check_duplicate_interface_imports ~scope (comp : Ast.def_component) =
             match Hashtbl.find_opt seen name with
             | Some (prev_loc : Ast.loc) ->
                 [
-                  error ~sm_name:scope n.loc
+                  error ~scope n.loc
                     (Fmt.str "duplicate interface import '%s' (first at %a)"
                        name Ast.pp_loc prev_loc);
                 ]
@@ -824,7 +798,7 @@ let check_single_port_match ~scope ~loc port_names port_sizes
   let same =
     if p1.data = p2.data then
       [
-        error ~sm_name:scope loc
+        error ~scope loc
           (Fmt.str "port matching: '%s' matched with itself" p1.data);
       ]
     else []
@@ -832,7 +806,7 @@ let check_single_port_match ~scope ~loc port_names port_sizes
   let undef1 =
     if not (Hashtbl.mem port_names p1.data) then
       [
-        error ~sm_name:scope p1.loc
+        error ~scope p1.loc
           (Fmt.str "port matching: '%s' is not a port instance" p1.data);
       ]
     else []
@@ -840,7 +814,7 @@ let check_single_port_match ~scope ~loc port_names port_sizes
   let undef2 =
     if not (Hashtbl.mem port_names p2.data) then
       [
-        error ~sm_name:scope p2.loc
+        error ~scope p2.loc
           (Fmt.str "port matching: '%s' is not a port instance" p2.data);
       ]
     else []
@@ -853,7 +827,7 @@ let check_single_port_match ~scope ~loc port_names port_sizes
       with
       | Some (Some s1), Some (Some s2) when s1 <> s2 ->
           [
-            error ~sm_name:scope loc
+            error ~scope loc
               (Fmt.str "port matching: '%s' has size %d but '%s' has size %d"
                  p1.data s1 p2.data s2);
           ]
@@ -897,7 +871,7 @@ let check_displayable_params ~scope tu_env what (params : Ast.formal_param_list)
       if displayable tu_env fp.type_.data then None
       else
         Some
-          (errorf ~sm_name:scope fp.type_.loc
+          (errorf ~scope fp.type_.loc
              "%s parameter '%s' type is not displayable" what fp.name.data))
     params
 
@@ -905,10 +879,7 @@ let check_displayable_members ~scope tu_env (comp : Ast.def_component) =
   let check what (name : Ast.ident Ast.node) (tn : Ast.type_name Ast.node) =
     if displayable tu_env tn.data then []
     else
-      [
-        errorf ~sm_name:scope tn.loc "%s '%s' type is not displayable" what
-          name.data;
-      ]
+      [ errorf ~scope tn.loc "%s '%s' type is not displayable" what name.data ]
   in
   List.concat_map
     (fun ann ->
@@ -952,7 +923,7 @@ let check_intf_duplicate_ports ~scope (intf : Ast.def_interface) =
             match Hashtbl.find_opt seen name.data with
             | Some (prev_loc : Ast.loc) ->
                 [
-                  error ~sm_name:scope n.loc
+                  error ~scope n.loc
                     (Fmt.str "duplicate port '%s' (first at %a)" name.data
                        Ast.pp_loc prev_loc);
                 ]
@@ -987,7 +958,7 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
             match Hashtbl.find_opt seen name with
             | Some (prev_loc : Ast.loc) ->
                 [
-                  error ~sm_name:scope n.loc
+                  error ~scope n.loc
                     (Fmt.str "duplicate interface import '%s' (first at %a)"
                        name Ast.pp_loc prev_loc);
                 ]
@@ -998,10 +969,12 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
       | _ -> [])
     intf.members
 
-let check_definition ~scope ~path:_ env (n : Ast.module_member Ast.node) =
+let check_definition ~scope env (n : Ast.module_member Ast.node) =
   match n.data with
   | Ast.Def_component c ->
-      check_component ~scope:(scope ^ "." ^ c.name.data) ~loc:n.loc env c
+      check_component
+        ~scope:(scope @ [ (`Component, c.name.data) ])
+        ~loc:n.loc env c
   | Ast.Def_port p -> check_port_def ~scope p
   | Ast.Def_interface i -> check_interface ~scope env i
   | _ -> []

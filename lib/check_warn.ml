@@ -1,13 +1,13 @@
 open Check_env
 
-let missing_signal_warnings ~sm_name all_signals covered (st : Ast.def_state) =
+let missing_signal_warnings ~sm all_signals covered (st : Ast.def_state) =
   let missing = SSet.diff all_signals covered in
   SSet.elements missing
   |> List.map (fun sig_name ->
-      warning ~sm_name st.name.loc
+      warning ~scope:sm st.name.loc
         (Fmt.str "signal '%s' not handled in state '%s'" sig_name st.name.data))
 
-let signal_coverage ~sm_name env members =
+let signal_coverage ~sm env members =
   let all_signals =
     SMap.fold (fun name _ acc -> SSet.add name acc) env.signals SSet.empty
   in
@@ -17,7 +17,7 @@ let signal_coverage ~sm_name env members =
       let covered = SSet.union inherited (state_direct_signals st) in
       if state_has_substates st then
         List.concat_map (walk_state ~inherited:covered) (collect_substates st)
-      else missing_signal_warnings ~sm_name all_signals covered st
+      else missing_signal_warnings ~sm all_signals covered st
     in
     List.concat_map
       (walk_state ~inherited:SSet.empty)
@@ -201,7 +201,7 @@ let backward_reachable rev_graph seeds =
 
 (* The states of a cycle from which no path reaches a state without
    transitions. *)
-let liveness ~sm_name members =
+let liveness ~sm members =
   let graph, locs = build_state_graph members in
   if SMap.cardinal graph <= 1 then []
   else
@@ -221,7 +221,7 @@ let liveness ~sm_name members =
           let states = SSet.elements scc in
           let repr = List.hd states in
           [
-            warning ~sm_name (SMap.find repr locs)
+            warning ~scope:sm (SMap.find repr locs)
               (Fmt.str "states {%s} form a cycle with no exit"
                  (String.concat ", " (List.map (fun s -> "'" ^ s ^ "'") states)));
           ])
@@ -282,13 +282,13 @@ let collect_used_names members =
     members;
   used
 
-let unused_declarations ~sm_name (env : env) members =
+let unused_declarations ~sm (env : env) members =
   let used = collect_used_names members in
   let check_unused kind used declared =
     SMap.fold
       (fun name loc acc ->
         if Hashtbl.mem used name then acc
-        else warning ~sm_name loc (Fmt.str "unused %s '%s'" kind name) :: acc)
+        else warning ~scope:sm loc (Fmt.str "unused %s '%s'" kind name) :: acc)
       declared []
   in
   check_unused "action" used.actions env.actions
@@ -296,14 +296,14 @@ let unused_declarations ~sm_name (env : env) members =
   @ check_unused "signal" used.signals env.signals
 
 (* The states that handle a signal that an ancestor handles. *)
-let transition_shadowing ~sm_name members =
+let transition_shadowing ~sm members =
   let rec walk_state ~parent_signals (st : Ast.def_state) =
     let my_signals = state_direct_signals st in
     let shadowed = SSet.inter my_signals parent_signals in
     let warnings =
       SSet.fold
         (fun sig_name acc ->
-          warning ~sm_name st.name.loc
+          warning ~scope:sm st.name.loc
             (Fmt.str "state '%s' shadows parent handler for signal '%s'"
                st.name.data sig_name)
           :: acc)
@@ -326,7 +326,7 @@ let transition_shadowing ~sm_name members =
 
 (* The leaf states that neither they nor their ancestors give a transition,
    in a state machine with signals: they react to no signal. *)
-let deadlock_states ~sm_name (env : env) members =
+let deadlock_states ~sm (env : env) members =
   if SMap.is_empty env.signals then []
   else
     let state_has_transitions (st : Ast.def_state) =
@@ -351,7 +351,7 @@ let deadlock_states ~sm_name (env : env) members =
       | false, true -> []
       | false, false ->
           [
-            warning ~sm_name st.name.loc
+            warning ~scope:sm st.name.loc
               (Fmt.str
                  "state '%s' has no outgoing transitions (potential deadlock)"
                  st.name.data);
