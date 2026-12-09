@@ -76,7 +76,7 @@ state machine Thermostat {
 
 `ofpp check` accepts it, with three warnings about the final state `Off`:
 
-<!-- $MDX dir=doc -->
+<!-- $MDX dir=doc,set-LC_ALL=C.UTF-8,set-COLUMNS=80 -->
 ```sh
 $ ofpp check Thermostat.fpp
 ╭───┬─────────────────────┬────────────┬─────────────────────────────────────╮
