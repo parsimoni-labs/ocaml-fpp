@@ -724,3 +724,22 @@ Full pipeline: SM + topology wiring
     ALERT #4: Pressure 800 below min
   pipeline: OK
   pipeline_compile: OK
+
+The interface of a unikernel compiles on its own: it declares the type of
+each value that a group binding returns, here that of b
+  $ cat > exports.fpp <<EOF
+  > port P
+  > passive component A { async input port connect: P }
+  > passive component B { output port a: P }
+  > instance a: A base id 0x100
+  > instance b: B base id 0x200
+  > topology T {
+  >   instance a
+  >   instance b
+  >   connections Start { b.a -> a.connect }
+  > }
+  > EOF
+  $ ofpp to-ml --topologies T exports.fpp
+  $ mkdir exports && cp main.mli exports/
+  $ echo "type 'a t = 'a" > exports/lwt.ml
+  $ ocamlopt -c exports/lwt.ml exports/main.mli -I exports

@@ -1393,6 +1393,8 @@ let two = lazy (
   let* c = Lazy.force one in
   B.connect c)|}
 
+(* The interface declares the type of each value that a group binding
+   returns, so that it compiles. *)
 let test_value_exports_mli () =
   check_output ~msg:"value exports"
     (render_topo_mli value_exports)
@@ -1400,8 +1402,12 @@ let test_value_exports_mli () =
 
 [@@@ocamlformat "disable"]
 
-module C : sig end
-module B : sig end
+module C : sig
+  type t
+end
+module B : sig
+  type t
+end
 
 val one : C.t Lwt.t Lazy.t
 (** [one] starts the instances of its connection group when forced. *)
