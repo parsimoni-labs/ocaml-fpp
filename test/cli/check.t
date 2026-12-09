@@ -52,6 +52,14 @@ Verbose output with a component
   $ ofpp check -v comp.fpp
   ✓ comp.fpp (1 component, 0 state machines, 0 topologies)
 
+Count the state machines of a component with those of the modules
+  $ cat > sm.fpp <<EOF
+  > module M { state machine A }
+  > passive component C { state machine S }
+  > EOF
+  $ ofpp check -v sm.fpp
+  ✓ sm.fpp (1 component, 2 state machines, 0 topologies)
+
 Expand include specifiers, relative to the including file
   $ mkdir -p ports
   $ cat > ports/ports.fppi <<EOF

@@ -139,22 +139,11 @@ let string_of_async_kind : Topology.async_kind -> string = function
   | Internal -> "internal port"
   | State_machine -> "state machine instance"
 
-(* The async inputs of [comp], each at its specifier: those that
-   {!Topology.async_inputs} finds in the member alone. *)
-let async_inputs tu_env (comp : Ast.def_component) =
-  List.concat_map
-    (fun ann ->
-      let (n : Ast.component_member Ast.node) = Ast.unannotate ann in
-      List.map
-        (fun i -> (n.loc, i))
-        (Topology.async_inputs tu_env { comp with members = [ ann ] }))
-    comp.members
-
 (* As fpp-check, an active or queued component has an async input, and a
    passive one has none: [comp] has the ports of its imports, each at its
    specifier in the interface. *)
 let check_async_inputs ~scope ~loc tu_env (comp : Ast.def_component) =
-  match (comp.kind, async_inputs tu_env comp) with
+  match (comp.kind, Topology.async_inputs tu_env comp) with
   | (Active | Queued), [] ->
       [
         errorf ~scope loc "%s component '%s' must have at least one async input"
@@ -164,8 +153,8 @@ let check_async_inputs ~scope ~loc tu_env (comp : Ast.def_component) =
   | (Active | Queued), _ :: _ -> []
   | Passive, inputs ->
       List.map
-        (fun (loc, (i : Topology.async_input)) ->
-          errorf ~scope loc "passive component '%s' may not have %s '%s'"
+        (fun (i : Topology.async_input) ->
+          errorf ~scope i.loc "passive component '%s' may not have %s '%s'"
             comp.name.data
             (string_of_async_kind i.kind)
             i.name)
@@ -516,7 +505,7 @@ type port_member = {
    internal port that [classify] finds, and at an import, those of the
    interface it imports. *)
 let port_members tu_env classify members =
-  let port ~loc ?imported (p : Ast.spec_port_instance) =
+  let port ~loc ~imported (p : Ast.spec_port_instance) =
     let special = match p with Special s -> Some s.kind | General _ -> None in
     { loc; name = (Ast.port_instance_name p).data; special; imported }
   in
@@ -525,11 +514,11 @@ let port_members tu_env classify members =
       let n = Ast.unannotate ann in
       let loc = n.Ast.loc in
       match classify n.Ast.data with
-      | Some (`Port p) -> [ port ~loc p ]
+      | Some (`Port p) -> [ port ~loc ~imported:None p ]
       | Some (`Internal (id : Ast.ident Ast.node)) ->
           [ { loc; name = id.data; special = None; imported = None } ]
       | Some (`Import (qi : Ast.qual_ident Ast.node)) ->
-          let imported = Ast.string_of_qual_ident qi.data in
+          let imported = full_name_of Interface tu_env qi.data in
           List.map
             (fun (_, (_, (p : _ Ast.node), _)) -> port ~loc ~imported p.data)
             (interface_ports tu_env qi.data)
@@ -675,29 +664,13 @@ let check_component ~scope ~loc tu_env (comp : Ast.def_component) =
 let check_port_def ~scope (p : Ast.def_port) =
   check_duplicate_params ~scope p.params
 
-(* As fpp-check, an interface imports another one once: a repeated import
-   brings no port. *)
+(* As fpp-check, an interface imports another one once, by whatever name: a
+   repeated import brings no port. *)
 let check_interface ~scope tu_env (intf : Ast.def_interface) =
-  let imports =
-    List.filter_map
-      (fun ann ->
-        let n = Ast.unannotate ann in
-        match n.Ast.data with
-        | Ast.Import qi -> Some (ann, n.loc, qi)
-        | Ast.Port_instance _ -> None)
-      intf.members
-  in
-  let repeated =
-    repeats
-      (fun (_, _, (qi : Ast.qual_ident Ast.node)) ->
-        [ Ast.string_of_qual_ident qi.data ])
-      imports
-  in
-  let once =
-    List.filter
-      (fun ann ->
-        not (List.exists (fun ((a, _, _), _, _) -> a == ann) repeated))
-      intf.members
+  let imported ann =
+    match (Ast.unannotate ann).Ast.data with
+    | Ast.Import qi -> Option.to_list (full_name_of Interface tu_env qi.data)
+    | Ast.Port_instance _ -> []
   in
   List.concat_map
     (fun ann ->
@@ -710,18 +683,17 @@ let check_interface ~scope tu_env (intf : Ast.def_interface) =
       | _ -> [])
     intf.members
   @ List.map
-      (fun ((_, loc, (qi : Ast.qual_ident Ast.node)), _, (_, first, _)) ->
-        duplicate ~scope ~previous:"occurrence" loc
-          (Fmt.str "duplicate interface import '%s'"
-             (Ast.string_of_qual_ident qi.data))
-          first)
-      repeated
+      (fun (ann, name, first) ->
+        duplicate ~scope ~previous:"occurrence" (Ast.unannotate ann).Ast.loc
+          (Fmt.str "duplicate interface import '%s'" name)
+          (Ast.unannotate first).Ast.loc)
+      (repeats imported intf.members)
   @ check_port_members ~scope
       (port_members tu_env
          (function
            | Ast.Port_instance p -> Some (`Port p)
            | Import qi -> Some (`Import qi))
-         once)
+         (distinct imported intf.members))
 
 let check_definition ~scope env (n : Ast.module_member Ast.node) =
   match n.data with

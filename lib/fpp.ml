@@ -213,8 +213,7 @@ let components tu =
     (function Ast.Def_component c -> Some c | _ -> None)
     tu.Ast.tu_members
 
-let topologies tu =
-  List.map (fun (t : Topology.t) -> t.topo) (Topology.expand_all tu)
+let topologies tu = List.map snd (Topology.topologies tu)
 
 let port_defs tu =
   collect (function Ast.Def_port p -> Some p | _ -> None) tu.Ast.tu_members
@@ -225,9 +224,7 @@ let constants tu =
     tu.Ast.tu_members
 
 let state_machines tu =
-  collect
-    (function Ast.Def_state_machine sm -> Some sm | _ -> None)
-    tu.Ast.tu_members
+  List.map snd (Check_tu_env.state_machines tu.Ast.tu_members)
 
 type endpoint = Topology.endpoint = {
   instance : string;

@@ -473,6 +473,25 @@ let test_import_interface_ok () =
    of fpp-check. A component holds its own ports and those of its imports in
    their order, and imports an interface twice when its ports allow it; an
    interface imports one once. *)
+(* As fpp-check, an import is of the interface that its name resolves to:
+   two names of one interface import it twice. *)
+let test_import_by_full_name () =
+  Alcotest.(check (list string))
+    "errors"
+    [
+      "6:5: duplicate interface import 'M.I' (previous occurrence at \
+       <string>:5:5)";
+    ]
+    (error_lines
+       {|module M {
+  port P
+  interface I { sync input port p: P }
+  interface J {
+    import I
+    import .M.I
+  }
+}|})
+
 let test_duplicates () =
   Alcotest.(check (list string))
     "errors"
@@ -596,6 +615,7 @@ let suite =
     [
       Alcotest.test_case "throttle_period" `Quick test_throttle_period;
       Alcotest.test_case "duplicates" `Quick test_duplicates;
+      Alcotest.test_case "import by full name" `Quick test_import_by_full_name;
       Alcotest.test_case "imported_duplicates" `Quick test_imported_duplicates;
       Alcotest.test_case "passive_component" `Quick test_passive_component;
       Alcotest.test_case "passive_with_sync_port" `Quick

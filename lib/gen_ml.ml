@@ -107,16 +107,6 @@ let entry ~wrap target topos =
           os = (entry_target target).os;
         }
 
-(* The state machines of [tu] and of its modules, each with its full name. *)
-let state_machines (tu : Ast.translation_unit) =
-  List.filter_map
-    (fun (path, ann) ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Def_state_machine (sm : Ast.def_state_machine) ->
-          Some (String.concat "." (path @ [ sm.name.data ]), sm)
-      | _ -> None)
-    (Ast.in_modules tu.tu_members)
-
 (* The definitions [defs] among [all], each once, by its full name: a unit of
    the file. *)
 let units_of defs all =
@@ -129,7 +119,7 @@ let v tu job =
     | Library { sms; topologies } -> (sms, topologies, [])
     | Unikernel { topologies; names; _ } -> ([], topologies, names)
   in
-  let sms = units_of sms (state_machines tu)
+  let sms = units_of sms (Check_tu_env.state_machines tu.Ast.tu_members)
   and topologies = units_of defs (Topology.topologies tu) in
   let parts =
     Gen_ml_names.name_parts (List.map fst sms @ List.map fst topologies)
