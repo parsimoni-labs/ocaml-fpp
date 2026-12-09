@@ -145,6 +145,8 @@ let test_event_throttle_ranges () =
   expect_error ~substr:zero (event "throttle -0.5");
   expect_error ~substr:"invalid integer value -1: value may not be negative"
     (event "throttle -1.5");
+  expect_error ~substr:"invalid integer value -4294967296: value out of range"
+    (event "throttle -0x100000000");
   expect_error ~substr:"cannot convert"
     (event "throttle 10 every { seconds = 1, minutes = 10 }");
   expect_error ~substr:"useconds"

@@ -270,7 +270,9 @@ let init_spec_overrides (d : Topology.instance_def) =
   List.iter
     (fun ann ->
       let si : Ast.spec_init = (Ast.unannotate ann).Ast.data in
-      match Check_tu_env.eval_int d.inst_env si.phase with
+      match
+        fst (Check_tu_env.eval_int32 ~scope:[] d.inst_env si.phase "init phase")
+      with
       | Some n -> Hashtbl.replace tbl n si.code.data
       | None -> ())
     d.inst.init;

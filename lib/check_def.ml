@@ -188,13 +188,8 @@ let check_spec_locs ~scope tu_env root =
 
 let check_type_string_size ~scope tu_env (type_node : Ast.type_name Ast.node) =
   match type_node.data with
-  | Ast.String (Some sz) -> (
-      let v, d = eval_expr ~scope tu_env sz in
-      d
-      @
-      match int_of_value v with
-      | Some n -> check_string_size ~scope sz n
-      | None -> check_numeric ~scope sz.loc "string size" v)
+  | Ast.String (Some sz) ->
+      snd (eval_string_size ~scope tu_env sz "string size")
   | _ -> []
 
 let check_format_against_type ~scope tu_env fmt_opt type_node =
