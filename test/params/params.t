@@ -63,3 +63,72 @@ Defaults that are not literals take the values of their constant expressions
   > IMPL
   $ compile tuner.ml params.ml main.ml && ./params.exe
   offset -1, steps 3, ratio 2, wide -16
+
+A base id and the overrides of an instance are constant expressions, which
+the generated code takes the values of
+  $ cat > params.fpp <<EOF
+  > constant Level = 3
+  > passive component Mixer {
+  >   param gain: F64 default 1.0
+  >   param level: U32
+  >   param offset: I32
+  > }
+  > instance mixer: Mixer base id 0x100 + 1
+  > topology V {
+  >   instance mixer(level = Level, offset = -(Level + 1))
+  > }
+  > EOF
+  $ ofpp to-ml params.fpp > params.ml
+  $ cat > mixer.ml <<'IMPL'
+  > let connect ~gain ~level ~offset =
+  >   Printf.printf "gain %g, level %d, offset %d\n" gain level offset
+  > IMPL
+  $ cat > main.ml <<'IMPL'
+  > let () =
+  >   Mirage_runtime.with_argv
+  >     (Mirage_runtime.runtime_args ())
+  >     "params" [| "params" |];
+  >   Lazy.force Params.connect
+  > IMPL
+  $ compile mixer.ml params.ml main.ml && ./params.exe
+  gain 1, level 3, offset -4
+
+An override that OCaml cannot write in the type of its parameter is an error
+  $ cat > params.fpp <<EOF
+  > passive component Mixer {
+  >   param level: U32
+  > }
+  > instance mixer: Mixer base id 0x100
+  > topology W {
+  >   instance mixer(level = "high")
+  > }
+  > EOF
+  $ ofpp to-ml params.fpp
+  ✗ params.fpp:6:26: OCaml cannot write the value "high" in the type U32
+  [1]
+
+A parameter is bound to its own name, or to the names of its instance and its
+own where another parameter of the topology has a name that is spelt the same
+in OCaml. Two parameters bound to the same name, or one bound to the name of an
+instance, are errors
+  $ cat > params.fpp <<EOF
+  > passive component Mixer {
+  >   param c: U32
+  >   param bC: U32
+  > }
+  > passive component Tuner {
+  >   param gain: F64
+  > }
+  > instance a_b: Mixer base id 0x100
+  > instance a: Mixer base id 0x200
+  > instance gain: Tuner base id 0x300
+  > topology X {
+  >   instance a_b
+  >   instance a
+  >   instance gain
+  > }
+  > EOF
+  $ ofpp to-ml params.fpp
+  ✗ params.fpp:3:9: error: parameter 'a_b.c' and parameter 'a.bC' have the same OCaml name a_b_c
+  ✗ params.fpp:6:9: error: parameter 'gain.gain' has the OCaml name gain, which the generated module defines
+  [1]
