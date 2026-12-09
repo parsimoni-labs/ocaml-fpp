@@ -335,6 +335,15 @@ let in_scopes f ~scope env members =
   go ~scope env members
 
 let qualified scope name = String.concat "." (List.map snd scope @ [ name ])
+
+let state_machines members =
+  in_scopes
+    (fun ~scope _ (n : Ast.module_member Ast.node) ->
+      match n.data with
+      | Ast.Def_state_machine sm -> [ (qualified scope sm.name.data, sm) ]
+      | _ -> [])
+    ~scope:[] (build_tu_env members) members
+
 let root env = match List.rev env with [] -> [] | top :: _ -> [ top ]
 
 (* The last definition of [name] in [scope] that is in the name group [g]. *)

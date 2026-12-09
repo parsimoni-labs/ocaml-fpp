@@ -160,6 +160,13 @@ val qualified : Check_env.scope -> string -> string
 (** [qualified scope name] is the qualified name of the definition [name] in
     [scope]. *)
 
+val state_machines :
+  Ast.module_member Ast.node Ast.annotated list ->
+  (string * Ast.def_state_machine) list
+(** [state_machines members] is each state machine that [members] define, in
+    their modules and their components, with its full name, in source order: the
+    state machines whose bodies {!in_scopes} enters. *)
+
 val merge_modules :
   Ast.module_member Ast.node Ast.annotated list ->
   Ast.module_member Ast.node Ast.annotated list

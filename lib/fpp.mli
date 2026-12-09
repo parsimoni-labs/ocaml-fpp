@@ -110,7 +110,7 @@ val components : Ast.translation_unit -> Ast.def_component list
 
 val topologies : Ast.translation_unit -> Ast.def_topology list
 (** [topologies tu] is the topology definitions of [tu] and of its modules, in
-    the order of {!flatten}. *)
+    source order, not expanded. *)
 
 val port_defs : Ast.translation_unit -> Ast.def_port list
 (** [port_defs tu] is the port definitions of [tu] and of its modules. *)
@@ -120,8 +120,8 @@ val constants : Ast.translation_unit -> Ast.def_constant list
     those inside a component. *)
 
 val state_machines : Ast.translation_unit -> Ast.def_state_machine list
-(** [state_machines tu] is the state machine definitions of [tu] and of its
-    modules, not those inside a component. *)
+(** [state_machines tu] is the state machine definitions of [tu], of its modules
+    and of its components, in source order. *)
 
 (** {2:flatten Flattened topologies} *)
 
