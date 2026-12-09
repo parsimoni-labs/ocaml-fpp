@@ -53,12 +53,6 @@ type error = { msg : string; file : string; line : int; col : int }
 exception Parse_error of error
 (** The exception for parse errors. *)
 
-(**/**)
-
-exception Lexer_error of string * Lexing.position
-
-(**/**)
-
 val pp_error : error Fmt.t
 (** [pp_error] formats a parse error as [file:line:col: msg]. *)
 

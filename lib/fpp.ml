@@ -10,7 +10,6 @@ module Model = Model
 type error = { msg : string; file : string; line : int; col : int }
 
 exception Parse_error of error
-exception Lexer_error = Lexer.Error
 
 let pp_error ppf e = Fmt.pf ppf "%s:%d:%d: %s" e.file e.line e.col e.msg
 
