@@ -22,12 +22,6 @@ val string_of_target : target -> string
 (** [string_of_target t] is the name of [t] that {!target_of_string} reads:
     ["macosx"] for {!MacOS}. *)
 
-(** {1:names Names} *)
-
-val module_name : string -> string
-(** [module_name name] is the OCaml module name of the FPP definition [name]:
-    [name] with its first letter capitalised. *)
-
 (** {1:sm State machines} *)
 
 val errors : Ast.def_state_machine -> Check.diagnostic list
@@ -45,84 +39,67 @@ val pp : Ast.def_state_machine Fmt.t
       on some state machines that have errors in {!Check.run}, and on those that
       have errors in {!errors}. *)
 
-(** {1:topologies Topologies} *)
+(** {1:files Files} *)
 
-type topologies
-(** The type for topologies generated together. *)
+(** The type for the units of a file. *)
+type unit_ =
+  | Sm of Ast.def_state_machine
+  | Topology of Gen_ml_topology.topology
 
-type topology
-(** The type for topologies to generate OCaml from, expanded. *)
+type entry = {
+  name : string;  (** The name of the unikernel. *)
+  force : string;  (** The lazy group binding that starts it. *)
+  os : string;  (** The OS module that runs its main loop. *)
+}
+(** The type for the [Mirage_runtime] entry points of unikernels. *)
 
-val topologies :
-  Ast.translation_unit ->
-  Ast.def_topology list ->
-  (topologies, Check.diagnostic list) result
-(** [topologies tu defs] is the topologies [defs] of [tu], generated together,
-    or why they cannot be generated, which FPP accepts: each instance whose
-    variable is spelt as that of one before it, then each value that they bind
-    to the same name as one before it, or as an instance or a group binding of a
-    topology, then each override [instance i(p = v)] that OCaml cannot write in
-    the type of [p]. An instance is named after its own name, or after its full
-    name, its parts joined by [_], where another instance has an own name that
-    is spelt the same in OCaml. The values bound are the terms of the parameters
-    that are not optional and that no override or init spec sets, and the
-    arguments that Runtime instances give, once each. A value is bound to its
-    own name in snake case, or to the names of its instance and its own, joined
-    by [_], where another of them has a name that is spelt the same in OCaml. *)
+type file = {
+  wrap : bool;  (** [true] iff each unit is in a module named after it. *)
+  module_types : (string * string) list;
+  terms : Gen_ml_topology.term list;
+  units : unit_ list;
+  entry : entry option;
+  selected : string list;
+      (** The names of the topologies that the file is generated from, which an
+          interface with no declarations names. *)
+}
+(** The type for the generated code of FPP definitions. *)
 
-val topology_list : topologies -> topology list
-(** [topology_list t] is the expansion of each topology of [t] that generates
-    code: one with an instance whose component is not named [Runtime]. *)
+(** The type for what to generate. *)
+type job =
+  | Library of {
+      sms : Ast.def_state_machine list;
+      topologies : Ast.def_topology list;
+    }  (** The state machines [sms] and the topologies [topologies]. *)
+  | Unikernel of {
+      topologies : Ast.def_topology list;
+      names : string list;
+      target : target;
+    }
+      (** The topologies [topologies], selected by [names], and one entry point
+          for them on [target]. *)
 
-val topology_name : topology -> string
-(** [topology_name t] is the name of [t], as defined. *)
+val v : Ast.translation_unit -> job -> (file, Check.diagnostic list) result
+(** [v tu job] is the code of [job], or why it cannot be generated, which FPP
+    accepts: the errors that {!Check.run} reports in its state machines, or else
+    those of {!errors}, then those of {!Gen_ml_topology.v} in its topologies. In
+    a unikernel, the entry point parses [Mirage_bootvar.argv], sets up logging
+    and the random number generator, forces the last lazy group binding of the
+    last topology, and runs the main loop of the OS module of the target:
+    [Unix_os] for {!Unix} and {!MacOS}, [Xen_os] for {!Xen} and {!Qubes},
+    [Solo5_os] otherwise. A unikernel whose topologies have no group binding has
+    no entry point. *)
 
-val pp_parameters : topologies Fmt.t
-(** [pp_parameters] formats the terms that the parameters of the topologies are
-    bound to, each registered once under its flag: its OCaml name in kebab case.
-    They must come before {!pp_topology}. *)
+val pp_ml : file Fmt.t
+(** [pp_ml] formats the code of a file, with ocamlformat disabled: its module
+    types, its state machines, the terms of its topologies, each registered once
+    under its flag, its topologies, then its entry point. *)
 
-val pp_topology : topology Fmt.t
-(** [pp_topology] formats a topology as OCaml code. *)
-
-val topology_active_instance_names : topology -> (string * string) list
-(** [topology_active_instance_names t] is [(name, name)] for each lazy group
-    binding of [t], in the order that {!pp_topology} formats them.
-    {!val-pp_entry_point} forces the last one. *)
-
-val pp_entry_point :
-  Format.formatter ->
-  target:target ->
-  topo_name:string ->
-  (string * string) list ->
-  unit
-(** [pp_entry_point ppf ~target ~topo_name names] formats a [Mirage_runtime]
-    entry point named [topo_name]. It parses [Mirage_bootvar.argv], sets up
-    logging and the random number generator, forces the lazy binding named by
-    the first component of the last element of [names], and runs the main loop
-    of the OS module of [target]: [Unix_os] for {!Unix} and {!MacOS}, [Xen_os]
-    for {!Xen} and {!Qubes}, [Solo5_os] otherwise. It formats nothing if [names]
-    is empty. *)
-
-val has_module_types : topologies -> bool
-(** [has_module_types t] is [true] iff a topology of [t] has an instance whose
-    component has interface ports and imports an interface. *)
-
-val pp_module_types : topologies Fmt.t
-(** [pp_module_types] formats [module type X = P] for each instance [X] of the
-    topologies whose component has interface ports and imports [P], once each,
-    after an empty line. They must come before {!pp_parameters}. *)
-
-(** {2:mli Interfaces} *)
-
-val pp_mli_module_types : topologies Fmt.t
-(** [pp_mli_module_types] formats the module types of {!pp_module_types}, one
-    per line, for an interface. *)
-
-val pp_topology_mli : ?types:topologies -> topology Fmt.t
-(** [pp_topology_mli ~types] formats the interface of a topology: the module
-    types of [types], if any, a module declaration for each instance whose
-    component is not named [Runtime], and a [val] for each lazy group binding.
-    An instance whose component has an [import] gets that module type; another
-    instance that is not a leaf gets [sig type t end]; a leaf instance with a
-    qualified component path gets a module alias. *)
+val pp_mli : file Fmt.t
+(** [pp_mli] formats the interface of the topologies of a file, with ocamlformat
+    disabled after its doc comment: its module types, then, for each topology, a
+    module declaration for each instance whose component is not named [Runtime]
+    and a [val] for each lazy group binding. An instance whose component has an
+    [import] gets that module type; another instance that is not a leaf gets
+    [sig type t end]; a leaf instance with a qualified component path gets a
+    module alias. *)
