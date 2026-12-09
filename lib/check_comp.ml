@@ -1,19 +1,6 @@
 open Check_env
 open Check_tu_env
 
-let has_async_input (comp : Ast.def_component) =
-  List.exists
-    (fun ann ->
-      match (Ast.unannotate ann).Ast.data with
-      | Ast.Spec_port_instance (General g) -> g.kind = Async_input
-      | Ast.Spec_port_instance (Special s) -> (
-          match s.input_kind with Some Async -> true | _ -> false)
-      | Ast.Spec_internal_port _ -> true
-      | Ast.Spec_command c -> c.kind = Async
-      | Ast.Spec_sm_instance _ -> true
-      | _ -> false)
-    comp.members
-
 let has_special_port kind (comp : Ast.def_component) =
   List.exists
     (fun ann ->
@@ -118,27 +105,14 @@ let check_no_ref_params ~scope ~loc what (name : Ast.ident Ast.node)
   then [ errorf ~scope loc "%s '%s' cannot have ref parameters" what name.data ]
   else []
 
-(* The first async input port of [intf], directly or through its imports, at
-   its specifier. *)
-let rec interface_async_input tu_env visited (intf : Ast.def_interface) =
+(* The first async input port of the interface [qi], directly or through its
+   imports, at its specifier. *)
+let interface_async_input tu_env qi =
   List.find_map
-    (fun ann ->
-      let n = Ast.unannotate ann in
-      match n.Ast.data with
-      | Ast.Port_instance (General g) when g.kind = Async_input ->
-          Some { g.name with loc = n.loc }
-      | Ast.Port_instance (Special { input_kind = Some Async; name; _ }) ->
-          Some { name with loc = n.loc }
-      | Ast.Port_instance _ -> None
-      | Ast.Import qi -> (
-          let name = Ast.string_of_qual_ident qi.data in
-          if SSet.mem name visited then None
-          else
-            let visited' = SSet.add name visited in
-            match interface tu_env qi.data with
-            | Some sub -> interface_async_input tu_env visited' sub
-            | None -> None))
-    intf.members
+    (fun (_, (n : Ast.spec_port_instance Ast.node), _) ->
+      let g = Topology.general n.data in
+      if g.kind = Async_input then Some { g.name with loc = n.loc } else None)
+    (Topology.interface_members tu_env qi)
 
 (* The special ports that a kind of dictionary specifier needs, as the FPP spec
    tables them. *)
@@ -218,11 +192,11 @@ let check_product_port_reqs ~scope ~loc comp =
   check_product_ports ~scope ~loc comp
   @ check_containers_and_records ~scope comp
 
-let check_port_requirements ~scope ~loc (comp : Ast.def_component) =
+let check_port_requirements ~scope ~loc tu_env (comp : Ast.def_component) =
   let async_diags =
     match comp.kind with
     | Active | Queued ->
-        if not (has_async_input comp) then
+        if Topology.async_inputs tu_env comp = [] then
           [
             error ~scope loc
               (Fmt.str "%s component '%s' must have at least one async input"
@@ -685,10 +659,7 @@ let check_passive_async_imports ~scope tu_env (comp : Ast.def_component) =
         match (Ast.unannotate ann).Ast.data with
         | Ast.Spec_import_interface qi -> (
             let name = Ast.string_of_qual_ident qi.data in
-            match
-              Option.bind (interface tu_env qi.data)
-                (interface_async_input tu_env SSet.empty)
-            with
+            match interface_async_input tu_env qi with
             | Some port ->
                 [
                   errorf ~scope port.loc
@@ -870,7 +841,7 @@ let check_displayable_members ~scope tu_env (comp : Ast.def_component) =
 let check_component ~scope ~loc tu_env (comp : Ast.def_component) =
   let resolved = Topology.resolve_component tu_env comp in
   let inside = enter_module tu_env comp.name.data in
-  check_port_requirements ~scope ~loc resolved
+  check_port_requirements ~scope ~loc tu_env resolved
   @ List.concat_map
       (fun ann ->
         let n = Ast.unannotate ann in
