@@ -988,6 +988,60 @@ let instances ~ctx ~type_env ~parts ((t : Topology.t), conns) =
   | [] -> None
   | non_rt -> Some (t, non_rt, construction)
 
+(* The root module of the OCaml path [p]. *)
+let root p =
+  match String.index_opt p '.' with Some i -> String.sub p 0 i | None -> p
+
+(* The instances of [instances], with their plans, in the order of the code
+   that defines their modules, whose path [path] names a module in one that
+   an instance before them defines. *)
+let hidden path instances =
+  let rec go before = function
+    | [] -> []
+    | ((i : inst), (pi : instance)) :: rest ->
+        let hider =
+          Option.bind (path pi) (fun p ->
+              List.find_opt
+                (fun (_, (pj : instance)) -> pj.module_ = root p)
+                before)
+        in
+        let error =
+          Option.map
+            (fun ((j : inst), _) ->
+              {
+                Check.severity = `Error;
+                loc = i.def.inst.name.loc;
+                scope = [];
+                msg =
+                  Fmt.str
+                    "instance '%s' has the component %s, in the module %s that \
+                     the module of instance '%s' hides"
+                    i.full i.def.comp_name (root i.def.comp_name) j.full;
+              })
+            hider
+        in
+        Option.to_list error @ go ((i, pi) :: before) rest
+  in
+  go [] instances
+
+(* The instances of [plans] whose component is in a module that the module of
+   an instance before them hides, in the code or in the interface. *)
+let hidden_modules plans =
+  let defined p = match p.definition with Given -> false | _ -> true in
+  let alias p = match p.definition with Alias _ -> true | _ -> false in
+  let code_path p =
+    match p.definition with Alias p | Apply (p, _) -> Some p | Given -> None
+  in
+  let sig_path p = match p.signature with Alias_of p -> Some p | _ -> None in
+  let code =
+    List.filter (fun (_, p) -> alias p) plans
+    @ List.filter (fun (_, p) -> defined p && not (alias p)) plans
+  in
+  let declared = List.filter (fun (_, p) -> p.signature <> Undeclared) plans in
+  first_of
+    ~key:(fun (d : Check.diagnostic) -> d.msg)
+    (hidden code_path code @ hidden sig_path declared)
+
 (* The plan of the topology [t] of instances [non_rt], with the OCaml names
    [names] of the values that the generated code binds, and the overrides that
    OCaml cannot write. *)
@@ -1006,7 +1060,10 @@ let topology ~type_env ~names ((t : Topology.t), non_rt, construction) =
           (fun g -> match g.body with Chain _ -> true | Call -> false)
           groups;
     },
-    List.concat_map (fun (_, (_, errors)) -> errors) plans )
+    List.concat_map (fun (_, (_, errors)) -> errors) plans
+    @ hidden_modules
+        (List.map (fun (i : inst) -> (i, fst (List.assoc i.full plans))) non_rt)
+  )
 
 (* The module type [X = P] of each instance [X] of [instances] whose component
    has operations and imports the interface [P], once each. *)
