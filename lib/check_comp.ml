@@ -73,7 +73,9 @@ let has_records (comp : Ast.def_component) =
 let check_async_port_type ~scope ~loc tu_env (qi : Ast.qual_ident Ast.node)
     port_name =
   let port_def =
-    Option.map snd (find tu_env (fun env -> env.port_defs) qi.data)
+    match symbol `Port tu_env qi.data with
+    | Some { def = Port_def p; _ } -> Some p
+    | _ -> None
   in
   match port_def with
   | Some p -> (

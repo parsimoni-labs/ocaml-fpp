@@ -83,23 +83,12 @@ and expr_uses (e : Ast.expr Ast.node) =
         (fun (m : Ast.struct_member Ast.node) -> expr_uses m.data.value)
         ms
 
-(* The definition that [qi] names in [env], in the name group of [kind], by its
-   full name: a constant of an enum is named by the enum. *)
-let dep env (kind, qi) =
-  match symbol ~want:[ kind ] env qi with
-  | Some s when s.kind = kind -> Some (kind, s.full_name)
-  | _ -> (
-      match qi with
-      | Ast.Qualified (q, id) when kind = Constant -> (
-          match
-            ( symbol ~want:[ Type ] env q.data,
-              find env (fun e -> e.enums) q.data )
-          with
-          | Some { kind = Type; full_name; _ }, Some (_, e)
-            when enum_has_constant e id.data ->
-              Some (Constant, full_name ^ "." ^ id.data)
-          | _ -> None)
-      | _ -> None)
+(* The definition that [qi] names in [env], in the name group of [want], by
+   its full name. *)
+let dep env (want, qi) =
+  match symbol (use_group want) env qi with
+  | Some s when kind s = want -> Some (want, full_name s)
+  | _ -> None
 
 (* The definitions of [module_member] [n], each keyed by its name group and its
    qualified name, with its location and the definitions that its uses resolve

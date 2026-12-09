@@ -213,7 +213,7 @@ let argument_errors tu_env arguments =
           let env, def =
             match type_.data with
             | Qual q -> (
-                match Check_tu_env.find tu_env (fun e -> e.types) q.data with
+                match Check_tu_env.type_definition tu_env q.data with
                 | Some found -> found
                 | None -> (tu_env, Alias_def type_))
             | _ -> (tu_env, Alias_def type_)

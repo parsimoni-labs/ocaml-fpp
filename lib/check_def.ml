@@ -63,36 +63,6 @@ let module_dictionary_flags members =
   go members;
   flags
 
-(* The definition that [qi] names among [members], as [name] gives the name
-   of a member that is one. *)
-let rec def_loc name members (qi : Ast.qual_ident) =
-  let find f =
-    List.find_map (fun ann -> f (Ast.unannotate ann).Ast.data) members
-  in
-  match qi with
-  | Ast.Unqualified id | Ast.Absolute id ->
-      find (fun m ->
-          match name m with
-          | Some (n : Ast.ident Ast.node) when n.data = id.data -> Some n.loc
-          | _ -> None)
-  | Ast.Qualified (q, id) ->
-      let inner = Ast.Unqualified id in
-      let rec modules = function
-        | Ast.Unqualified m | Ast.Absolute m -> [ m.Ast.data ]
-        | Ast.Qualified (q, m) -> modules q.data @ [ m.data ]
-      in
-      let rec go members = function
-        | [] -> def_loc name members inner
-        | m :: rest ->
-            List.find_map
-              (fun ann ->
-                match (Ast.unannotate ann).Ast.data with
-                | Ast.Def_module d when d.name.data = m -> go d.members rest
-                | _ -> None)
-              members
-      in
-      go members (modules q.data)
-
 (* The file that the path of [sl] names: relative to the file of [sl]. *)
 let specified (sl : Ast.spec_loc) =
   let path = sl.path.data in
@@ -114,16 +84,11 @@ let check_path ~scope (def : Ast.loc) (sl : Ast.spec_loc) =
     ]
   else []
 
-(* The absolute name of [qi], named in the module [path]. *)
+(* The qualified name of [qi], named in the module [path]. *)
 let in_module path (qi : Ast.qual_ident Ast.node) =
-  if Ast.is_absolute qi.data then qi.data
-  else
-    match List.map (Ast.node qi.loc) path @ Ast.list_of_qual_ident qi.data with
-    | [] -> qi.data
-    | first :: rest ->
-        List.fold_left
-          (fun q id -> Ast.Qualified (Ast.node qi.loc q, id))
-          (Ast.Absolute first) rest
+  let name = List.map (fun (id : Ast.ident Ast.node) -> id.data) in
+  if Ast.is_absolute qi.data then name (Ast.list_of_qual_ident qi.data)
+  else path @ name (Ast.list_of_qual_ident qi.data)
 
 (* The kinds of the definitions that a location specifier of [kind] names. *)
 let located_kinds : Ast.loc_spec_kind -> symbol_kind list = function
@@ -134,7 +99,8 @@ let located_kinds : Ast.loc_spec_kind -> symbol_kind list = function
   | Interface -> [ Interface ]
   | Port -> [ Port ]
   | State_machine -> [ State_machine ]
-  | System | Template -> []
+  | System -> [ System ]
+  | Template -> [ Template ]
 
 let is_dictionary : Ast.loc_spec_kind -> bool = function
   | Dictionary_type | Dictionary_constant -> true
@@ -152,10 +118,10 @@ let located : Ast.loc_spec_kind -> Ast.loc_spec_kind = function
    whether it is a dictionary definition, which [seen] checks against the
    first one; the definition, if this translation unit holds it, is checked at
    the first one, against [flags] for a dictionary definition. *)
-let check_spec_loc ~scope ~seen ~flags ~root ~loc tu_env (sl : Ast.spec_loc) =
+let check_spec_loc ~scope ~seen ~flags ~loc tu_env (sl : Ast.spec_loc) =
   let name = Ast.string_of_qual_ident sl.name.data in
-  let qi = in_module (List.map snd scope) sl.name in
-  let key = (located sl.kind, Ast.string_of_qual_ident qi) in
+  let qualified = in_module (List.map snd scope) sl.name in
+  let key = (located sl.kind, qualified) in
   let misuse fmt = [ error ~scope loc (Fmt.str fmt name) ] in
   match Hashtbl.find_opt seen key with
   | Some (first : Ast.spec_loc) ->
@@ -172,21 +138,13 @@ let check_spec_loc ~scope ~seen ~flags ~root ~loc tu_env (sl : Ast.spec_loc) =
       else []
   | None -> (
       Hashtbl.add seen key sl;
+      let want = located_kinds sl.kind in
       let def =
-        match sl.kind with
-        | Ast.Template ->
-            def_loc
-              (function Ast.Def_module_template t -> Some t.name | _ -> None)
-              root qi
-        | Ast.System ->
-            def_loc
-              (function Ast.Def_system s -> Some s.name | _ -> None)
-              root qi
-        | kind -> (
-            let want = located_kinds kind in
-            match symbol ~want tu_env qi with
-            | Some s when List.mem s.kind want -> Some s.loc
-            | _ -> None)
+        match
+          List.find_map (fun k -> named (use_group k) tu_env qualified) want
+        with
+        | Some (_, s) when List.mem (kind s) want -> Some s.loc
+        | _ -> None
       in
       match def with
       | None -> []
@@ -223,7 +181,7 @@ let check_spec_locs ~scope tu_env root =
         let n = Ast.unannotate ann in
         match n.Ast.data with
         | Ast.Spec_loc sl ->
-            check_spec_loc ~scope ~seen ~flags ~root ~loc:n.loc tu_env sl
+            check_spec_loc ~scope ~seen ~flags ~loc:n.loc tu_env sl
         | Ast.Def_module m ->
             go
               ~scope:(scope @ [ (`Module, m.name.data) ])

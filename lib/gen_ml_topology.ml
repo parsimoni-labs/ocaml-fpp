@@ -411,7 +411,9 @@ let is_dep_port (p : Ast.port_instance_general) =
 
 (* The port definition [qi] in [env], with its scope. *)
 let port_def env (qi : Ast.qual_ident Ast.node) =
-  Check_tu_env.find env (fun env -> env.port_defs) qi.data
+  match Check_tu_env.find `Port env qi.data with
+  | Some (env, { def = Port_def p; _ }) -> Some (env, p)
+  | _ -> None
 
 (* Build an association list mapping FPP type names to OCaml type strings, from
    [@ ocaml.type X] annotations on abstract type, enum, and struct definitions.
@@ -490,7 +492,7 @@ let is_interface_port env (pre : string list) (p : Ast.port_instance_general) =
 
 (* The struct definition [qi] in [env]. *)
 let struct_def env (qi : Ast.qual_ident Ast.node) =
-  match Check_tu_env.find env (fun env -> env.types) qi.data with
+  match Check_tu_env.type_definition env qi.data with
   | Some (_, Struct_def s) -> Some s
   | _ -> None
 
@@ -993,7 +995,7 @@ let resolve tu topo =
               | Error _ -> None)
             (Topology.instance_names t.members)
         in
-        (t.env, t.members, instances, Topology.connections t.env t.members)
+        (t.env, t.members, instances, Topology.connections t)
   in
   let groups = construction_groups connections in
   let connections = List.concat_map snd groups in

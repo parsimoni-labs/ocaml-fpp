@@ -105,12 +105,12 @@ let check_component_instance ~scope ~loc tu_env (i : Ast.def_component_instance)
 
 (* The largest identifier of the component of [i], relative to its base. *)
 let instance_max_id tu_env (i : Ast.def_component_instance) =
-  match find tu_env (fun env -> env.components) i.component.data with
-  | None -> None
-  | Some (cenv, comp) ->
+  match find `Component tu_env i.component.data with
+  | Some (cenv, { def = Component_def comp; _ }) ->
       Check_comp.max_id
         (eval_int (enter_module cenv comp.name.data))
         comp.members
+  | Some _ | None -> None
 
 (* [id_range_conflicts ~scope prev (i, bi, max_i)] is an error for each
    instance of [prev] whose ID range contains the base ID [bi] of [i] or, when
@@ -175,17 +175,14 @@ let check_instance_id_conflicts ~scope tu_env members =
 
 (* A topology may contain a topology, but not a deployment topology. *)
 let check_not_deployment ~scope ~loc tu_env (qi : Ast.qual_ident Ast.node) =
-  match resolve_symbol ~want:[ Instance; Topology ] tu_env qi.data with
-  | Some (Topology, _) -> (
-      match find tu_env (fun env -> env.topologies) qi.data with
-      | Some (_, t) when t.deployment ->
-          [
-            errorf ~scope loc
-              "invalid use of symbol '%s': use of deployment topology is not \
-               allowed here"
-              (Ast.string_of_qual_ident qi.data);
-          ]
-      | _ -> [])
+  match symbol `Instance tu_env qi.data with
+  | Some { def = Topology_def t; _ } when t.deployment ->
+      [
+        errorf ~scope loc
+          "invalid use of symbol '%s': use of deployment topology is not \
+           allowed here"
+          (Ast.string_of_qual_ident qi.data);
+      ]
   | _ -> []
 
 let check_member_refs ~scope tu_env members =
@@ -222,10 +219,9 @@ let check_duplicate_patterns ~scope members =
       | _ -> [])
     members
 
-let resolve_instance_comp tu_env name =
-  match SMap.find_opt name tu_env.instances with
-  | Some i -> component tu_env i.component
-  | None -> None
+(* The component of the instance [name] of the expanded topology [x]. *)
+let resolve_instance_comp (x : Topology.t) name =
+  SMap.find_opt name x.components
 
 let component_port (comp : Ast.def_component) port_name =
   List.find_map
@@ -254,9 +250,9 @@ let is_input_port (g : Ast.port_instance_general) =
   | Output -> false
 
 let port_has_return tu_env (qi : Ast.qual_ident) =
-  match find tu_env (fun env -> env.port_defs) qi with
-  | Some (_, def) -> Option.is_some def.return
-  | None -> false
+  match symbol `Port tu_env qi with
+  | Some { def = Port_def def; _ } -> Option.is_some def.return
+  | _ -> false
 
 let is_matched_port (comp : Ast.def_component) port_name =
   List.exists
@@ -402,7 +398,7 @@ let check_unmatched ~scope conn from_comp to_comp from_inst from_port_name
     ]
   else []
 
-let check_direct_connection ~scope tu_env (conn : Ast.connection) =
+let check_direct_connection ~scope (x : Topology.t) (conn : Ast.connection) =
   let from_pid = conn.from_port.data in
   let to_pid = conn.to_port.data in
   let from_inst = Ast.string_of_qual_ident from_pid.component.data in
@@ -410,8 +406,7 @@ let check_direct_connection ~scope tu_env (conn : Ast.connection) =
   let from_port_name = from_pid.port.data in
   let to_port_name = to_pid.port.data in
   match
-    ( resolve_instance_comp tu_env from_inst,
-      resolve_instance_comp tu_env to_inst )
+    (resolve_instance_comp x from_inst, resolve_instance_comp x to_inst)
   with
   | Some from_comp, Some to_comp ->
       let internal_diags =
@@ -433,7 +428,7 @@ let check_direct_connection ~scope tu_env (conn : Ast.connection) =
               to_inst from_port_name to_port_name
           in
           let type_diags =
-            check_connection_types ~scope tu_env conn.from_port.loc from_port
+            check_connection_types ~scope x.env conn.from_port.loc from_port
               to_port from_inst to_inst from_port_name to_port_name
           in
           let unmatched_diag =
@@ -463,7 +458,7 @@ let check_port_index ~scope tu_env (idx : Ast.expr Ast.node) ~inst ~port_name
   in
   diags @ neg @ bounds
 
-let check_duplicate_outputs ~scope tu_env connections =
+let check_duplicate_outputs ~scope (x : Topology.t) connections =
   let seen = Hashtbl.create 16 in
   List.concat_map
     (fun conn_ann ->
@@ -473,7 +468,7 @@ let check_duplicate_outputs ~scope tu_env connections =
           let from_pid = conn.from_port.data in
           let inst = Ast.string_of_qual_ident from_pid.component.data in
           let port = from_pid.port.data in
-          let v, _ = eval_expr ~scope tu_env ie in
+          let v, _ = eval_expr ~scope x.env ie in
           match v with
           | Int n -> (
               let key = Fmt.str "%s.%s[%d]" inst port n in
@@ -507,7 +502,7 @@ let port_spec_loc (comp : Ast.def_component) port_name =
 
 (* Spec: the number of connections at an output port is in bounds for its
    size. The error is at the port specifier. *)
-let check_output_counts ~scope tu_env connections =
+let check_output_counts ~scope (x : Topology.t) connections =
   let counts = Hashtbl.create 16 in
   List.iter
     (fun conn_ann ->
@@ -521,10 +516,10 @@ let check_output_counts ~scope tu_env connections =
     connections;
   Hashtbl.fold
     (fun (inst, port) count acc ->
-      match resolve_instance_comp tu_env inst with
+      match resolve_instance_comp x inst with
       | Some comp -> (
           match
-            (Topology.port_size tu_env comp port, port_spec_loc comp port)
+            (Topology.port_size x.env comp port, port_spec_loc comp port)
           with
           | Some sz, Some loc when count > sz ->
               errorf ~scope loc
@@ -544,12 +539,12 @@ let all_connections members =
       | _ -> [])
     members
 
-let check_output_numbers ~scope tu_env members =
+let check_output_numbers ~scope (x : Topology.t) members =
   let connections = all_connections members in
-  check_duplicate_outputs ~scope tu_env connections
-  @ check_output_counts ~scope tu_env connections
+  check_duplicate_outputs ~scope x connections
+  @ check_output_counts ~scope x connections
 
-let check_direct_connections ~scope tu_env members =
+let check_direct_connections ~scope (x : Topology.t) members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
@@ -560,7 +555,7 @@ let check_direct_connections ~scope tu_env members =
                 let conn : Ast.connection =
                   (Ast.unannotate conn_ann).Ast.data
                 in
-                let type_diags = check_direct_connection ~scope tu_env conn in
+                let type_diags = check_direct_connection ~scope x conn in
                 let from_pid = conn.from_port.data in
                 let to_pid = conn.to_port.data in
                 let from_inst =
@@ -568,27 +563,27 @@ let check_direct_connections ~scope tu_env members =
                 in
                 let to_inst = Ast.string_of_qual_ident to_pid.component.data in
                 let from_size =
-                  match resolve_instance_comp tu_env from_inst with
+                  match resolve_instance_comp x from_inst with
                   | Some comp ->
-                      Topology.port_size tu_env comp from_pid.port.data
+                      Topology.port_size x.env comp from_pid.port.data
                   | None -> None
                 in
                 let to_size =
-                  match resolve_instance_comp tu_env to_inst with
-                  | Some comp -> Topology.port_size tu_env comp to_pid.port.data
+                  match resolve_instance_comp x to_inst with
+                  | Some comp -> Topology.port_size x.env comp to_pid.port.data
                   | None -> None
                 in
                 let idx_diags =
                   (match conn.from_index with
                     | Some idx ->
-                        check_port_index ~scope tu_env idx ~inst:from_inst
+                        check_port_index ~scope x.env idx ~inst:from_inst
                           ~port_name:from_pid.port.data ~size_opt:from_size
                           "source"
                     | None -> [])
                   @
                   match conn.to_index with
                   | Some idx ->
-                      check_port_index ~scope tu_env idx ~inst:to_inst
+                      check_port_index ~scope x.env idx ~inst:to_inst
                         ~port_name:to_pid.port.data ~size_opt:to_size "target"
                   | None -> []
                 in
@@ -636,7 +631,7 @@ let check_connection_instance_refs ~scope topo_instances members =
 
 (* Spec: a topology port names a port instance, which an internal port is
    not. *)
-let check_topology_port_kinds ~scope tu_env members =
+let check_topology_port_kinds ~scope (x : Topology.t) members =
   List.concat_map
     (fun ann ->
       let n = Ast.unannotate ann in
@@ -644,7 +639,7 @@ let check_topology_port_kinds ~scope tu_env members =
       | Port p -> (
           let pid = p.port.data in
           let inst = Ast.string_of_qual_ident pid.component.data in
-          match resolve_instance_comp tu_env inst with
+          match resolve_instance_comp x inst with
           | Some comp when is_internal_port comp pid.port.data ->
               [
                 errorf ~scope n.loc
@@ -698,7 +693,7 @@ let collect_component_tlm_channels (comp : Ast.def_component) =
       | _ -> None)
     comp.members
 
-let check_channel_ref ~scope tu_env topo_instances
+let check_channel_ref ~scope (x : Topology.t) topo_instances
     (qi : Ast.qual_ident Ast.node) =
   match split_channel_ref qi with
   | None -> []
@@ -709,7 +704,7 @@ let check_channel_ref ~scope tu_env topo_instances
         else []
       in
       let channel_ok =
-        match resolve_instance_comp tu_env inst_name with
+        match resolve_instance_comp x inst_name with
         | None -> []
         | Some comp ->
             if not (component_has_tlm_channel comp channel.data) then
@@ -807,13 +802,13 @@ let check_packet_groups ~scope tu_env members =
       | _ -> [])
     members
 
-let check_packet_channels ~scope tu_env topo_instances members =
+let check_packet_channels ~scope (x : Topology.t) topo_instances members =
   List.concat_map
     (fun ann ->
       match (Ast.unannotate ann).Ast.data with
       | Ast.Packet pkt ->
           List.concat_map
-            (check_channel_ref ~scope tu_env topo_instances)
+            (check_channel_ref ~scope x topo_instances)
             pkt.channels
       | _ -> [])
     members
@@ -850,7 +845,7 @@ let check_used_and_omitted ~scope ~loc (ps : Ast.spec_tlm_packet_set) =
       | None -> [])
     ps.omit
 
-let check_channel_coverage ~scope ~loc tu_env topo_instances
+let check_channel_coverage ~scope ~loc (x : Topology.t) topo_instances
     (ps : Ast.spec_tlm_packet_set) =
   let used = collect_used_channels ps.members in
   let omitted = Hashtbl.create 16 in
@@ -860,7 +855,7 @@ let check_channel_coverage ~scope ~loc tu_env topo_instances
     ps.omit;
   Hashtbl.fold
     (fun inst_name _ acc ->
-      match resolve_instance_comp tu_env inst_name with
+      match resolve_instance_comp x inst_name with
       | None -> acc
       | Some comp ->
           let channels = collect_component_tlm_channels comp in
@@ -877,18 +872,19 @@ let check_channel_coverage ~scope ~loc tu_env topo_instances
             acc channels)
     topo_instances []
 
-let check_tlm_packet_set ~scope ~loc tu_env topo_instances
+let check_tlm_packet_set ~scope ~loc (x : Topology.t) topo_instances
     (ps : Ast.spec_tlm_packet_set) =
   check_packet_dup_names ~scope ps.members
-  @ check_packet_ids ~scope tu_env ps.members
-  @ check_packet_groups ~scope tu_env ps.members
-  @ check_packet_channels ~scope tu_env topo_instances ps.members
-  @ List.concat_map (check_channel_ref ~scope tu_env topo_instances) ps.omit
+  @ check_packet_ids ~scope x.env ps.members
+  @ check_packet_groups ~scope x.env ps.members
+  @ check_packet_channels ~scope x topo_instances ps.members
+  @ List.concat_map (check_channel_ref ~scope x topo_instances) ps.omit
   @ check_used_and_omitted ~scope ~loc ps
-  @ check_channel_coverage ~scope ~loc tu_env topo_instances ps
+  @ check_channel_coverage ~scope ~loc x topo_instances ps
 
 (* As fpp-check: the packets are those of the dictionary of a deployment. *)
-let check_tlm_packet_sets ~scope ~deployment tu_env topo_instances members =
+let check_tlm_packet_sets ~scope ~deployment (x : Topology.t) topo_instances
+    members =
   check_duplicate_packet_set_names ~scope members
   @ List.concat_map
       (fun ann ->
@@ -900,24 +896,24 @@ let check_tlm_packet_sets ~scope ~deployment tu_env topo_instances members =
                 "only a deployment topology may specify a telemetry packet set";
             ]
         | Ast.Tlm_packet_set ps ->
-            check_tlm_packet_set ~scope ~loc:n.loc tu_env topo_instances ps
+            check_tlm_packet_set ~scope ~loc:n.loc x topo_instances ps
         | _ -> [])
       members
 
-(* As fpp-check [-u]: the ports with a direction of the instances
-   [topo_instances] of a topology that no connection of [members], direct or
-   from a pattern, goes from or to, by their qualified names, with the location
-   of their instance. *)
-let unconnected_ports tu_env topo_instances members =
+(* As fpp-check [-u]: the ports with a direction of the instances of the
+   expanded topology [x] that no connection of [x], direct or from a pattern,
+   goes from or to, by their qualified names, with the location of their
+   instance. *)
+let unconnected_ports (x : Topology.t) =
   let connected = Hashtbl.create 32 in
   List.iter
     (fun (c : Topology.connection) ->
       Hashtbl.replace connected (c.from.instance, c.from.port) ();
       Hashtbl.replace connected (c.to_.instance, c.to_.port) ())
-    (Topology.connections tu_env members);
+    (Topology.connections x);
   Hashtbl.fold
     (fun inst loc acc ->
-      match resolve_instance_comp tu_env inst with
+      match resolve_instance_comp x inst with
       | None -> acc
       | Some comp ->
           List.fold_left
@@ -929,18 +925,19 @@ let unconnected_ports tu_env topo_instances members =
                   (inst ^ "." ^ name.data, loc) :: acc
               | _ -> acc)
             acc comp.members)
-    topo_instances []
+    (collect_topo_instances x.members)
+    []
   |> List.sort compare
 
-let check_unconnected_ports ~scope tu_env topo_instances members =
+let check_unconnected_ports ~scope (x : Topology.t) =
   List.map
     (fun (port, loc) -> warningf ~scope loc "port '%s' is not connected" port)
-    (unconnected_ports tu_env topo_instances members)
+    (unconnected_ports x)
 
 (* The edges of the synchronous inputs that the connections of [members] go
    to, between the instances [topo_instances]: a connection to another
    instance is an error. *)
-let build_sync_graph tu_env topo_instances members =
+let build_sync_graph (x : Topology.t) topo_instances members =
   let adj = Hashtbl.create 16 in
   let add_edge from_inst to_inst =
     let prev = Option.value ~default:[] (Hashtbl.find_opt adj from_inst) in
@@ -962,7 +959,7 @@ let build_sync_graph tu_env topo_instances members =
               let to_inst = Ast.string_of_qual_ident to_pid.component.data in
               let to_port_name = to_pid.port.data in
               let member i = Hashtbl.mem topo_instances i in
-              match resolve_instance_comp tu_env to_inst with
+              match resolve_instance_comp x to_inst with
               | Some comp when member from_inst && member to_inst -> (
                   match component_port comp to_port_name with
                   | Some g when g.kind = Sync_input ->
@@ -1008,8 +1005,8 @@ let detect_cycles adj topo_instances =
     topo_instances;
   !cycles
 
-let check_sync_cycles ~scope tu_env topo_instances members =
-  let adj = build_sync_graph tu_env topo_instances members in
+let check_sync_cycles ~scope (x : Topology.t) topo_instances members =
+  let adj = build_sync_graph x topo_instances members in
   let cycles = detect_cycles adj topo_instances in
   List.map
     (fun cycle ->
@@ -1051,7 +1048,7 @@ let topology_ports (x : Topology.t) =
       | Ast.Port p ->
           let pid = p.port.data in
           let instance = Ast.string_of_qual_ident pid.component.data in
-          Option.bind (resolve_instance_comp x.env instance) (fun comp ->
+          Option.bind (resolve_instance_comp x instance) (fun comp ->
               Option.map
                 (fun i -> (p.name.data, signature x.env i))
                 (port_instance comp pid.port.data))
@@ -1061,8 +1058,8 @@ let topology_ports (x : Topology.t) =
 (* The ports of the component instance or topology [qi], by name, with their
    signature. *)
 let instance_ports ctx tu_env (qi : Ast.qual_ident Ast.node) =
-  match symbol ~want:[ Instance; Topology ] tu_env qi.data with
-  | Some { kind = Instance; full_name; _ } ->
+  match find `Instance tu_env qi.data with
+  | Some (_, ({ def = Instance_def _; _ } as s)) ->
       Option.map
         (fun (_, (comp : Ast.def_component)) ->
           List.filter_map
@@ -1072,11 +1069,9 @@ let instance_ports ctx tu_env (qi : Ast.qual_ident Ast.node) =
                   Some (port_instance_name p, signature tu_env p)
               | _ -> None)
             comp.members)
-        (Topology.instance ctx full_name)
-  | Some { kind = Topology; full_name; _ } ->
-      Option.map
-        (fun (env, t) -> topology_ports (Topology.expand ctx full_name env t))
-        (find tu_env (fun env -> env.topologies) qi.data)
+        (Topology.instance ctx (full_name s))
+  | Some (env, ({ def = Topology_def t; _ } as s)) ->
+      Some (topology_ports (Topology.expand ctx (full_name s) env t))
   | _ -> None
 
 (* The ports of the interface [q] that [ports] lack or give another signature,
@@ -1133,7 +1128,7 @@ let check_instance_arg ctx tu_env ~scope ~name ~interface instance =
    on one of the parts. *)
 let whole_topology (x : Topology.t) check =
   let run (x : Topology.t) =
-    check x.env (collect_topo_instances x.members) x.members
+    check x (collect_topo_instances x.members) x.members
   in
   let known = List.concat_map run x.parts in
   List.filter
@@ -1156,19 +1151,19 @@ let check_topology ~scope ~unconnected ~sync_cycle ctx env
     @ check_duplicate_patterns ~scope x.own
     @ List.map (fun (loc, msg) -> error ~scope loc msg) x.errors
     @ check_connection_instance_refs ~scope topo_instances x.own
-    @ check_topology_port_kinds ~scope x.env x.own
-    @ check_direct_connections ~scope x.env x.own
-    @ whole (fun env _ -> check_output_numbers ~scope env)
-    @ check_tlm_packet_sets ~scope ~deployment:topo.deployment x.env
-        topo_instances x.own
-    @ whole (fun env _ members ->
+    @ check_topology_port_kinds ~scope x x.own
+    @ check_direct_connections ~scope x x.own
+    @ whole (fun x _ -> check_output_numbers ~scope x)
+    @ check_tlm_packet_sets ~scope ~deployment:topo.deployment x topo_instances
+        x.own
+    @ whole (fun x _ _ ->
         List.map
           (fun (loc, msg) -> error ~scope loc msg)
-          (Topology.connection_errors env members))
+          (Topology.connection_errors x))
   in
   let unc =
     Check_env.run_analysis unconnected (fun () ->
-        check_unconnected_ports ~scope x.env topo_instances x.members)
+        check_unconnected_ports ~scope x)
   in
   let sync =
     Check_env.run_analysis sync_cycle (fun () ->
@@ -1201,9 +1196,7 @@ let unconnected tu_env members =
     | Ast.Def_topology t ->
         let full_name = qualified scope t.name.data in
         let x = Topology.expand ctx full_name env t in
-        let ports =
-          unconnected_ports x.env (collect_topo_instances x.members) x.members
-        in
+        let ports = unconnected_ports x in
         [ (full_name, List.map fst ports) ]
     | _ -> []
   in
@@ -1225,8 +1218,8 @@ let run ~scope ~unconnected ~sync_cycle tu_env members =
           ~unconnected ~sync_cycle ctx env t
     | Ast.Def_system s -> (
         let qi = s.topology in
-        match find env (fun env -> env.topologies) qi.data with
-        | Some (_, t) when not t.deployment ->
+        match symbol `Instance env qi.data with
+        | Some { def = Topology_def t; _ } when not t.deployment ->
             [
               errorf ~scope n.loc "'%s' is not a deployment topology"
                 (Ast.string_of_qual_ident qi.data);

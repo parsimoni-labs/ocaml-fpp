@@ -330,9 +330,8 @@ let typedefs t tys =
   go [] (List.rev (List.fold_left named [] tys))
 
 let port_def t name =
-  match Topology.definition t.root (fun env -> env.port_defs) name with
-  | None -> None
-  | Some (env, (p : Ast.def_port)) -> (
+  match Topology.definition `Port t.root name with
+  | Some (env, { def = Port_def p; _ }) -> (
       let scope = List.tl (scope_of name) in
       try
         let return =
@@ -340,11 +339,12 @@ let port_def t name =
         in
         Some { name; params = params t ~scope env p.params; return }
       with Invalid _ -> None)
+  | Some _ | None -> None
 
 let constant t name =
-  match Topology.definition t.root (fun env -> env.constants) name with
-  | None -> None
-  | Some (env, (c : Ast.def_constant)) -> eval_int env c.value
+  match Topology.definition `Value t.root name with
+  | Some (env, { def = Constant_def c; _ }) -> eval_int env c.value
+  | Some _ | None -> None
 
 (* The ports of [comp], defined in [env], each as the general port it stands
    for. *)
@@ -442,14 +442,10 @@ let sm_definition ~component cenv (comp : Ast.def_component)
   match here with
   | Some r -> r
   | None -> (
-      let full =
-        match symbol ~want:[ State_machine ] cenv qi.data with
-        | Some { kind = State_machine; full_name; _ } -> full_name
-        | _ -> Ast.string_of_qual_ident qi.data
-      in
-      match find cenv (fun env -> env.state_machines) qi.data with
-      | Some (env, d) -> (full, env, d)
-      | None ->
+      match find `State_machine cenv qi.data with
+      | Some (env, ({ def = State_machine_def d; _ } as s)) ->
+          (Check_tu_env.full_name s, env, d)
+      | Some _ | None ->
           fail_invalid "%a: state machine %s not found" Ast.pp_loc qi.loc
             (Ast.string_of_qual_ident qi.data))
 
@@ -584,9 +580,8 @@ let check_numbers (cs : Topology.connection list) =
 
 let v (tu : Ast.translation_unit) name =
   let root = build_tu_env tu.tu_members in
-  match Topology.definition root (fun env -> env.topologies) name with
-  | None -> Fmt.kstr Result.error "%s: no such topology" name
-  | Some (env, topo) -> (
+  match Topology.definition `Instance root name with
+  | Some (env, { def = Topology_def topo; _ }) -> (
       let ctx = Topology.ctx root in
       let scope =
         match List.rev (String.split_on_char '.' name) with
@@ -622,12 +617,11 @@ let v (tu : Ast.translation_unit) name =
               |> List.sort_uniq String.compare
             in
             let instances = List.map (resolve_instance t ctx) names in
-            let connections =
-              Topology.connections expanded.env expanded.members
-            in
+            let connections = Topology.connections expanded in
             check_numbers connections;
             Ok { t with instances; connections }
           with Invalid msg -> Result.error msg))
+  | Some _ | None -> Fmt.kstr Result.error "%s: no such topology" name
 
 let name t = t.name
 let file t = t.file

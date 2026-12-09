@@ -144,7 +144,7 @@ let build_connections_json conn_tuples =
     conn_tuples
 
 let pp_json ppf (t : Topology.t) =
-  let connections = Topology.connections t.env t.members in
+  let connections = Topology.connections t in
   let instances = Topology.connected_instances t connections in
   let names = List.map fst instances in
   let layer_of = compute_layers names connections in

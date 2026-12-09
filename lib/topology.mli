@@ -16,9 +16,11 @@ type t = {
           once. *)
   parts : t list;  (** The topologies that it contains directly. *)
   env : Check_tu_env.tu_env;
-      (** An environment where each instance of {!field-members} is found by its
-          full name. Its component has the ports of its interfaces, and port
-          types with full names. *)
+      (** The top level of the model, where the full names resolve. *)
+  components : Ast.def_component Check_env.SMap.t;
+      (** The component of each instance of {!field-members}, or of a connection
+          of {!field-own}, by the full name of the instance, with the ports of
+          its interfaces, and port types with full names. *)
   errors : (Ast.loc * string) list;
       (** Names that are not what they should be, duplicates and cycles. *)
 }
@@ -32,14 +34,12 @@ type ctx
 (** The type for expansion contexts: the expansions done so far. *)
 
 val definition :
+  Check_tu_env.group ->
   Check_tu_env.tu_env ->
-  (Check_tu_env.tu_env -> 'a Check_env.SMap.t) ->
   string ->
-  (Check_tu_env.tu_env * 'a) option
-(** [definition root field full] is the definition whose full name is [full], in
-    the maps that [field] selects, with the environment that resolves the names
-    it uses. Each module of [full] exists, and the definition is in the last
-    one. *)
+  (Check_tu_env.tu_env * Check_tu_env.symbol) option
+(** [definition g root full] is {!Check_tu_env.named} of the full name [full] in
+    the name group [g]. *)
 
 val ctx : Check_tu_env.tu_env -> ctx
 (** [ctx root] is an empty context for the translation unit of [root]. *)
@@ -64,7 +64,7 @@ val instance_def : ctx -> string -> (instance_def, string) result
 val instance :
   ctx -> string -> (Ast.def_component_instance * Ast.def_component) option
 (** [instance ctx full_name] is a component instance and its component, whose
-    ports are resolved as in {!t.env}. *)
+    ports are resolved as in {!t.components}. *)
 
 val qualify :
   Check_tu_env.tu_env ->
@@ -115,31 +115,23 @@ type endpoint = { instance : string; port : string; index : int option }
 type connection = { graph : string; from : endpoint; to_ : endpoint }
 (** The type for connections of the graph [graph]. *)
 
-val connections :
-  Check_tu_env.tu_env ->
-  Ast.topology_member Ast.node Ast.annotated list ->
-  connection list
-(** [connections env members] is the connections of the expanded topology
-    [members] ({!t.members}, in {!t.env}), numbered: its direct connections, and
-    those that its pattern graphs make and that are not already there. A pattern
-    without targets takes every instance of [members] that has the ports. Port
-    numbers are assigned as in the FPP specification (section 5.16.2): those
-    written in the source, then matched numbering for each [match p1 with p2],
-    then the lowest free number of each output and [0] for each input, the
-    connections taken in the order of section 5.16.4. A pattern takes the ports
-    that fpp-check takes: at its source, the one port of each type and direction
-    that it needs; at each target, the special ports that it needs, or the ping
-    ports of a health pattern. *)
+val connections : t -> connection list
+(** [connections t] is the connections of the expanded topology [t], numbered:
+    its direct connections, and those that its pattern graphs make and that are
+    not already there. A pattern without targets takes every instance of
+    {!t.members} that has the ports. Port numbers are assigned as in the FPP
+    specification (section 5.16.2): those written in the source, then matched
+    numbering for each [match p1 with p2], then the lowest free number of each
+    output and [0] for each input, the connections taken in the order of section
+    5.16.4. A pattern takes the ports that fpp-check takes: at its source, the
+    one port of each type and direction that it needs; at each target, the
+    special ports that it needs, or the ping ports of a health pattern. *)
 
-val connection_errors :
-  Check_tu_env.tu_env ->
-  Ast.topology_member Ast.node Ast.annotated list ->
-  (Ast.loc * string) list
-(** [connection_errors env members] is what [connections env members] leaves
-    out: a pattern whose source or explicit target lacks a port it needs, or has
-    several, as fpp-check words it; and what prevents matched numbering: a
-    connection with no match or several, numbers that differ or are taken, no
-    number left. *)
+val connection_errors : t -> (Ast.loc * string) list
+(** [connection_errors t] is what [connections t] leaves out: a pattern whose
+    source or explicit target lacks a port it needs, or has several, as
+    fpp-check words it; and what prevents matched numbering: a connection with
+    no match or several, numbers that differ or are taken, no number left. *)
 
 val connected_instances :
   t -> connection list -> (string * Ast.def_component) list

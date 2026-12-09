@@ -337,8 +337,8 @@ let equal_type_name (a : Ast.type_name) (b : Ast.type_name) =
    translation unit [tu_env], whatever their spelling. *)
 let same_type ~tu_env (a : Ast.type_name) (b : Ast.type_name) =
   let full_name (qi : Ast.qual_ident Ast.node) =
-    match Check_tu_env.symbol ~want:[ Type ] tu_env qi.data with
-    | Some { kind = Type; full_name; _ } -> full_name
+    match Check_tu_env.symbol `Type tu_env qi.data with
+    | Some ({ def = Type_def _; _ } as s) -> Check_tu_env.full_name s
     | _ -> Ast.string_of_qual_ident qi.data
   in
   match (a, b) with
