@@ -351,23 +351,40 @@ let instance ~type_env ~parts ~overrides full def =
     runtime_args = [];
   }
 
+(* The errors of the instance [i] that depends on the Runtime instances
+   [targets], once each. *)
+let runtime_errors (i : inst) targets =
+  List.map
+    (fun target ->
+      {
+        Check.severity = `Error;
+        loc = i.def.inst.name.loc;
+        scope = [];
+        msg =
+          Fmt.str "instance '%s' depends on the Runtime instance '%s'" i.full
+            target;
+      })
+    (first_of ~key:Fun.id targets)
+
 (* [i] with its dependencies and the arguments that [Runtime] instances give
-   it, from the construction connections [connections] between [instances]. *)
+   it, from the construction connections [connections] between [instances],
+   and the Runtime instances that it depends on, which generate no code. *)
 let connect instances connections i =
   let find full = List.find_opt (fun j -> j.full = full) instances in
-  let targets =
-    List.concat_map
-      (fun (port, functor_only) ->
-        List.filter_map
-          (fun (c : Topology.connection) ->
-            if c.from.instance = i.full && c.from.port = port then
-              match find c.to_.instance with
-              | Some t when not t.runtime ->
-                  Some { target = t.full; functor_only }
-              | _ -> None
-            else None)
-          connections)
-      i.dependency_ports
+  let targets, runtime_targets =
+    List.partition_map Fun.id
+      (List.concat_map
+         (fun (port, functor_only) ->
+           List.filter_map
+             (fun (c : Topology.connection) ->
+               if c.from.instance = i.full && c.from.port = port then
+                 match find c.to_.instance with
+                 | Some t when t.runtime -> Some (Either.Right t.full)
+                 | Some t -> Some (Left { target = t.full; functor_only })
+                 | None -> None
+               else None)
+             connections)
+         i.dependency_ports)
   in
   let deps =
     List.map
@@ -395,7 +412,7 @@ let connect instances connections i =
           | _ -> None)
       connections
   in
-  { i with deps; runtime_args }
+  ({ i with deps; runtime_args }, runtime_errors i runtime_targets)
 
 (* The instances that [i] depends on, among [instances], only those whose
    value it takes with [~values]. *)
@@ -992,7 +1009,8 @@ let full_names (t : Topology.t) conns =
    OCaml types [type_env] and the OCaml name [parts] of the full name of each
    instance, if it generates code: those whose component is not [Runtime], in
    dependency order, with its construction connections by graph; and the
-   instances of [t] that are not defined, or whose component is not. *)
+   instances of [t] whose component is not defined, then those that depend on
+   a Runtime instance. *)
 let instances ~ctx ~type_env ~parts ((t : Topology.t), conns) =
   let instances, undefined =
     List.partition_map
@@ -1012,13 +1030,15 @@ let instances ~ctx ~type_env ~parts ((t : Topology.t), conns) =
   in
   let construction = construction_groups conns in
   let connections = List.concat_map snd construction in
-  let instances = List.map (connect instances connections) instances in
+  let instances, runtime_errors =
+    List.split (List.map (connect instances connections) instances)
+  in
   ( (match
        topo_sort_instances (List.filter (fun i -> not i.runtime) instances)
      with
     | [] -> None
     | non_rt -> Some (t, non_rt, construction)),
-    undefined )
+    undefined @ List.concat runtime_errors )
 
 (* The root module of the OCaml path [p]. *)
 let root p =
@@ -1150,12 +1170,12 @@ let v tu defs =
       (first_of ~key:Fun.id
          (List.concat_map (fun (t, conns) -> full_names t conns) expanded))
   in
-  let built, undefined =
+  let built, wiring =
     List.split (List.map (instances ~ctx ~type_env ~parts) expanded)
   in
   let built = List.filter_map Fun.id built in
-  let undefined =
-    first_of ~key:(fun (d : Check.diagnostic) -> d.msg) (List.concat undefined)
+  let wiring =
+    first_of ~key:(fun (d : Check.diagnostic) -> d.msg) (List.concat wiring)
   in
   let bound =
     first_of
@@ -1167,7 +1187,7 @@ let v tu defs =
   let plans = List.map fst topologies in
   let instances = List.concat_map (fun (_, non_rt, _) -> non_rt) built in
   match
-    undefined
+    wiring
     @ clashes_of ~names instances bound plans
     @ first_of
         ~key:(fun (d : Check.diagnostic) -> (d.loc, d.msg))
