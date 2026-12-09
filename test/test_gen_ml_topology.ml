@@ -20,10 +20,12 @@ let render_topo s =
     Fmt.(list ~sep:nop Fpp.Gen_ml.pp_topology)
     (Fpp.Gen_ml.topology_list t)
 
-let render_topo_mli =
-  render
-    (fun _ -> Fpp.Gen_ml.pp_topology_mli)
-    (fun tu -> Fpp.Gen_ml.topology_list (topologies tu))
+(* The interface of each topology of [s], with the module types of all. *)
+let render_topo_mli s =
+  let t = topologies (parse s) in
+  Fmt.str "%a"
+    Fmt.(list ~sep:nop (Fpp.Gen_ml.pp_topology_mli ~types:t))
+    (Fpp.Gen_ml.topology_list t)
 
 (* {1 Topology: default (unannotated) mode} *)
 

@@ -104,15 +104,25 @@ val pp_entry_point :
     for {!Xen} and {!Qubes}, [Solo5_os] otherwise. It formats nothing if [names]
     is empty. *)
 
-val pp_topology_module_types : topology Fmt.t
-(** [pp_topology_module_types] formats [module type X = P] for each instance [X]
-    of a topology whose component has interface ports and imports [P]. *)
+val has_module_types : topologies -> bool
+(** [has_module_types t] is [true] iff a topology of [t] has an instance whose
+    component has interface ports and imports an interface. *)
+
+val pp_module_types : topologies Fmt.t
+(** [pp_module_types] formats [module type X = P] for each instance [X] of the
+    topologies whose component has interface ports and imports [P], once each,
+    after an empty line. They must come before {!pp_parameters}. *)
 
 (** {2:mli Interfaces} *)
 
-val pp_topology_mli : topology Fmt.t
-(** [pp_topology_mli] formats the interface of a topology: a module declaration
-    for each instance whose component is not named [Runtime], and a [val] for
-    each lazy group binding. An instance whose component has an [import] gets
-    that module type; another instance that is not a leaf gets [sig type t end];
-    a leaf instance with a qualified component path gets a module alias. *)
+val pp_mli_module_types : topologies Fmt.t
+(** [pp_mli_module_types] formats the module types of {!pp_module_types}, one
+    per line, for an interface. *)
+
+val pp_topology_mli : ?types:topologies -> topology Fmt.t
+(** [pp_topology_mli ~types] formats the interface of a topology: the module
+    types of [types], if any, a module declaration for each instance whose
+    component is not named [Runtime], and a [val] for each lazy group binding.
+    An instance whose component has an [import] gets that module type; another
+    instance that is not a leaf gets [sig type t end]; a leaf instance with a
+    qualified component path gets a module alias. *)

@@ -49,14 +49,24 @@ val pp_parameters : t Fmt.t
 val pp_topology : topology Fmt.t
 (** [pp_topology] formats a topology as OCaml code. *)
 
-val pp_topology_module_types : topology Fmt.t
-(** [pp_topology_module_types] formats [module type X = P] for each instance [X]
-    of a topology whose component has interface ports and imports [P]. *)
+val has_module_types : t -> bool
+(** [has_module_types t] is [true] iff a topology of [t] has an instance whose
+    component has interface ports and imports an interface. *)
 
-val pp_topology_mli : topology Fmt.t
-(** [pp_topology_mli] formats the interface of a topology: a module declaration
-    for each instance whose component is not named [Runtime], and a [val] for
-    each lazy group binding. *)
+val pp_module_types : t Fmt.t
+(** [pp_module_types] formats [module type X = P] for each instance [X] of the
+    topologies whose component has interface ports and imports [P], once each,
+    after an empty line. They must come before {!pp_parameters}. *)
+
+val pp_mli_module_types : t Fmt.t
+(** [pp_mli_module_types] formats the module types of {!pp_module_types}, one
+    per line, for an interface. *)
+
+val pp_topology_mli : ?types:t -> topology Fmt.t
+(** [pp_topology_mli ~types] formats the interface of a topology: the module
+    types of [types], if any, a module declaration for each instance whose
+    component is not named [Runtime], and a [val] for each lazy group binding.
+*)
 
 (** {1:queries Queries} *)
 
